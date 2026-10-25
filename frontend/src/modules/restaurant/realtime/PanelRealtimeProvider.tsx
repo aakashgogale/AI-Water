@@ -1,0 +1,115 @@
+'use client';
+
+import * as React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { WebSocketClient, type TicketResult } from '@/shared/realtime/websocket-client';
+import type { ConnectionStatus, WebSocketMessagePayload } from '@/shared/realtime/types';
+import { formatCurrency } from '@/shared/lib/formatCurrency';
+import { useToast } from '@/shared/ui/toast';
+import { PanelApiError, panelFetch } from '../api/client';
+import { panelKeys } from '../api/hooks';
+import { CALL_REASON_LABEL } from '../lib/order-flow';
+import { notifyDesktop, playAlert, unlockAudio, type AlertKind } from '../lib/alerts';
+import type { StaffCallReason } from '../api/types';
+
+const PanelRealtimeContext = React.createContext<ConnectionStatus>('disconnected');
+
+export function usePanelConnection() {
+  return React.useContext(PanelRealtimeContext);
+}
+
+async function fetchStaffTicket(): Promise<TicketResult | null> {
+  try {
+    const { ticket } = await panelFetch<{ ticket: string }>('/v1/ws-ticket', { method: 'POST' });
+    return { ticket };
+  } catch (err) {
+    if (err instanceof PanelApiError && (err.status === 401 || err.status === 403)) return { unauthorized: true };
+    throw err;
+  }
+}
+
+const ORDER_EVENTS = new Set(['order.created', 'order.status_changed', 'payment.submitted', 'payment.approved', 'payment.rejected']);
+const CALL_EVENTS = new Set(['staff.called', 'staff_call.updated']);
+
+/**
+ * One staff socket for the whole panel. Every backend event refreshes the affected
+ * queries; new orders, payments to verify and table calls also ring + toast.
+ */
+export function PanelRealtimeProvider({ children }: { children: React.ReactNode }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [status, setStatus] = React.useState<ConnectionStatus>('disconnected');
+
+  React.useEffect(() => {
+    const onGesture = () => unlockAudio();
+    window.addEventListener('pointerdown', onGesture);
+    window.addEventListener('keydown', onGesture);
+    return () => {
+      window.removeEventListener('pointerdown', onGesture);
+      window.removeEventListener('keydown', onGesture);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const client = new WebSocketClient(undefined, { fetchTicket: fetchStaffTicket, maxReconnectAttempts: Infinity });
+    let hasConnected = false;
+    let wasDown = false;
+
+    const unStatus = client.onStatusChange((s) => {
+      setStatus(s);
+      if (s === 'connected') hasConnected = true;
+      if (hasConnected && (s === 'reconnecting' || s === 'disconnected')) wasDown = true;
+      // Back online after a drop: refetch everything rather than trust partial replays.
+      if (s === 'connected' && wasDown) {
+        wasDown = false;
+        qc.invalidateQueries({ queryKey: panelKeys.all });
+      }
+    });
+
+    const alert = (kind: AlertKind, title: string, body: string, variant: 'info' | 'warning' | 'success' = 'info') => {
+      playAlert(kind);
+      toast(`${title}: ${body}`, variant, 8000);
+      notifyDesktop(title, body);
+    };
+
+    const unSub = client.subscribe((evt: WebSocketMessagePayload) => {
+      const { type, data, replay } = evt;
+
+      if (ORDER_EVENTS.has(type)) {
+        qc.invalidateQueries({ queryKey: panelKeys.board });
+        qc.invalidateQueries({ queryKey: panelKeys.overview });
+        qc.invalidateQueries({ queryKey: panelKeys.tablesLive });
+        qc.invalidateQueries({ queryKey: ['panel', 'orders'] });
+        if (data?.order_id) qc.invalidateQueries({ queryKey: panelKeys.order(data.order_id) });
+      }
+      if (CALL_EVENTS.has(type)) {
+        qc.invalidateQueries({ queryKey: panelKeys.calls });
+        qc.invalidateQueries({ queryKey: panelKeys.overview });
+        qc.invalidateQueries({ queryKey: panelKeys.tablesLive });
+      }
+      if (replay) return;
+
+      const table = data?.table_number ? `Table ${data.table_number}` : 'A table';
+      if (type === 'order.created') {
+        const awaiting = data?.order_status === 'awaiting_payment';
+        alert('order', 'New order', `${table} · ${formatCurrency(data?.total_paise)}${awaiting ? ' · awaiting payment' : ''}`, 'info');
+      } else if (type === 'payment.submitted') {
+        alert('payment', 'Payment to verify', `${table} · UTR ${data?.utr ?? 'not given'}`, 'warning');
+      } else if (type === 'staff.called') {
+        const reason = CALL_REASON_LABEL[(data?.reason as StaffCallReason) ?? 'other'] ?? 'Assistance';
+        alert('call', table, reason, 'warning');
+      } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
+        toast(`${table}: unpaid order expired`, 'default', 5000);
+      }
+    });
+
+    client.connect();
+    return () => {
+      unStatus();
+      unSub();
+      client.close();
+    };
+  }, [qc, toast]);
+
+  return <PanelRealtimeContext.Provider value={status}>{children}</PanelRealtimeContext.Provider>;
+}

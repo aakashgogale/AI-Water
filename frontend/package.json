@@ -10,13 +10,18 @@
     "test": "node src/tests/cartCalculation.test.js"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.104.5",
     "axios": "^1.7.9",
+    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.468.0",
+    "openapi-fetch": "^0.17.0",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
-    "tailwind-merge": "^2.5.5"
+    "tailwind-merge": "^2.5.5",
+    "zustand": "^5.0.16"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

@@ -1,0 +1,92 @@
+/*
+ * Colour tokens are stored as space-separated RGB channels so Tailwind's opacity
+ * modifiers (bg-surface/95, border-success/30, …) work: see tailwind.config.ts.
+ *
+ * Warm off-white background, crisp white cards, deep navy/charcoal typography,
+ * and elegant forest-green brand accents matching the reference design.
+ * The `dark` class on <html> is set by ThemeProvider.
+ */
+:root {
+  color-scheme: light;
+
+  /* Neutral surfaces & typography */
+  --color-bg: 248 247 244;            /* #F8F7F4 warm off-white canvas */
+  --color-surface: 255 255 255;       /* #FFFFFF pure white card */
+  --color-surface-alt: 245 245 242;   /* #F5F5F2 subtle background */
+  --color-surface-strong: 238 238 234;/* #EEEEEE */
+  --color-border: 228 230 228;        /* #E4E6E4 subtle card border */
+  --color-border-strong: 205 208 206; /* #CDD0CE */
+
+  --color-text: 24 30 37;             /* #181E25 deep charcoal/navy */
+  --color-text-muted: 107 114 128;    /* #6B7280 medium gray */
+  --color-text-subtle: 156 163 175;   /* #9CA3AF light gray */
+
+  /* Forest Green Brand Palette */
+  --color-brand-50: 240 247 243;      /* #F0F7F3 pale green tint */
+  --color-brand-100: 230 239 234;     /* #E6EFEA soft sage */
+  --color-brand-200: 195 218 204;     /* #C3DACC */
+  --color-brand-500: 64 92 77;        /* #405C4D */
+  --color-brand-600: 56 82 68;        /* #385244 primary forest green */
+  --color-brand-700: 47 70 58;        /* #2F463A dark forest green */
+  --color-brand-800: 38 56 46;        /* #26382E */
+  --color-brand-foreground: 255 255 255;
+
+  /* Semantic status colors */
+  --color-success: 46 116 68;         /* #2E7444 forest green verified badge */
+  --color-success-bg: 240 247 243;
+  --color-warning: 183 121 31;
+  --color-warning-bg: 251 241 222;
+  --color-danger: 197 48 48;
+  --color-danger-bg: 251 233 233;
+  --color-info: 43 108 176;
+  --color-info-bg: 230 239 249;
+
+  --color-shadow: 0 0 0;
+  --shadow-strength: 1;
+
+  /* Radii */
+  --radius-input: 12px;
+  --radius-card: 16px;
+  --radius-sheet: 24px;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --color-bg: 18 20 22;               /* #121416 */
+  --color-surface: 26 29 32;          /* #1A1D20 */
+  --color-surface-alt: 35 39 43;      /* #23272B */
+  --color-surface-strong: 48 53 58;
+  --color-border: 45 50 56;
+  --color-border-strong: 65 72 80;
+
+  --color-text: 243 244 246;          /* #F3F4F6 */
+  --color-text-muted: 156 163 175;
+  --color-text-subtle: 107 114 128;
+
+  --color-brand-50: 28 42 35;
+  --color-brand-100: 36 54 45;
+  --color-brand-200: 47 70 58;
+  --color-brand-500: 74 107 90;
+  --color-brand-600: 88 126 106;
+  --color-brand-700: 112 153 131;
+  --color-brand-800: 140 181 159;
+  --color-brand-foreground: 255 255 255;
+
+  --color-success: 63 174 116;
+  --color-success-bg: 30 51 40;
+  --color-warning: 224 168 74;
+  --color-warning-bg: 56 46 28;
+  --color-danger: 226 92 92;
+  --color-danger-bg: 61 35 35;
+  --color-info: 107 165 229;
+  --color-info-bg: 30 44 60;
+
+  --color-shadow: 0 0 0;
+  --shadow-strength: 4;
+}
+
+/* Optional per-cafe brand theme override helper (expects "R G B" channels) */
+[data-theme="cafe-custom"] {
+  --color-brand-600: var(--cafe-brand-primary, 56 82 68);
+}

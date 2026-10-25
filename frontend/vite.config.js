@@ -10,13 +10,15 @@ const __dirname = path.dirname(__filename);
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-    },
+    alias: [
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+      { find: /^next\/navigation$/, replacement: path.resolve(__dirname, './src/shared/shims/next-shims.tsx') },
+      { find: /^next\/link$/, replacement: path.resolve(__dirname, './src/shared/shims/next-shims.tsx') },
+      { find: /^next\/image$/, replacement: path.resolve(__dirname, './src/shared/shims/next-shims.tsx') },
+    ],
   },
   server: {
     port: 3000,
     open: true,
   },
 });
-
