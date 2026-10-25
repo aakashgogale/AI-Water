@@ -360,7 +360,7 @@ function TodayCard({ isOwner }: { isOwner: boolean }) {
     { label: 'Uncollected', value: o ? formatCurrency(o.outstanding_paise) : '—', warn: (o?.outstanding_paise ?? 0) > 0 },
     { label: 'Avg Kitchen', value: o?.avg_prep_minutes != null ? `${o.avg_prep_minutes}m` : '—' },
   ];
-  const inKitchen = (o?.active.new ?? 0) + (o?.active.preparing ?? 0);
+  const inKitchen = (o?.active?.new ?? 0) + (o?.active?.preparing ?? 0);
 
   return (
     <div className="rounded-2xl border border-border/80 bg-surface p-3.5 shadow-2xs space-y-2.5">
@@ -389,8 +389,8 @@ function TodayCard({ isOwner }: { isOwner: boolean }) {
 
       {o && (
         <div className="pt-1.5 border-t border-border/60 text-[10px] font-medium text-text-muted flex items-center justify-between">
-          <span><b>{inKitchen}</b> in prep · <b>{o.active.ready ?? 0}</b> ready</span>
-          {o.open_calls > 0 && (
+          <span><b>{inKitchen}</b> in prep · <b>{o.active?.ready ?? 0}</b> ready</span>
+          {Boolean(o.open_calls && o.open_calls > 0) && (
             <span className="text-amber-600 font-bold bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded-md">
               {o.open_calls} table calls
             </span>

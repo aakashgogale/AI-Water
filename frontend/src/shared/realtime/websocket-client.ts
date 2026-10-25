@@ -82,7 +82,18 @@ export class WebSocketClient implements RealtimeClient {
       // 2. Build WS URL
       const wsUrl = `${this.wsUrlBase.replace(/^http/, 'ws')}/v1/ws?ticket=${encodeURIComponent(ticket)}`;
 
-      this.ws = new WebSocket(wsUrl);
+      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && wsUrl.startsWith('ws://')) {
+        this.setStatus('disconnected');
+        return;
+      }
+
+      try {
+        this.ws = new WebSocket(wsUrl);
+      } catch (err) {
+        console.warn('Skipping WebSocket connection:', err);
+        this.setStatus('disconnected');
+        return;
+      }
 
       this.ws.onopen = () => {
         this.reconnectAttempt = 0;

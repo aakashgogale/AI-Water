@@ -33,7 +33,20 @@ export const mockCafe: Cafe = {
 export const mockOverview: Overview = {
   gross_sales_paise: 4850000,
   orders: 48,
+  collected_paise: 4210000,
   outstanding_paise: 64000,
+  avg_order_value_paise: 41200,
+  avg_prep_minutes: 12.4,
+  cancelled: 1,
+  active: {
+    new: 1,
+    preparing: 1,
+    ready: 1,
+    served: 3,
+    awaiting_payment: 0,
+  },
+  payments_to_verify: 1,
+  open_calls: 1,
 };
 
 export const mockBoard: Board = {
@@ -379,3 +392,4 @@ export const mockStaff: StaffMember[] = [
     is_active: true,
   },
 ];
+
