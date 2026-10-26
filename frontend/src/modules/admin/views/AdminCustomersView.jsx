@@ -72,7 +72,7 @@ export function AdminCustomersView() {
             Registered Customers
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            View diners who order from cafes on Eatiefy, their order frequencies, total lifetime value, and status.
+            View diners who order from cafes on Cafe AI, their order frequencies, total lifetime value, and status.
           </p>
         </div>
 
@@ -222,3 +222,4 @@ export function AdminCustomersView() {
 }
 
 export default AdminCustomersView;
+

@@ -188,3 +188,4 @@ export function AdminCategoriesView() {
 }
 
 export default AdminCategoriesView;
+

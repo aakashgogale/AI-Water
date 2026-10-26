@@ -314,3 +314,4 @@ export function AdminRestaurantsView() {
 }
 
 export default AdminRestaurantsView;
+

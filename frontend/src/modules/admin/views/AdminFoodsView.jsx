@@ -304,3 +304,4 @@ export function AdminFoodsView() {
 }
 
 export default AdminFoodsView;
+

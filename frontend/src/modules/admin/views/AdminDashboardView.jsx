@@ -2,39 +2,39 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
-  ArrowUpRight,
-  BadgePercent,
-  Bike,
+  Bot,
+  BellRing,
   CheckCircle2,
   Clock,
   CreditCard,
   DollarSign,
-  FileText,
+  Flame,
   IndianRupee,
   Layers,
-  Package,
-  Plus,
+  QrCode,
   Receipt,
   ShoppingBag,
+  Sparkles,
   Store,
   TrendingUp,
-  Truck,
   UserCheck,
   UserPlus,
   Users,
   UtensilsCrossed,
   XCircle,
   ExternalLink,
+  ShieldCheck,
+  Timer,
 } from 'lucide-react';
 import { AdminStatCard } from '../components/AdminStatCard';
 import { adminService, initialAdminOverview } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
-import { formatCurrency } from '@/shared/lib/formatCurrency';
 
 export function AdminDashboardView() {
   const [data, setData] = useState(initialAdminOverview);
   const [restaurants, setRestaurants] = useState([]);
   const [orders, setOrders] = useState([]);
+  const [tableCalls, setTableCalls] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -43,11 +43,13 @@ export function AdminDashboardView() {
       adminService.getOverview(),
       adminService.getRestaurants(),
       adminService.getOrders(),
-    ]).then(([ov, rest, ords]) => {
+      adminService.getTableCalls(),
+    ]).then(([ov, rest, ords, calls]) => {
       if (!mounted) return;
       setData(ov);
       setRestaurants(rest);
       setOrders(ords);
+      setTableCalls(calls);
       setLoading(false);
     });
     return () => {
@@ -70,11 +72,14 @@ export function AdminDashboardView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-            ADMIN OVERVIEW
+            PLATFORM OPERATIONS OVERVIEW
           </p>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-0.5">
-            Operations Command
+            Operations Command Hub
           </h1>
+          <p className="text-xs text-zinc-500 font-medium">
+            Multi-Tenant Restaurant Dine-in QR, Kitchen KDS, and AI Waiter network intelligence.
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -83,198 +88,198 @@ export function AdminDashboardView() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold shadow-xs transition-colors"
           >
             <Activity className="w-3.5 h-3.5" />
-            <span>Live POS Monitor</span>
+            <span>Live Table Orders</span>
           </Link>
           <Link
             to="/admin/restaurants"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold shadow-2xs transition-colors"
           >
             <Store className="w-3.5 h-3.5" />
-            <span>Manage Hubs</span>
+            <span>Manage Cafes</span>
           </Link>
         </div>
       </div>
 
-      {/* Grid of Soft Pastel Metric Cards (Matching Eatiefy Screenshot) */}
+      {/* Grid of Soft Pastel Metric Cards - Specific to Dine-in & AI Waiter System */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Row 1 */}
+        {/* Row 1: Core Financials & Orders */}
         <AdminStatCard
-          title="GROSS REVENUE"
+          title="GROSS PLATFORM GMV"
           value={`₹${data.gross_revenue.toLocaleString('en-IN')}`}
-          subtitle="Overall delivered order totals (GMV)"
+          subtitle="Delivered diner orders across cafes"
           icon={ShoppingBag}
           variant="emerald"
         />
         <AdminStatCard
           title="COMMISSION EARNED"
-          value={`₹${data.commission_earned}`}
-          subtitle="Overall restaurant cut"
+          value={`₹${data.commission_earned.toLocaleString('en-IN')}`}
+          subtitle="5% platform take-rate"
           icon={TrendingUp}
           variant="sky"
         />
         <AdminStatCard
-          title="ORDERS PROCESSED"
+          title="DINE-IN ORDERS"
           value={data.orders_processed}
-          subtitle="Orders currently being processed"
+          subtitle="Table orders processed overall"
           icon={Activity}
           variant="orange"
         />
         <AdminStatCard
-          title="PLATFORM FEE"
-          value={`₹${data.platform_fee}`}
-          subtitle="Platform service fees: Overall"
-          icon={CreditCard}
+          title="ACTIVE QR TABLES"
+          value={data.active_tables}
+          subtitle="Live occupied / active tables"
+          icon={QrCode}
           variant="purple"
         />
 
-        {/* Row 2 */}
+        {/* Row 2: Floor & Kitchen Operations */}
         <AdminStatCard
-          title="DELIVERY FEE"
-          value={`₹${data.delivery_fee.toLocaleString('en-IN')}`}
-          subtitle="Total delivery fees: Overall"
-          icon={Truck}
-          variant="blue"
+          title="KITCHEN KDS TICKETS"
+          value={data.kds_tickets_active}
+          subtitle="Currently cooking in kitchen"
+          icon={Flame}
+          variant="rose"
         />
         <AdminStatCard
-          title="GST"
-          value={`₹${data.gst}`}
-          subtitle="Total tax collected: Overall"
-          icon={Receipt}
-          variant="orange"
+          title="TABLE CALLS HANDLED"
+          value={data.table_calls_handled}
+          subtitle="Water & bill requests fulfilled"
+          icon={BellRing}
+          variant="amber"
         />
         <AdminStatCard
-          title="PLATFORM TOTAL"
-          value={`₹${data.platform_total.toLocaleString('en-IN')}`}
-          subtitle="Comm: 20 + Platform: 20 + Delivery Net: 80"
-          icon={DollarSign}
+          title="AI WAITER SESSIONS"
+          value={data.ai_waiter_conversations.toLocaleString('en-IN')}
+          subtitle="AI recommendations generated"
+          icon={Bot}
+          variant="teal"
+        />
+        <AdminStatCard
+          title="AI UPSELL REVENUE"
+          value={`₹${data.ai_upsell_revenue.toLocaleString('en-IN')}`}
+          subtitle="Generated via AI suggestions"
+          icon={Sparkles}
           variant="emerald"
         />
+
+        {/* Row 3: Tenant & Food Catalog */}
         <AdminStatCard
-          title="TOTAL RESTAURANTS"
+          title="PARTNER RESTAURANTS"
           value={data.total_restaurants}
-          subtitle="Approved live restaurants"
+          subtitle="Approved active cafes & bistros"
           icon={Store}
           variant="blue"
         />
-
-        {/* Row 3 */}
         <AdminStatCard
-          title="RESTAURANT REQUEST PENDING"
+          title="NEW JOINING REQUESTS"
           value={data.restaurant_request_pending}
-          subtitle="Awaiting admin approval"
+          subtitle="Awaiting onboarding approval"
           icon={UserPlus}
           variant="orange"
         />
         <AdminStatCard
-          title="TOTAL DELIVERY BOY"
-          value={data.total_delivery_boys}
-          subtitle="Approved delivery partners"
-          icon={Bike}
-          variant="blue"
-        />
-        <AdminStatCard
-          title="DELIVERY BOY REQUEST PENDING"
-          value={data.delivery_boy_request_pending}
-          subtitle="Awaiting verification"
-          icon={Clock}
-          variant="amber"
-        />
-        <AdminStatCard
-          title="TOTAL FOODS"
+          title="DIGITAL FOOD MENU"
           value={data.total_foods.toLocaleString('en-IN')}
-          subtitle="Approved menu catalog items"
-          icon={Package}
+          subtitle="Active catalog items across cafes"
+          icon={UtensilsCrossed}
           variant="purple"
         />
-
-        {/* Row 4 */}
         <AdminStatCard
-          title="TOTAL ADDONS"
-          value={data.total_addons}
-          subtitle="Approved custom addon items"
-          icon={Plus}
+          title="MENU CATEGORIES"
+          value={data.total_categories}
+          subtitle="Global taxonomy categories"
+          icon={Layers}
           variant="pink"
         />
+
+        {/* Row 4: Customers & Settlements */}
         <AdminStatCard
-          title="TOTAL CUSTOMERS"
+          title="TOTAL GUESTS / DINERS"
           value={data.total_customers.toLocaleString('en-IN')}
           subtitle="Registered customer profiles"
           icon={Users}
           variant="sky"
         />
         <AdminStatCard
-          title="TOTAL ORDERS"
-          value={data.total_orders.toLocaleString('en-IN')}
-          subtitle="Overall lifetime orders"
-          icon={ShoppingBag}
-          variant="blue"
-        />
-        <AdminStatCard
-          title="PENDING ORDERS"
-          value={data.pending_orders}
-          subtitle="Orders awaiting processing"
-          icon={Clock}
-          variant="rose"
-        />
-
-        {/* Row 5 */}
-        <AdminStatCard
           title="COMPLETED ORDERS"
           value={data.completed_orders}
-          subtitle="Successfully served / delivered"
+          subtitle="Successfully served to tables"
           icon={CheckCircle2}
           variant="emerald"
         />
         <AdminStatCard
-          title="TOTAL CASH ORDERS"
-          value={data.total_cash_orders}
-          subtitle="Overall cash / counter orders"
-          icon={IndianRupee}
-          variant="teal"
-        />
-        <AdminStatCard
-          title="TOTAL ONLINE ORDERS"
+          title="ONLINE UPI (QR)"
           value={data.total_online_orders}
-          subtitle="Overall online UPI orders"
+          subtitle="Direct UPI scanner payments"
           icon={CreditCard}
           variant="blue"
         />
         <AdminStatCard
-          title="TOTAL CANCELLED ORDERS"
-          value={data.total_cancelled_orders}
-          subtitle="Overall cancelled / expired orders"
-          icon={XCircle}
-          variant="rose"
+          title="CASH AT COUNTER"
+          value={data.total_cash_orders}
+          subtitle="Settled at restaurant billing counter"
+          icon={IndianRupee}
+          variant="teal"
         />
 
-        {/* Row 6 */}
+        {/* Row 5: Operational Performance */}
         <AdminStatCard
-          title="DELIVERY BOY EARNING"
-          value={`₹${data.delivery_boy_earning.toLocaleString('en-IN')}`}
-          subtitle="Overall rider payout on orders"
-          icon={Bike}
-          variant="purple"
+          title="UTR PENDING VERIFICATION"
+          value={data.utr_verification_pending}
+          subtitle="UPI receipts awaiting approval"
+          icon={Clock}
+          variant="amber"
         />
         <AdminStatCard
-          title="RESTAURANTS EARNING"
+          title="AVG KITCHEN PREP"
+          value={`${data.avg_prep_time_mins}m`}
+          subtitle="Average food cooking speed"
+          icon={Timer}
+          variant="rose"
+        />
+        <AdminStatCard
+          title="AVG TABLE TURNOVER"
+          value={`${data.avg_table_turn_mins}m`}
+          subtitle="Average dining session time"
+          icon={Clock}
+          variant="blue"
+        />
+        <AdminStatCard
+          title="SAAS SUBSCRIPTION"
+          value={`₹${data.saas_subscription_revenue.toLocaleString('en-IN')}`}
+          subtitle="Monthly Pro/Enterprise cafe fees"
+          icon={DollarSign}
+          variant="purple"
+        />
+
+        {/* Row 6: Platform Totals */}
+        <AdminStatCard
+          title="CAFE NET EARNINGS"
           value={`₹${data.restaurants_earning.toLocaleString('en-IN')}`}
-          subtitle="Overall restaurant share subtotal"
+          subtitle="Net payout to restaurant partners"
           icon={Store}
           variant="emerald"
         />
         <AdminStatCard
-          title="RESTAURANTS ONBOARDED"
-          value={data.restaurants_onboarded}
-          subtitle="Signups: 18 live · 2 pending"
-          icon={UserCheck}
+          title="QR SCANS TODAY"
+          value={data.qr_scans_today}
+          subtitle="Diner table menu QR page views"
+          icon={QrCode}
           variant="teal"
         />
         <AdminStatCard
-          title="ONBOARDING EARNING"
-          value={`₹${data.onboarding_earning.toLocaleString('en-IN')}`}
-          subtitle="Onboarding fees collected"
-          icon={IndianRupee}
-          variant="blue"
+          title="PLATFORM TOTAL NET"
+          value={`₹${data.platform_total.toLocaleString('en-IN')}`}
+          subtitle="Commission + SaaS subscriptions"
+          icon={TrendingUp}
+          variant="sky"
+        />
+        <AdminStatCard
+          title="SYSTEM HEALTH"
+          value={`${data.platform_uptime_pct}%`}
+          subtitle="Platform uptime & latency 18ms"
+          icon={ShieldCheck}
+          variant="emerald"
         />
       </div>
 
@@ -285,37 +290,42 @@ export function AdminDashboardView() {
           <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
             <div>
               <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Revenue Trajectory
+                Platform GMV Trajectory
               </h3>
               <p className="text-xs text-zinc-400 font-medium mt-0.5">
-                Commission and gross revenue with monthly order volume
+                Food sales volume and monthly dine-in order count
               </p>
             </div>
             <span className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-              6 Months
+              Past 6 Months
             </span>
           </div>
 
           {/* Bar / Trajectory Visualizer */}
           <div className="pt-6">
-            <div className="flex items-end justify-between gap-3 h-48 px-2">
-              {data.revenue_trajectory.map((item) => {
-                const heightPct = Math.round((item.revenue / 6000) * 100);
+            <div className="grid grid-cols-6 gap-3 sm:gap-6 items-end h-52 pb-4">
+              {data.revenue_trajectory.map((point) => {
+                const maxVal = 160000;
+                const heightPct = Math.min(100, Math.round((point.revenue / maxVal) * 100));
                 return (
-                  <div key={item.month} className="flex-1 flex flex-col items-center gap-2 group">
-                    <div className="w-full flex items-end justify-center h-40">
-                      <div
-                        style={{ height: `${heightPct}%` }}
-                        className="w-full max-w-[48px] bg-gradient-to-t from-emerald-500/80 to-emerald-400 rounded-t-xl group-hover:from-emerald-600 group-hover:to-emerald-500 transition-all shadow-xs relative"
-                      >
-                        <span className="absolute -top-7 left-1/2 -translate-x-1/2 bg-zinc-900 text-white text-[10px] font-bold px-1.5 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-sm">
-                          ₹{item.revenue}
-                        </span>
-                      </div>
+                  <div key={point.month} className="flex flex-col items-center gap-2 group h-full justify-end">
+                    <div className="text-[10px] font-bold text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                      ₹{(point.revenue / 1000).toFixed(0)}k
                     </div>
-                    <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
-                      {item.month}
-                    </span>
+                    <div className="w-full max-w-[42px] bg-zinc-100 dark:bg-zinc-800 rounded-t-xl overflow-hidden flex flex-col justify-end h-full">
+                      <div
+                        className="w-full bg-gradient-to-t from-emerald-600 to-emerald-400 rounded-t-xl transition-all duration-500 group-hover:brightness-110 shadow-xs"
+                        style={{ height: `${heightPct}%` }}
+                      />
+                    </div>
+                    <div className="text-center">
+                      <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block">
+                        {point.month}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 font-medium">
+                        {point.orders} ord
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -323,156 +333,218 @@ export function AdminDashboardView() {
           </div>
         </div>
 
-        {/* Order Mix Distribution */}
+        {/* Order Mix Breakdown */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-          <div className="pb-3 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
-            <div>
-              <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Order Mix
-              </h3>
-              <p className="text-xs text-zinc-400 font-medium mt-0.5">
-                Distribution by state
-              </p>
+          <div>
+            <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
+              <div>
+                <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">Order Mix</h3>
+                <p className="text-xs text-zinc-400 font-medium mt-0.5">Dine-in settlement breakdown</p>
+              </div>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                {data.total_orders} Total
+              </span>
             </div>
-            <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 tabular-nums">
-              {data.total_orders} orders
-            </span>
+
+            {/* Progress Bars */}
+            <div className="space-y-4 pt-5">
+              {data.order_mix.map((item) => {
+                const pct = Math.round((item.value / data.total_orders) * 100);
+                return (
+                  <div key={item.label} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: item.color }}
+                        />
+                        <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                          {item.label}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-zinc-800 dark:text-zinc-100">{item.value}</span>
+                        <span className="text-zinc-400 font-medium text-[11px]">({pct}%)</span>
+                      </div>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%`, backgroundColor: item.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="py-6 flex flex-col items-center justify-center">
-            {/* Donut representation */}
-            <div className="relative w-36 h-36 rounded-full border-[14px] border-emerald-500 flex items-center justify-center">
-              <div className="text-center">
-                <span className="text-xl font-bold text-zinc-800 dark:text-zinc-100 block tabular-nums">
-                  {data.total_orders}
-                </span>
-                <span className="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">
-                  Total
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-            {data.order_mix.map((m) => (
-              <div key={m.label} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.color }} />
-                  <span className="text-zinc-600 dark:text-zinc-300 font-medium">{m.label}</span>
-                </div>
-                <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums">{m.value}</span>
-              </div>
-            ))}
+          <div className="pt-5 border-t border-zinc-100 dark:border-zinc-800 text-[11px] text-zinc-400 flex items-center justify-between">
+            <span>UPI QR is currently the dominant payment method (64%)</span>
           </div>
         </div>
       </div>
 
-      {/* Actionable Tables: Live Floor POS Activity & New Joining Requests */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-        {/* Live Orders POS Monitor */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800 mb-3">
+      {/* Operations Live Feeds: Live Table Assistance & Live Dine-in Orders */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* Live Table Requests */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <BellRing className="w-4 h-4 text-amber-500" />
               <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Live Orders Across Restaurants
+                Table Assistance Requests ({tableCalls.length})
+              </h3>
+            </div>
+            <Link
+              to="/admin/calls"
+              className="text-xs font-semibold text-amber-600 hover:text-amber-700 transition-colors"
+            >
+              View All
+            </Link>
+          </div>
+
+          <div className="space-y-2.5">
+            {tableCalls.map((call) => (
+              <div
+                key={call.id}
+                className="p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-7 h-7 rounded-lg bg-zinc-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                    T{call.table_number}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">
+                      {call.cafe_name} • <span className="font-medium text-zinc-600 dark:text-zinc-300">{call.note}</span>
+                    </p>
+                    <span className="text-[10px] text-zinc-400 capitalize">{call.reason} assistance</span>
+                  </div>
+                </div>
+
+                <span
+                  className={cn(
+                    'px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0',
+                    call.status === 'open'
+                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                  )}
+                >
+                  {call.status === 'open' ? 'Waiting' : `Handling (${call.handled_by || 'Staff'})`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Live Dine-in Orders Monitor */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="w-4 h-4 text-emerald-600" />
+              <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
+                Live Dine-in Tickets Monitor
               </h3>
             </div>
             <Link
               to="/admin/orders"
-              className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center gap-1"
+              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors"
             >
-              <span>View All</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              Open Feed
             </Link>
           </div>
 
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {orders.slice(0, 4).map((o) => (
-              <div key={o.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-zinc-700 dark:text-zinc-300">{o.order_no}</span>
-                    <span className="text-[11px] text-zinc-400 font-medium">Table {o.table_number}</span>
-                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate max-w-[140px]">
-                      {o.cafe_name}
-                    </span>
+          <div className="space-y-2.5">
+            {orders.slice(0, 4).map((order) => (
+              <div
+                key={order.id}
+                className="p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shrink-0">
+                    T{order.table_number}
                   </div>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[280px] mt-0.5">
-                    {o.items_summary}
-                  </p>
+                  <div className="min-w-0">
+                    <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">
+                      {order.order_no} • {order.customer_name} ({order.cafe_name})
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate">{order.items_summary}</p>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums">
-                    ₹{o.total_amount}
-                  </span>
+                <div className="text-right shrink-0">
+                  <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                    ₹{order.total_amount.toFixed(2)}
+                  </p>
                   <span
                     className={cn(
-                      'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border',
-                      o.order_status === 'new'
-                        ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-400 dark:border-blue-800'
-                        : o.order_status === 'preparing'
-                        ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800'
-                        : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800'
+                      'inline-block px-1.5 py-0.2 rounded text-[9px] font-bold mt-0.5 uppercase',
+                      order.payment_status === 'paid'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : order.payment_status === 'submitted'
+                        ? 'bg-sky-50 text-sky-700'
+                        : 'bg-amber-50 text-amber-700'
                     )}
                   >
-                    {o.order_status}
+                    {order.payment_status}
                   </span>
                 </div>
               </div>
             ))}
           </div>
         </div>
+      </div>
 
-        {/* New Restaurant Joining Requests */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800 mb-3">
+      {/* New Cafe Joining Requests Widget */}
+      {pendingRestaurants.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              <Store className="w-4 h-4 text-orange-500" />
               <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                New Joining Requests ({pendingRestaurants.length})
+                New Cafe Joining Requests ({pendingRestaurants.length})
               </h3>
             </div>
             <Link
-              to="/admin/restaurants"
-              className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 dark:hover:text-white flex items-center gap-1"
+              to="/admin/joining-requests"
+              className="text-xs font-semibold text-orange-600 hover:text-orange-700 transition-colors"
             >
-              <span>Directory</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              Review All Applications
             </Link>
           </div>
 
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {pendingRestaurants.length === 0 ? (
-              <div className="py-8 text-center text-xs text-zinc-400">
-                No pending requests. All restaurants approved!
-              </div>
-            ) : (
-              pendingRestaurants.map((r) => (
-                <div key={r.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                  <div>
-                    <h4 className="font-bold text-zinc-800 dark:text-zinc-100">{r.name}</h4>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                      {r.owner_name} · {r.city}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleApprove(r.id)}
-                      className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs transition-colors cursor-pointer"
-                    >
-                      Approve & Go Live
-                    </button>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {pendingRestaurants.map((cafe) => (
+              <div
+                key={cafe.id}
+                className="p-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30 flex items-center justify-between gap-3"
+              >
+                <div>
+                  <h4 className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                    {cafe.name}
+                  </h4>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    {cafe.owner_name} • {cafe.city}
+                  </p>
+                  <div className="flex items-center gap-2 mt-2">
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-300">
+                      Plan: {cafe.plan.toUpperCase()}
+                    </span>
+                    <span className="text-[10px] text-zinc-400">{cafe.tables_count} Tables</span>
                   </div>
                 </div>
-              ))
-            )}
+
+                <button
+                  onClick={() => handleApprove(cafe.id)}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                >
+                  Approve Cafe
+                </button>
+              </div>
+            ))}
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

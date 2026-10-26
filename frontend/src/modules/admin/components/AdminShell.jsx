@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  BarChart3,
+  Activity,
   Bell,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
+  Coffee,
   CreditCard,
   History,
   LayoutGrid,
@@ -13,17 +14,17 @@ import {
   Menu as MenuIcon,
   Search,
   Settings,
+  Sparkles,
   Store,
   Tag,
   UserCheck,
+  UserPlus,
   Users,
   UtensilsCrossed,
   X,
   ExternalLink,
   ShieldCheck,
   ShoppingBag,
-  Sliders,
-  DollarSign,
   TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
@@ -32,36 +33,37 @@ import { adminService } from '../services/adminService';
 
 const ADMIN_NAV = [
   {
-    section: 'Admin Panel',
+    section: 'Operations Command',
     items: [
-      { href: '/admin', label: 'Dashboard', icon: LayoutGrid, exact: true },
-      { href: '/admin/orders', label: 'Point of Sale (Orders)', icon: ClipboardList, badge: 1 },
+      { href: '/admin', label: 'Dashboard Overview', icon: LayoutGrid, exact: true },
+      { href: '/admin/orders', label: 'Live Table Orders', icon: ClipboardList, badge: 1 },
+      { href: '/admin/calls', label: 'Table Service Calls', icon: Bell, badge: 2 },
     ],
   },
   {
-    section: 'Food Management',
+    section: 'Cafes & Tenants',
     items: [
-      { href: '/admin/foods', label: 'Food Approval & Menu', icon: UtensilsCrossed, badge: 1 },
-      { href: '/admin/categories', label: 'Categories', icon: Tag },
+      { href: '/admin/restaurants', label: 'Partner Cafes', icon: Store },
+      { href: '/admin/joining-requests', label: 'Cafe Joining Requests', icon: UserPlus, badge: 2 },
     ],
   },
   {
-    section: 'Restaurant Management',
+    section: 'Menu & Food Catalog',
     items: [
-      { href: '/admin/restaurants', label: 'Restaurants List', icon: Store },
-      { href: '/admin/joining-requests', label: 'New Joining Request', icon: Store, badge: 2 },
+      { href: '/admin/foods', label: 'Global Food Catalog', icon: UtensilsCrossed },
+      { href: '/admin/categories', label: 'Menu Categories', icon: Tag },
     ],
   },
   {
-    section: 'Financials & Business',
+    section: 'AI & Business Intelligence',
     items: [
-      { href: '/admin/reports', label: 'Revenue & Commission', icon: TrendingUp },
+      { href: '/admin/reports', label: 'AI Waiter & Revenue', icon: TrendingUp },
+      { href: '/admin/customers', label: 'Registered Diners', icon: Users },
     ],
   },
   {
-    section: 'Operations & Access',
+    section: 'System Configuration',
     items: [
-      { href: '/admin/customers', label: 'Total Customers', icon: Users },
       { href: '/admin/settings', label: 'Platform Settings', icon: Settings },
     ],
   },
@@ -73,7 +75,7 @@ export function AdminShell({ children }) {
   const pathname = location.pathname;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [zone, setZone] = useState('All zones');
+  const [cafeFilter, setCafeFilter] = useState('All Partner Cafes');
   const [period, setPeriod] = useState('Overall');
 
   useEffect(() => {
@@ -98,7 +100,7 @@ export function AdminShell({ children }) {
         collapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]'
       )}
     >
-      {/* Desktop Sidebar (Eatiefy Dark Theme) */}
+      {/* Desktop Sidebar (Cafe AI Platform Dark Theme) */}
       <aside
         className={cn(
           'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200 select-none',
@@ -146,16 +148,16 @@ export function AdminShell({ children }) {
           </button>
           <div>
             <h1 className="text-base sm:text-lg font-bold text-zinc-800 dark:text-zinc-100 tracking-tight truncate">
-              {currentNav?.label ?? 'Admin Overview'}
+              {currentNav?.label ?? 'Platform Operations'}
             </h1>
           </div>
         </div>
 
-        {/* Global Search Pill (Like Eatiefy) */}
+        {/* Global Search Pill */}
         <div className="hidden md:flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 px-3.5 py-1.5 rounded-full text-xs text-zinc-500 w-72 lg:w-80 transition-all focus-within:border-zinc-400">
           <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
           <span className="flex-1 text-[11px] font-medium truncate select-none">
-            Search restaurants, foods, orders...
+            Search cafes, tables, menu, orders...
           </span>
           <kbd className="px-1.5 py-0.2 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-mono font-bold text-zinc-400">
             Ctrl+K
@@ -164,17 +166,17 @@ export function AdminShell({ children }) {
 
         {/* Right Station Controls */}
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          {/* Zone Selector */}
+          {/* Cafe Hub Filter */}
           <select
-            value={zone}
-            onChange={(e) => setZone(e.target.value)}
+            value={cafeFilter}
+            onChange={(e) => setCafeFilter(e.target.value)}
             className="hidden sm:inline-block text-xs font-semibold bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
           >
-            <option>All zones</option>
-            <option>Bengaluru (Central)</option>
-            <option>Mumbai (West)</option>
-            <option>Delhi (NCR)</option>
-            <option>Hyderabad</option>
+            <option>All Partner Cafes</option>
+            <option>The Good Food House</option>
+            <option>Blue Lagoon Bistro</option>
+            <option>Chai & Samosa Junction</option>
+            <option>Woodfire Artisan Pizza</option>
           </select>
 
           {/* Time Period Filter */}
@@ -191,24 +193,26 @@ export function AdminShell({ children }) {
 
           <ThemeToggle />
 
-          {/* Quick link to Restaurant Panel */}
+          {/* Quick link to The Good Food House Panel */}
           <Link
             to="/restaurant/orders"
             className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium shadow-xs transition-all active:scale-95 border border-zinc-700/40"
-            title="Open Restaurant Panel"
+            title="Open Cafe Live Floor Panel"
           >
             <Store className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Restaurant Panel</span>
+            <span className="hidden xl:inline">Good Food House Panel</span>
           </Link>
 
           {/* Profile Pill */}
           <div className="flex items-center gap-2 pl-2 border-l border-zinc-200 dark:border-zinc-800">
-            <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center justify-center font-bold text-xs">
-              EA
+            <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs">
+              CA
             </div>
             <div className="hidden lg:block leading-tight text-left">
-              <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 leading-none">Eatiefy Admin</p>
-              <span className="text-[10px] text-zinc-400 font-medium">admin@eatiefy.com</span>
+              <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 leading-none">
+                Platform Admin
+              </p>
+              <span className="text-[10px] text-zinc-400 font-medium">admin@cafeai.com</span>
             </div>
           </div>
         </div>
@@ -225,7 +229,7 @@ export function AdminShell({ children }) {
 function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }) {
   return (
     <>
-      {/* Brand Header (Eatiefy) */}
+      {/* Brand Header (Cafe AI Operations Hub) */}
       <div
         className={cn(
           'flex items-center h-16 border-b border-[#202226] shrink-0 px-4',
@@ -233,16 +237,16 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
         )}
       >
         <Link to="/admin" className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-rose-500 to-amber-500 flex items-center justify-center text-white font-black text-base shadow-sm">
-            E
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-white font-black text-base shadow-sm">
+            <Coffee className="w-5 h-5 text-white" />
           </div>
           {!collapsed && (
             <div>
               <span className="font-extrabold text-base text-white tracking-tight leading-none block">
-                Eatiefy
+                Cafe AI
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5 block">
-                Admin Command
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mt-0.5 block">
+                Platform Command Hub
               </span>
             </div>
           )}
@@ -265,7 +269,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
           <div className="px-3 pt-1 pb-2">
             <div className="flex items-center gap-2 bg-[#1a1c20] border border-[#26282e] rounded-xl px-3 py-2 text-xs text-zinc-400">
               <Search className="w-3.5 h-3.5 text-zinc-500" />
-              <span className="flex-1 text-[11px] font-medium">Search Menu...</span>
+              <span className="flex-1 text-[11px] font-medium">Search Command...</span>
             </div>
           </div>
         )}
@@ -303,7 +307,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
                     <Icon
                       className={cn(
                         'w-4 h-4 shrink-0 transition-transform duration-150',
-                        active ? 'text-white scale-105' : 'text-zinc-500 group-hover:text-white'
+                        active ? 'text-emerald-400 scale-105' : 'text-zinc-500 group-hover:text-white'
                       )}
                     />
                     {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
@@ -312,7 +316,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
                       <span
                         className={cn(
                           'min-w-4 h-4 px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center shadow-xs',
-                          item.badge > 1 ? 'bg-rose-500' : 'bg-sky-500'
+                          item.badge > 1 ? 'bg-amber-500' : 'bg-emerald-500'
                         )}
                       >
                         {item.badge}
@@ -329,13 +333,13 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
       {/* Footer User Profile & Logout */}
       <div className="border-t border-[#202226] p-3 bg-[#16181c]">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-zinc-800 text-white flex items-center justify-center text-xs font-bold shrink-0 border border-zinc-700">
-            EA
+          <div className="w-8 h-8 rounded-xl bg-zinc-800 text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0 border border-zinc-700">
+            CA
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-zinc-200 truncate leading-tight">Eatiefy Admin</p>
-              <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5 bg-[#22252a] border border-[#2e3138] px-1.5 py-0.5 rounded-md">
+              <p className="text-xs font-bold text-zinc-200 truncate leading-tight">Platform Admin</p>
+              <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-emerald-400 mt-0.5 bg-[#18261e] border border-emerald-900/60 px-1.5 py-0.5 rounded-md">
                 SUPER ADMIN
               </span>
             </div>

@@ -41,12 +41,12 @@ export function AdminReportsView() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `eatiefy_revenue_report_${Date.now()}.csv`);
+    link.setAttribute('download', `cafe_ai_financial_report_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
 
-    setActionNotice('Revenue report CSV downloaded successfully!');
+    setActionNotice('Financial report CSV downloaded successfully!');
     setTimeout(() => setActionNotice(''), 3000);
   };
 
@@ -64,13 +64,13 @@ export function AdminReportsView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Financial Intelligence
+            Platform Financial Intelligence
           </span>
           <h1 className="text-xl sm:text-2xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight">
             Revenue & Commission Reports
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Audit platform commission cuts, gross order totals, payout reconciliations, and tax obligations.
+            Audit partner cafe food GMV, 5% platform take-rates, SaaS subscription plans, and net cafe disbursements.
           </p>
         </div>
 
@@ -87,28 +87,28 @@ export function AdminReportsView() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <AdminStatCard
           title="GROSS PLATFORM GMV"
-          value={`₹${(overview?.gross_revenue ?? 4105.75).toLocaleString('en-IN')}`}
-          subtitle="Delivered customer orders"
+          value={`₹${(overview?.gross_revenue ?? 148500).toLocaleString('en-IN')}`}
+          subtitle="Delivered diner orders across cafes"
           variant="emerald"
           icon={DollarSign}
         />
         <AdminStatCard
           title="COMMISSION EARNED"
-          value={`₹${(overview?.commission_earned ?? 0).toLocaleString('en-IN')}`}
+          value={`₹${(overview?.commission_earned ?? 7425).toLocaleString('en-IN')}`}
           subtitle="5% take-rate from restaurants"
           variant="sky"
           icon={Percent}
         />
         <AdminStatCard
-          title="ONBOARDING REVENUE"
-          value={`₹${(overview?.onboarding_earning ?? 8491).toLocaleString('en-IN')}`}
-          subtitle="One-time platform setup fee"
+          title="SAAS SUBSCRIPTION"
+          value={`₹${(overview?.saas_subscription_revenue ?? 28900).toLocaleString('en-IN')}`}
+          subtitle="Monthly Pro/Enterprise cafe fees"
           variant="purple"
           icon={Store}
         />
         <AdminStatCard
           title="RESTAURANTS NET SHARE"
-          value={`₹${(overview?.restaurants_earning ?? 3334).toLocaleString('en-IN')}`}
+          value={`₹${(overview?.restaurants_earning ?? 141075).toLocaleString('en-IN')}`}
           subtitle="Food subtotal minus platform commission"
           variant="amber"
           icon={CreditCard}
@@ -183,3 +183,4 @@ export function AdminReportsView() {
 }
 
 export default AdminReportsView;
+

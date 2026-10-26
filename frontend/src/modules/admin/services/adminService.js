@@ -1,53 +1,56 @@
 import { env } from '@/shared/config/env';
 
-const STORAGE_ADMIN_AUTH = 'eatiefy_admin_auth';
+const STORAGE_ADMIN_AUTH = 'cafe_ai_admin_auth';
 
 export const DEMO_ADMIN_SESSION = {
-  token: 'eatiefy_admin_token_secure_99',
-  name: 'Eatiefy Admin',
-  email: 'admin@eatiefy.com',
+  token: 'cafe_ai_platform_token_secure_99',
+  name: 'Platform Super Admin',
+  email: 'admin@cafeai.com',
   role: 'super_admin',
 };
 
-// Eatiefy Admin Overview Mock Data (matching reference screenshot)
+// Platform Dine-in & AI Waiter Operations Overview Data
 export const initialAdminOverview = {
-  gross_revenue: 4105.75,
-  commission_earned: 0,
-  orders_processed: 1,
-  platform_fee: 0,
-  delivery_fee: 533.0,
-  gst: 0,
-  platform_total: 499.75,
+  gross_revenue: 148500.0,
+  commission_earned: 7425.0,
+  orders_processed: 348,
+  active_tables: 86,
+  kds_tickets_active: 8,
+  table_calls_handled: 412,
+  ai_waiter_conversations: 1240,
+  ai_upsell_revenue: 18450.0,
   total_restaurants: 18,
   restaurant_request_pending: 2,
-  total_delivery_boys: 20,
-  delivery_boy_request_pending: 11,
   total_foods: 1229,
-  total_addons: 0,
+  total_categories: 14,
   total_customers: 345,
-  total_orders: 143,
-  pending_orders: 0,
-  completed_orders: 26,
-  total_cash_orders: 139,
-  total_online_orders: 4,
-  total_cancelled_orders: 116,
-  delivery_boy_earning: 675.0,
-  restaurants_earning: 3334.0,
-  restaurants_onboarded: 35,
-  onboarding_earning: 8491.0,
+  total_orders: 348,
+  pending_orders: 4,
+  completed_orders: 312,
+  total_cash_orders: 114,
+  total_online_orders: 222,
+  total_cancelled_orders: 12,
+  utr_verification_pending: 3,
+  restaurants_earning: 141075.0,
+  saas_subscription_revenue: 28900.0,
+  platform_total: 36325.0,
+  avg_prep_time_mins: 11.4,
+  avg_table_turn_mins: 34,
+  qr_scans_today: 680,
+  platform_uptime_pct: 99.98,
   revenue_trajectory: [
-    { month: 'May', revenue: 1200, orders: 45 },
-    { month: 'Jun', revenue: 2100, orders: 78 },
-    { month: 'Jul', revenue: 3400, orders: 110 },
-    { month: 'Aug', revenue: 2800, orders: 95 },
-    { month: 'Sep', revenue: 4500, orders: 132 },
-    { month: 'Oct', revenue: 5800, orders: 143 },
+    { month: 'May', revenue: 42000, orders: 115 },
+    { month: 'Jun', revenue: 68000, orders: 178 },
+    { month: 'Jul', revenue: 94000, orders: 230 },
+    { month: 'Aug', revenue: 112000, orders: 265 },
+    { month: 'Sep', revenue: 135000, orders: 310 },
+    { month: 'Oct', revenue: 148500, orders: 348 },
   ],
   order_mix: [
-    { label: 'Completed', value: 26, color: '#10B981' },
-    { label: 'Cancelled', value: 116, color: '#EF4444' },
-    { label: 'Cash / COD', value: 139, color: '#14B8A6' },
-    { label: 'Online UPI', value: 4, color: '#3B82F6' },
+    { label: 'Completed Dine-in', value: 312, color: '#10B981' },
+    { label: 'Online UPI (QR)', value: 222, color: '#3B82F6' },
+    { label: 'Cash at Counter', value: 114, color: '#14B8A6' },
+    { label: 'Cancelled Tickets', value: 12, color: '#EF4444' },
   ],
 };
 
@@ -64,6 +67,7 @@ export const initialRestaurants = [
     plan: 'pro',
     subscription_status: 'active',
     tables_count: 8,
+    active_tables_now: 4,
     total_orders: 48,
     total_gmv: 48500.0,
     commission_rate: 5.0,
@@ -82,6 +86,7 @@ export const initialRestaurants = [
     plan: 'enterprise',
     subscription_status: 'active',
     tables_count: 14,
+    active_tables_now: 9,
     total_orders: 62,
     total_gmv: 72400.0,
     commission_rate: 5.0,
@@ -100,6 +105,7 @@ export const initialRestaurants = [
     plan: 'free',
     subscription_status: 'active',
     tables_count: 6,
+    active_tables_now: 3,
     total_orders: 19,
     total_gmv: 14200.0,
     commission_rate: 6.0,
@@ -118,6 +124,7 @@ export const initialRestaurants = [
     plan: 'pro',
     subscription_status: 'pending',
     tables_count: 10,
+    active_tables_now: 0,
     total_orders: 0,
     total_gmv: 0.0,
     commission_rate: 5.0,
@@ -136,6 +143,7 @@ export const initialRestaurants = [
     plan: 'free',
     subscription_status: 'pending',
     tables_count: 5,
+    active_tables_now: 0,
     total_orders: 0,
     total_gmv: 0.0,
     commission_rate: 5.0,
@@ -230,7 +238,7 @@ export const initialOrders = [
     items_summary: '2× Classic Veg Burger, 2× Masala Chai',
     items_count: 4,
     total_amount: 497.0,
-    payment_method: 'UPI',
+    payment_method: 'UPI QR',
     payment_status: 'unpaid',
     order_status: 'new',
     created_at: new Date(Date.now() - 4 * 60000).toISOString(),
@@ -245,7 +253,7 @@ export const initialOrders = [
     items_summary: '1× Paneer Tikka Roll, 1× Cold Coffee',
     items_count: 2,
     total_amount: 349.0,
-    payment_method: 'UPI',
+    payment_method: 'UPI QR',
     payment_status: 'paid',
     order_status: 'preparing',
     created_at: new Date(Date.now() - 14 * 60000).toISOString(),
@@ -275,10 +283,25 @@ export const initialOrders = [
     items_summary: '1× Crispy Veg Dimsums, 1× Iced Lemon Mint Tea',
     items_count: 2,
     total_amount: 279.0,
-    payment_method: 'Cash',
+    payment_method: 'Cash at Counter',
     payment_status: 'unpaid',
     order_status: 'served',
     created_at: new Date(Date.now() - 35 * 60000).toISOString(),
+  },
+  {
+    id: 'ord_105',
+    order_no: '#D_105',
+    cafe_name: 'Blue Lagoon Bistro',
+    table_number: '5',
+    customer_name: 'Vikram Rao',
+    customer_phone: '+91 97112 33445',
+    items_summary: '2× Truffle Mushroom Risotto, 2× Mojito',
+    items_count: 4,
+    total_amount: 1240.0,
+    payment_method: 'UPI QR',
+    payment_status: 'paid',
+    order_status: 'preparing',
+    created_at: new Date(Date.now() - 8 * 60000).toISOString(),
   },
 ];
 
@@ -290,6 +313,37 @@ export const initialCategories = [
   { id: 'cat_5', name: 'Appetizers & Fries', icon: '🍟', itemCount: 16, status: 'active' },
   { id: 'cat_6', name: 'Desserts', icon: '🍰', itemCount: 9, status: 'active' },
   { id: 'cat_7', name: 'Continental Mains', icon: '🍲', itemCount: 15, status: 'active' },
+];
+
+export const initialTableCalls = [
+  {
+    id: 'call_1',
+    cafe_name: 'The Good Food House',
+    table_number: '4',
+    reason: 'water',
+    note: 'Cold water bottle please',
+    status: 'open',
+    created_at: new Date(Date.now() - 2 * 60000).toISOString(),
+  },
+  {
+    id: 'call_2',
+    cafe_name: 'The Good Food House',
+    table_number: '6',
+    reason: 'bill',
+    note: 'Settle bill via UPI QR',
+    status: 'acknowledged',
+    handled_by: 'Rahul',
+    created_at: new Date(Date.now() - 5 * 60000).toISOString(),
+  },
+  {
+    id: 'call_3',
+    cafe_name: 'Blue Lagoon Bistro',
+    table_number: '3',
+    reason: 'waiter',
+    note: 'Need extra cutlery & napkins',
+    status: 'open',
+    created_at: new Date(Date.now() - 8 * 60000).toISOString(),
+  },
 ];
 
 export const initialCustomers = [
@@ -374,13 +428,15 @@ let mockFoodsState = [...initialFoods];
 let mockOrdersState = [...initialOrders];
 let mockCategoriesState = [...initialCategories];
 let mockCustomersState = [...initialCustomers];
+let mockTableCallsState = [...initialTableCalls];
 let mockSettingsState = {
-  platform_name: 'Eatiefy Operations Platform',
+  platform_name: 'Cafe AI Platform Hub',
   default_commission_rate: 5.0,
-  platform_fee_paise: 2000,
-  delivery_charge_base_paise: 3000,
+  platform_fee_paise: 0,
   gst_percentage: 5.0,
   auto_expire_unpaid_mins: 20,
+  ai_waiter_enabled: true,
+  ai_upsell_enabled: true,
   emergency_pause_orders: false,
 };
 
@@ -422,9 +478,9 @@ export const adminService = {
         const data = await res.json();
         return {
           ...mockOverviewState,
-          gross_revenue: (data.total_gmv_paise ?? 410575) / 100,
+          gross_revenue: (data.total_gmv_paise ?? 14850000) / 100,
           total_restaurants: data.total_cafes ?? 18,
-          total_orders: data.total_orders ?? 143,
+          total_orders: data.total_orders ?? 348,
         };
       }
     } catch {
@@ -455,6 +511,7 @@ export const adminService = {
             plan: item.plan ?? 'free',
             subscription_status: item.subscription_status ?? 'active',
             tables_count: 8,
+            active_tables_now: 4,
             total_orders: item.total_orders ?? 0,
             total_gmv: (item.total_gmv_paise ?? 0) / 100,
             commission_rate: 5.0,
@@ -587,6 +644,18 @@ export const adminService = {
   async deleteCategory(catId) {
     mockCategoriesState = mockCategoriesState.filter((c) => c.id !== catId);
     return true;
+  },
+
+  // Table Calls
+  async getTableCalls() {
+    return [...mockTableCallsState];
+  },
+
+  async resolveTableCall(callId) {
+    mockTableCallsState = mockTableCallsState.map((c) =>
+      c.id === callId ? { ...c, status: 'resolved' } : c
+    );
+    return mockTableCallsState.find((c) => c.id === callId);
   },
 
   // Customers

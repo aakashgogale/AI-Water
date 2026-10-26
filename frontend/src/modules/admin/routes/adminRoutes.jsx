@@ -4,6 +4,7 @@ import { Route, Navigate, Outlet } from 'react-router-dom';
 import { AdminShell } from '../components/AdminShell';
 import { AdminDashboardView } from '../views/AdminDashboardView';
 import { AdminOrdersView } from '../views/AdminOrdersView';
+import { AdminCallsView } from '../views/AdminCallsView';
 import { AdminFoodsView } from '../views/AdminFoodsView';
 import { AdminCategoriesView } from '../views/AdminCategoriesView';
 import { AdminRestaurantsView } from '../views/AdminRestaurantsView';
@@ -34,6 +35,7 @@ export const adminRoutes = (
     <Route index element={<AdminDashboardView />} />
     <Route path="dashboard" element={<Navigate to="/admin" replace />} />
     <Route path="orders" element={<AdminOrdersView />} />
+    <Route path="calls" element={<AdminCallsView />} />
     <Route path="foods" element={<AdminFoodsView />} />
     <Route path="categories" element={<AdminCategoriesView />} />
     <Route path="restaurants" element={<AdminRestaurantsView />} />

@@ -8,17 +8,20 @@ import {
   DollarSign,
   Clock,
   Sparkles,
+  Bot,
+  QrCode,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 
 export function AdminSettingsView() {
   const [settings, setSettings] = useState({
-    platform_name: 'Eatiefy Operations Platform',
+    platform_name: 'Cafe AI Platform Hub',
     default_commission_rate: 5.0,
-    platform_fee_paise: 2000,
-    delivery_charge_base_paise: 3000,
+    platform_fee_paise: 0,
     gst_percentage: 5.0,
     auto_expire_unpaid_mins: 20,
+    ai_waiter_enabled: true,
+    ai_upsell_enabled: true,
     emergency_pause_orders: false,
   });
   const [actionNotice, setActionNotice] = useState('');
@@ -63,7 +66,7 @@ export function AdminSettingsView() {
           Platform Settings
         </h1>
         <p className="text-xs text-zinc-500 mt-0.5">
-          Configure baseline platform fees, restaurant commission rates, taxes, and system-level operations.
+          Configure multi-tenant cafe commission rates, AI Waiter features, dine-in timers, and emergency controls.
         </p>
       </div>
 
@@ -71,7 +74,7 @@ export function AdminSettingsView() {
         {/* Core Configuration */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-5 shadow-xs space-y-4">
           <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            Platform Brand & Commission
+            Platform Identity & Commission
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -89,7 +92,7 @@ export function AdminSettingsView() {
 
             <div>
               <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                Default Cafe Commission Rate (%)
+                Default Cafe Commission Take-Rate (%)
               </label>
               <div className="relative">
                 <input
@@ -105,68 +108,62 @@ export function AdminSettingsView() {
                 />
                 <Percent className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
-              <p className="text-[10px] text-zinc-400 mt-1">Applies to all newly onboarded restaurants.</p>
+              <p className="text-[10px] text-zinc-400 mt-1">Default percentage cut on food orders for onboarded cafes.</p>
             </div>
           </div>
         </div>
 
-        {/* Fees & Taxes */}
+        {/* AI Waiter & Dine-in Intelligence */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-5 shadow-xs space-y-4">
           <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            Fees & Taxation
+            AI Waiter & Smart Ordering
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                Platform Service Fee (₹)
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-4 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+              <div className="flex items-start gap-3">
+                <Bot className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                    Enable AI Waiter Assistant on Customer Menus
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    Allows diners to chat with AI for dish recommendations, spice customisation, and pairing suggestions.
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={settings.ai_waiter_enabled}
+                  onChange={(e) => handleChange('ai_waiter_enabled', e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
               </label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                value={settings.platform_fee_paise / 100}
-                onChange={(e) =>
-                  handleChange('platform_fee_paise', (parseFloat(e.target.value) || 0) * 100)
-                }
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
-              />
-              <p className="text-[10px] text-zinc-400 mt-1">Charged per diner checkout.</p>
             </div>
 
-            <div>
-              <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                Base Delivery Fee (₹)
+            <div className="flex items-center justify-between gap-4 p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+              <div className="flex items-start gap-3">
+                <Sparkles className="w-4 h-4 text-purple-500 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                    Smart Dynamic Upsell Prompts
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    Suggests beverage pairings, side fries, and desserts during diner checkout.
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={settings.ai_upsell_enabled}
+                  onChange={(e) => handleChange('ai_upsell_enabled', e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
               </label>
-              <input
-                type="number"
-                step="1"
-                min="0"
-                value={settings.delivery_charge_base_paise / 100}
-                onChange={(e) =>
-                  handleChange('delivery_charge_base_paise', (parseFloat(e.target.value) || 0) * 100)
-                }
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
-              />
-              <p className="text-[10px] text-zinc-400 mt-1">Starting fee for first 3 kms.</p>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                GST / VAT Rate (%)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min="0"
-                max="28"
-                value={settings.gst_percentage}
-                onChange={(e) =>
-                  handleChange('gst_percentage', parseFloat(e.target.value) || 0)
-                }
-                className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
-              />
-              <p className="text-[10px] text-zinc-400 mt-1">Standard food & beverage tax.</p>
             </div>
           </div>
         </div>
@@ -174,14 +171,14 @@ export function AdminSettingsView() {
         {/* Safety & System Controls */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-5 shadow-xs space-y-4">
           <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-100 border-b border-zinc-100 dark:border-zinc-800 pb-3">
-            Safety & System Safeguards
+            Floor Operations & Safeguards
           </h2>
 
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
               <div>
                 <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                  Auto-expire Unpaid Orders
+                  Auto-expire Unpaid Table Orders
                 </p>
                 <p className="text-[11px] text-zinc-400">
                   Release table tickets if unpaid after {settings.auto_expire_unpaid_mins} minutes.
@@ -207,7 +204,7 @@ export function AdminSettingsView() {
                     Emergency Platform Killswitch
                   </p>
                   <p className="text-[11px] text-rose-700/80 dark:text-rose-400">
-                    Temporarily pause all new incoming dine-in and takeout orders across all restaurants during platform maintenance or network degradation.
+                    Temporarily pause all new incoming QR orders across all cafes during server maintenance or kitchen emergency.
                   </p>
                 </div>
               </div>
@@ -233,7 +230,7 @@ export function AdminSettingsView() {
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs transition-colors cursor-pointer"
           >
             <Save className="w-4 h-4" />
-            {saving ? 'Saving Changes...' : 'Save Settings'}
+            {saving ? 'Saving Changes...' : 'Save Platform Settings'}
           </button>
         </div>
       </form>
