@@ -208,9 +208,8 @@ function SidebarContent({
 
       <div className="flex-1 overflow-y-auto no-scrollbar py-2">
         {!collapsed && (
-          <div className="p-3 space-y-2.5">
+          <div className="p-3 pb-1">
             <StatusCard />
-            <TodayCard isOwner={session?.role !== 'staff'} />
           </div>
         )}
 
