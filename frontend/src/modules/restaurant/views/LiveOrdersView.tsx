@@ -76,157 +76,115 @@ export function LiveOrdersView() {
   }, [board]);
 
   const orders = board?.orders ?? [];
+  const awaitingCount = grouped.get('awaiting_payment')?.length ?? 0;
   const newCount = grouped.get('new')?.length ?? 0;
   const kitchenCount = grouped.get('preparing')?.length ?? 0;
   const readyCount = grouped.get('ready')?.length ?? 0;
+  const servedCount = grouped.get('served')?.length ?? 0;
   const openCallsCount = (calls ?? []).filter((c) => c.status === 'open').length;
 
   return (
-    <div className="space-y-6 max-w-[1600px] mx-auto">
-      {/* Top Floor Summary Strip: Clean, Professional, Monochrome Outlines */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {/* KPI 1: New Orders */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-              <span className={cn('w-2 h-2 rounded-full', newCount > 0 ? 'bg-zinc-900 dark:bg-white animate-pulse' : 'bg-zinc-300 dark:bg-zinc-700')} />
-              New Orders
-            </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
-              {newCount}
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium mt-0.5">
-              {newCount > 0 ? 'Action required: start prep' : 'All orders accepted'}
-            </p>
+    <div className="space-y-4 max-w-[1700px] mx-auto">
+      {/* Figma-Crafted Operational Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl px-4 py-3 shadow-xs">
+        {/* Left: Title + Realtime Status Pills */}
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-2 pr-3 sm:border-r border-zinc-200 dark:border-zinc-800">
+            <h2 className="text-base font-bold text-zinc-950 dark:text-zinc-50 tracking-tight">
+              Live Orders
+            </h2>
+            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 tabular-nums">
+              {orders.length}
+            </span>
           </div>
-          <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700 flex items-center justify-center shrink-0">
-            <ClipboardList className="w-5 h-5" />
+
+          {/* Quick Stage Status Chips */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold border border-zinc-200/60 dark:border-zinc-700/60">
+              <span className={cn('w-2 h-2 rounded-full', newCount > 0 ? 'bg-blue-500 animate-pulse' : 'bg-zinc-300 dark:bg-zinc-600')} />
+              New <b className="text-zinc-950 dark:text-zinc-50 tabular-nums">{newCount}</b>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold border border-zinc-200/60 dark:border-zinc-700/60">
+              <span className={cn('w-2 h-2 rounded-full', kitchenCount > 0 ? 'bg-amber-500' : 'bg-zinc-300 dark:bg-zinc-600')} />
+              Kitchen <b className="text-zinc-950 dark:text-zinc-50 tabular-nums">{kitchenCount}</b>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold border border-zinc-200/60 dark:border-zinc-700/60">
+              <span className={cn('w-2 h-2 rounded-full', readyCount > 0 ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600')} />
+              Ready <b className="text-zinc-950 dark:text-zinc-50 tabular-nums">{readyCount}</b>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 text-zinc-700 dark:text-zinc-300 text-xs font-semibold border border-zinc-200/60 dark:border-zinc-700/60">
+              <span className="w-2 h-2 rounded-full bg-zinc-400" />
+              Served <b className="text-zinc-950 dark:text-zinc-50 tabular-nums">{servedCount}</b>
+            </span>
+
+            {awaitingCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs font-semibold border border-amber-200 dark:border-amber-800">
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                Awaiting Pay <b className="tabular-nums">{awaitingCount}</b>
+              </span>
+            )}
           </div>
         </div>
 
-        {/* KPI 2: In Kitchen */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-              <span className={cn('w-2 h-2 rounded-full', kitchenCount > 0 ? 'bg-zinc-900 dark:bg-white' : 'bg-zinc-300 dark:bg-zinc-700')} />
-              In Kitchen
-            </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
-              {kitchenCount}
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium mt-0.5">
-              Currently cooking
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700 flex items-center justify-center shrink-0">
-            <ChefHat className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* KPI 3: Ready to Serve */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-              <span className={cn('w-2 h-2 rounded-full', readyCount > 0 ? 'bg-zinc-900 dark:bg-white' : 'bg-zinc-300 dark:bg-zinc-700')} />
-              Ready to Serve
-            </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
-              {readyCount}
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium mt-0.5">
-              Food ready for delivery
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700 flex items-center justify-center shrink-0">
-            <HandPlatter className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* KPI 4: Table Assistance */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-4 shadow-xs flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
-              <span className={cn('w-2 h-2 rounded-full', openCallsCount > 0 ? 'bg-amber-500 animate-pulse' : 'bg-zinc-300 dark:bg-zinc-700')} />
-              Table Calls
-            </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
-              {openCallsCount}
-            </p>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium mt-0.5">
-              {openCallsCount > 0 ? 'Water / bill requested' : 'No pending calls'}
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 border border-zinc-200/80 dark:border-zinc-700 flex items-center justify-center shrink-0">
-            <Bell className="w-5 h-5" />
+        {/* Right: View Switcher (Segmented Control) */}
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <div className="inline-flex p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700">
+            <button
+              type="button"
+              onClick={() => setViewMode('board')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer',
+                viewMode === 'board'
+                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 shadow-xs'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+              )}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Board</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={cn(
+                'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer',
+                viewMode === 'table'
+                  ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 shadow-xs'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+              )}
+            >
+              <ListFilter className="w-3.5 h-3.5" />
+              <span>Table List</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Table Assistance Banner */}
+      {/* Table Assistance Attention Strip */}
       <OpenCallsStrip />
 
-      {/* Main Board Header & View Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-        <div>
-          <h2 className="text-lg font-black text-zinc-950 dark:text-zinc-50 tracking-tight">
-            Floor Operations
-          </h2>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
-            Manage incoming dine-in tickets and stages in real time.
-          </p>
-        </div>
-
-        {/* View Switcher: Board vs Table List */}
-        <div className="flex items-center gap-1 bg-zinc-100 dark:bg-zinc-800/80 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-700/80 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode('board')}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
-              viewMode === 'board'
-                ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 shadow-xs'
-                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950'
-            )}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Kanban Board</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('table')}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
-              viewMode === 'table'
-                ? 'bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-50 shadow-xs'
-                : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-950'
-            )}
-          >
-            <ListFilter className="w-3.5 h-3.5" />
-            <span>Table-by-Table List</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content Area */}
+      {/* Main Content Area: Kanban Board / Table List */}
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-5 gap-4">
           {COLUMNS.map((c) => (
-            <Skeleton key={c.status} className="h-72 rounded-2xl" />
+            <Skeleton key={c.status} className="h-72 rounded-xl" />
           ))}
         </div>
       ) : orders.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/40 p-12 text-center shadow-xs">
-          <div className="w-16 h-16 rounded-2xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center mx-auto text-zinc-500 mb-4 border border-zinc-200 dark:border-zinc-700">
-            <ClipboardList className="w-8 h-8" />
+        <div className="rounded-2xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-white/50 dark:bg-zinc-900/40 p-12 text-center shadow-xs">
+          <div className="w-14 h-14 rounded-xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center mx-auto text-zinc-500 mb-3 border border-zinc-200 dark:border-zinc-700">
+            <ClipboardList className="w-7 h-7" />
           </div>
-          <h3 className="text-lg font-black text-zinc-950 dark:text-zinc-50">No active dine-in orders right now</h3>
-          <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto mt-1 font-medium">
-            When a diner scans their table QR code and places an order, the ticket will pop up here with an audio chime.
+          <h3 className="text-base font-bold text-zinc-950 dark:text-zinc-50">No active dine-in orders right now</h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 max-w-sm mx-auto mt-1 font-medium">
+            When a diner places an order from their table QR code, the ticket pops up here in real time.
           </p>
-          <div className="mt-5 flex items-center justify-center gap-3">
+          <div className="mt-4 flex items-center justify-center gap-3">
             <Link
               href="/restaurant/tables"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-white dark:text-zinc-950 text-xs font-bold shadow-xs transition-colors"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold shadow-xs transition-colors"
             >
               <span>View Table QR Codes</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -234,33 +192,39 @@ export function LiveOrdersView() {
           </div>
         </div>
       ) : viewMode === 'board' ? (
-        /* Kanban Board Columns: Proper Box Outlines */
-        <div className="flex gap-4 xl:gap-4 overflow-x-auto pb-6 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x no-scrollbar">
+        /* Kanban Board Columns */
+        <div className="flex gap-3.5 overflow-x-auto pb-4 -mx-4 px-4 sm:mx-0 sm:px-0 snap-x no-scrollbar">
           {COLUMNS.map((col) => {
             const columnOrders = grouped.get(col.status) ?? [];
+            const dotColor = 
+              col.status === 'new' ? 'bg-blue-500' :
+              col.status === 'preparing' ? 'bg-amber-500' :
+              col.status === 'ready' ? 'bg-emerald-500' :
+              col.status === 'awaiting_payment' ? 'bg-amber-400' : 'bg-zinc-400';
+
             return (
               <section 
                 key={col.status} 
-                className="snap-start shrink-0 w-[88vw] sm:w-[330px] xl:w-auto xl:flex-1 xl:min-w-[310px] bg-zinc-50/70 dark:bg-zinc-900/40 rounded-xl border border-zinc-200 dark:border-zinc-800 flex flex-col justify-start overflow-hidden"
+                className="snap-start shrink-0 w-[88vw] sm:w-[320px] xl:w-auto xl:flex-1 xl:min-w-[300px] bg-zinc-100/70 dark:bg-zinc-900/40 rounded-xl border border-zinc-200 dark:border-zinc-800 flex flex-col justify-start overflow-hidden"
               >
-                {/* Column Header with crisp box outline */}
+                {/* Column Header */}
                 <header className="px-3.5 py-2.5 bg-white dark:bg-zinc-900 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-zinc-400 dark:bg-zinc-500" />
-                    <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-800 dark:text-zinc-200">{col.title}</h3>
+                    <span className={cn('w-2 h-2 rounded-full', dotColor)} />
+                    <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-900 dark:text-zinc-100">{col.title}</h3>
                   </div>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700 tabular-nums">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/80 dark:border-zinc-700 tabular-nums">
                     {columnOrders.length}
                   </span>
                 </header>
 
                 {/* Orders Ticket Stack */}
-                <div className="p-3 space-y-3 xl:max-h-[calc(100dvh-17rem)] xl:overflow-y-auto no-scrollbar">
+                <div className="p-2.5 space-y-2.5 xl:max-h-[calc(100dvh-13rem)] xl:overflow-y-auto no-scrollbar">
                   {columnOrders.map((o) => (
                     <OrderCard key={o.id} order={o} now={now} onOpen={setOpenId} />
                   ))}
                   {columnOrders.length === 0 && (
-                    <div className="text-center py-12 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-800 bg-white/40 dark:bg-zinc-900/20">
+                    <div className="text-center py-10 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800 bg-white/40 dark:bg-zinc-900/20">
                       <p className="text-xs font-medium text-zinc-400 dark:text-zinc-500">No tickets</p>
                     </div>
                   )}
@@ -280,7 +244,7 @@ export function LiveOrdersView() {
   );
 }
 
-/** Table Assistance Banner */
+/** Table Assistance Alert Strip */
 function OpenCallsStrip() {
   const { data: calls } = useStaffCalls();
   const update = useUpdateCall();
@@ -288,24 +252,21 @@ function OpenCallsStrip() {
   if (!calls?.length) return null;
 
   return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-xs">
-      <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-zinc-100 dark:border-zinc-800">
+    <div className="rounded-xl border border-amber-300/90 dark:border-amber-800/80 bg-amber-50/70 dark:bg-amber-950/20 p-3 shadow-2xs">
+      <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-          <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-900 dark:text-zinc-100">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950 dark:text-amber-300">
             Table Assistance Needed ({calls.length})
           </h4>
         </div>
-        <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
-          Prioritize Table Attention
-        </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
         {calls.map((c) => (
           <div 
             key={c.id} 
-            className="flex items-center justify-between gap-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/90 dark:border-zinc-700/80 px-3.5 py-2.5"
+            className="flex items-center justify-between gap-3 rounded-lg bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-800/80 px-3 py-2 shadow-2xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-7 h-7 rounded-md bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center font-bold text-xs shrink-0">
@@ -325,13 +286,13 @@ function OpenCallsStrip() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {c.status === 'open' ? (
                 <button 
                   type="button"
                   onClick={() => update.mutate({ callId: c.id, action: 'acknowledge' })}
                   disabled={update.isPending}
-                  className="px-2.5 py-1 rounded-md text-xs font-medium border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-md text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition cursor-pointer"
                 >
                   On My Way
                 </button>
@@ -344,7 +305,7 @@ function OpenCallsStrip() {
                 type="button"
                 onClick={() => update.mutate({ callId: c.id, action: 'resolve' })}
                 disabled={update.isPending}
-                className="px-3 py-1 rounded-md text-xs font-semibold bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 transition cursor-pointer"
+                className="px-3 py-1 rounded-md text-xs font-bold bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 transition cursor-pointer"
               >
                 Done
               </button>

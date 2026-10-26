@@ -61,49 +61,42 @@ export function OrderCard({
         className="block w-full text-left p-3.5 pb-2.5 transition-colors cursor-pointer"
       >
         {/* Ticket Header: Table Number & Status Pill */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {/* Table Badge */}
-            <div className={cn(
-              'rounded-lg flex items-center justify-center font-black shrink-0 select-none shadow-2xs',
-              kitchen 
-                ? 'w-12 h-12 text-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950' 
-                : 'w-9 h-9 text-sm bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-            )}>
-              T{order.table_number}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-black text-zinc-950 dark:text-zinc-50 tracking-tight">
+                Table {order.table_number}
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded border border-zinc-200/60 dark:border-zinc-700/60">
+                Dine-In
+              </span>
             </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-mono text-xs font-bold text-zinc-500 dark:text-zinc-400">{orderNo(order.id)}</span>
-                {order.customer_name && (
-                  <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate max-w-[130px]">
-                    • {order.customer_name}
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">
-                Table {order.table_number} • Dine-In
-              </p>
-            </div>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium truncate mt-0.5">
+              {order.customer_name ? `Guest: ${order.customer_name}` : 'Dine-In Guest'}
+            </p>
           </div>
 
-          {/* Time Elapsed Pill */}
-          <span
-            className={cn(
-              'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium tabular-nums shrink-0 border',
-              isLate 
-                ? 'bg-rose-50/70 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800' 
-                : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400'
-            )}
-          >
-            <Clock className="w-3 h-3" />
-            <span>{age}m</span>
-          </span>
+          {/* Right: Order ID & Time Elapsed */}
+          <div className="flex flex-col items-end gap-1 shrink-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-xs font-bold text-zinc-400 dark:text-zinc-500">{orderNo(order.id)}</span>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums border',
+                  isLate 
+                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800' 
+                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700'
+                )}
+              >
+                <Clock className="w-3 h-3" />
+                <span>{age}m</span>
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Food Items List (Clean Receipt Style) */}
-        <ul className={cn('mt-3 space-y-1.5 border-t border-zinc-100 dark:border-zinc-800/80 pt-2.5', kitchen ? 'text-base' : 'text-xs')}>
+        <ul className={cn('mt-2.5 space-y-1.5 border-t border-zinc-100 dark:border-zinc-800 pt-2', kitchen ? 'text-base' : 'text-xs')}>
           {(order.items ?? []).map((item, i) => {
             const addOns = item.selected_add_ons ?? (item as any).add_ons ?? [];
             const note = item.special_instructions ?? (item as any).notes;
@@ -112,10 +105,10 @@ export function OrderCard({
               <li key={`${itemId}-${i}`} className="space-y-0.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-1.5 min-w-0">
-                    <span className="font-bold text-zinc-950 dark:text-zinc-50 tabular-nums shrink-0">
+                    <span className="font-black text-zinc-950 dark:text-zinc-50 tabular-nums shrink-0">
                       {item.quantity}×
                     </span>
-                    <span className="font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                       {item.name}
                     </span>
                   </div>
@@ -132,10 +125,10 @@ export function OrderCard({
                 )}
 
                 {note && (
-                  <div className="pl-4">
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">
+                  <div className="pl-4 pt-0.5">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 font-medium italic">
                       “{note}”
-                    </p>
+                    </span>
                   </div>
                 )}
               </li>
@@ -145,15 +138,15 @@ export function OrderCard({
 
         {/* Order-level special instruction */}
         {order.special_instructions && (
-          <div className="mt-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 px-2.5 py-1.5 flex items-center gap-1.5 text-xs text-zinc-700 dark:text-zinc-300">
-            <span className="font-semibold text-zinc-900 dark:text-zinc-100">Note:</span>
-            <span className="truncate">{order.special_instructions}</span>
+          <div className="mt-2 rounded bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-2 py-1 flex items-center gap-1.5 text-xs text-amber-900 dark:text-amber-200">
+            <span className="font-bold text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400">Note:</span>
+            <span className="truncate font-medium">{order.special_instructions}</span>
           </div>
         )}
 
         {/* Footer: Price + Payment Status */}
         {!kitchen && (
-          <div className="mt-3 pt-2.5 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center justify-between gap-2">
+          <div className="mt-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
             <span className={cn(
               'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border',
               isPaid(order)
