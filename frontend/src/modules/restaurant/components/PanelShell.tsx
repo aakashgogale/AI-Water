@@ -510,25 +510,25 @@ function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-20 h-16 border-b border-border/80 bg-surface/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 shadow-2xs">
+    <header className="sticky top-0 z-20 h-16 border-b border-zinc-200/80 dark:border-border/80 bg-white/90 dark:bg-surface/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 shadow-2xs">
       <div className="flex items-center gap-3 min-w-0">
         <button 
           onClick={onMenu} 
-          className="lg:hidden p-2 -ml-2 rounded-xl hover:bg-surface-alt text-text transition-colors cursor-pointer" 
+          className="lg:hidden p-2 -ml-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-surface-alt text-zinc-900 dark:text-text transition-colors cursor-pointer" 
           aria-label="Open menu"
         >
           <MenuIcon className="w-5 h-5" />
         </button>
-        <h1 className="text-base sm:text-lg font-black text-text tracking-tight truncate">
+        <h1 className="text-base sm:text-lg font-black text-zinc-950 dark:text-text tracking-tight truncate">
           {title}
         </h1>
-        <span className={cn('hidden sm:inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border border-border/80 bg-surface-alt/60', conn.text)}>
+        <span className={cn('inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border border-zinc-200 dark:border-border/80 bg-zinc-50 dark:bg-surface-alt/60', conn.text)}>
           <span className={cn('w-2 h-2 rounded-full', conn.dot)} /> {conn.label}
         </span>
       </div>
 
       <div className="flex items-center gap-2.5 sm:gap-3">
-        <span className="hidden md:inline-flex items-center text-xs font-bold text-text-muted bg-surface-alt/70 border border-border/60 px-3 py-1.5 rounded-xl tabular-nums">
+        <span className="hidden md:inline-flex items-center text-xs font-bold text-zinc-600 dark:text-text-muted bg-zinc-50 dark:bg-surface-alt/70 border border-zinc-200 dark:border-border/60 px-3 py-1.5 rounded-xl tabular-nums">
           {clock}
         </span>
         
@@ -536,7 +536,7 @@ function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
         
         <Link
           href="/restaurant/kitchen"
-          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 text-xs font-bold shadow-xs hover:bg-zinc-800 dark:hover:bg-zinc-100 transition-all active:scale-95"
+          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-bold shadow-xs transition-all active:scale-95"
         >
           <ChefHat className="w-4 h-4" />
           <span className="hidden sm:inline">Kitchen KDS</span>

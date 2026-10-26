@@ -34,7 +34,7 @@ const COLUMNS: { status: OrderStatus; title: string; hint: string; accent: strin
     hint: 'Verify UTR or take counter cash', 
     accent: 'bg-amber-500',
     badgeBg: 'bg-amber-100 dark:bg-amber-950/60',
-    textCol: 'text-amber-800 dark:text-amber-200'
+    textCol: 'text-amber-800 dark:text-amber-400'
   },
   { 
     status: 'new', 
@@ -42,31 +42,31 @@ const COLUMNS: { status: OrderStatus; title: string; hint: string; accent: strin
     hint: 'Accept and send to kitchen', 
     accent: 'bg-rose-500',
     badgeBg: 'bg-rose-100 dark:bg-rose-950/60',
-    textCol: 'text-rose-800 dark:text-rose-200'
+    textCol: 'text-rose-800 dark:text-rose-400'
   },
   { 
     status: 'preparing', 
     title: 'In Kitchen', 
     hint: 'Chef is cooking & preparing', 
-    accent: 'bg-brand-600',
-    badgeBg: 'bg-brand-100 dark:bg-brand-950/60',
-    textCol: 'text-brand-800 dark:text-brand-200'
+    accent: 'bg-emerald-500',
+    badgeBg: 'bg-emerald-100 dark:bg-emerald-950/60',
+    textCol: 'text-emerald-800 dark:text-emerald-400'
   },
   { 
     status: 'ready', 
     title: 'Ready to Serve', 
     hint: 'Pick up and deliver to table', 
-    accent: 'bg-emerald-500',
-    badgeBg: 'bg-emerald-100 dark:bg-emerald-950/60',
-    textCol: 'text-emerald-800 dark:text-emerald-200'
+    accent: 'bg-teal-500',
+    badgeBg: 'bg-teal-100 dark:bg-teal-950/60',
+    textCol: 'text-teal-800 dark:text-teal-400'
   },
   { 
     status: 'served', 
     title: 'Served (Active)', 
     hint: 'Eating · Collect bill to complete', 
-    accent: 'bg-zinc-500',
+    accent: 'bg-zinc-400',
     badgeBg: 'bg-zinc-100 dark:bg-zinc-800',
-    textCol: 'text-zinc-800 dark:text-zinc-200'
+    textCol: 'text-zinc-800 dark:text-zinc-300'
   },
 ];
 
@@ -102,16 +102,16 @@ export function LiveOrdersView() {
 
         {/* Quick Floor Metrics Bar */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-          <div className="flex items-center gap-2 bg-surface border border-border/80 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs">
+          <div className="flex items-center gap-2 bg-white dark:bg-surface border border-zinc-200/90 dark:border-border/80 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-text-muted font-medium">Total Active:</span>
-            <span className="text-text font-black">{totalActive}</span>
+            <span className="text-zinc-500 dark:text-text-muted font-medium">Total Active:</span>
+            <span className="text-zinc-950 dark:text-text font-black">{totalActive}</span>
           </div>
 
-          <div className="flex items-center gap-2 bg-surface border border-border/80 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs">
-            <ChefHat className="w-3.5 h-3.5 text-brand-500" />
-            <span className="text-text-muted font-medium">Kitchen:</span>
-            <span className="text-text font-black">{inKitchen}</span>
+          <div className="flex items-center gap-2 bg-white dark:bg-surface border border-zinc-200/90 dark:border-border/80 px-3 py-1.5 rounded-xl text-xs font-bold shadow-2xs">
+            <ChefHat className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+            <span className="text-zinc-500 dark:text-text-muted font-medium">Kitchen:</span>
+            <span className="text-zinc-950 dark:text-text font-black">{inKitchen}</span>
           </div>
 
           {awaitingPayment > 0 && (
@@ -123,7 +123,6 @@ export function LiveOrdersView() {
         </div>
       </div>
 
-      <SetupChecklist />
       <OpenCallsStrip />
 
       {isLoading ? (
@@ -159,13 +158,13 @@ export function LiveOrdersView() {
             return (
               <section 
                 key={col.status} 
-                className="snap-start shrink-0 w-[86vw] sm:w-80 xl:w-auto xl:flex-1 xl:min-w-0 xl:shrink bg-surface-alt/30 rounded-2xl border border-border/60 p-3"
+                className="snap-start shrink-0 w-[86vw] sm:w-80 xl:w-auto xl:flex-1 xl:min-w-0 xl:shrink bg-zinc-100/70 dark:bg-surface-alt/40 rounded-2xl border border-zinc-200/80 dark:border-border/60 p-3"
               >
                 {/* Column Header */}
-                <header className="mb-3 pb-2 border-b border-border/60 flex items-center justify-between">
+                <header className="mb-3 pb-2 border-b border-zinc-200/80 dark:border-border/60 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className={cn('w-2.5 h-2.5 rounded-full', col.accent)} />
-                    <h2 className="font-extrabold text-sm text-text tracking-tight">{col.title}</h2>
+                    <h2 className="font-extrabold text-sm text-zinc-950 dark:text-zinc-100 tracking-tight">{col.title}</h2>
                   </div>
                   <span className={cn('text-xs font-black px-2 py-0.5 rounded-full tabular-nums', col.badgeBg, col.textCol)}>
                     {orders.length}
@@ -202,55 +201,64 @@ function OpenCallsStrip() {
   if (!calls?.length) return null;
 
   return (
-    <div className="rounded-2xl border-2 border-amber-400/80 bg-gradient-to-r from-amber-50 to-orange-50/70 dark:from-amber-950/40 dark:to-orange-950/30 p-3.5 shadow-xs animate-in slide-in-from-top-1">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-200">
-          <Bell className="w-4 h-4 text-amber-600 animate-bounce" />
-          <span>Table Assistance Needed ({calls.length})</span>
+    <div className="rounded-2xl border border-amber-500/80 dark:border-amber-500/60 bg-amber-50/40 dark:bg-amber-950/20 p-3.5 shadow-2xs animate-in slide-in-from-top-1">
+      <div className="flex items-center justify-between mb-2.5">
+        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-amber-900 dark:text-amber-400">
+          <Bell className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+          <span>TABLE ASSISTANCE NEEDED ({calls.length})</span>
         </div>
-        <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+        <span className="text-xs font-bold text-amber-700 dark:text-amber-400">
           Prioritize Table Attention
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {calls.map((c) => (
           <div 
             key={c.id} 
-            className="flex items-center gap-2.5 rounded-xl bg-surface border border-amber-300 dark:border-amber-800/80 pl-3 pr-1.5 py-1.5 shadow-2xs"
+            className="flex items-center justify-between gap-3 rounded-xl bg-white dark:bg-surface border border-amber-300/80 dark:border-amber-800/80 px-3 py-2 shadow-2xs"
           >
-            <div className="w-6 h-6 rounded-lg bg-zinc-900 text-amber-300 flex items-center justify-center font-black text-xs">
-              T{c.table_number}
-            </div>
-            
-            <div className="text-xs font-semibold text-text">
-              <span>{CALL_REASON_LABEL[c.reason]}</span>
-              {c.note && <span className="text-text-muted text-[11px] ml-1 font-normal">“{c.note}”</span>}
-              <span className="text-text-subtle text-[10px] ml-1.5 tabular-nums">({minutesSince(c.created_at, now)}m ago)</span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-lg bg-zinc-950 dark:bg-zinc-900 text-amber-400 flex items-center justify-center font-black text-xs shrink-0 shadow-2xs">
+                T{c.table_number}
+              </div>
+              
+              <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
+                <span>{CALL_REASON_LABEL[c.reason]}</span>
+                {c.note && (
+                  <span className="text-zinc-500 dark:text-zinc-400 text-xs font-normal ml-1">
+                    “{c.note}”
+                  </span>
+                )}
+                <span className="text-zinc-400 dark:text-zinc-500 text-[11px] ml-1.5 tabular-nums font-medium">
+                  ({minutesSince(c.created_at, now)}m ago)
+                </span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-1 ml-auto">
+            <div className="flex items-center gap-2 shrink-0">
               {c.status === 'open' ? (
-                <Button 
-                  size="sm" 
-                  variant="secondary" 
+                <button 
+                  type="button"
                   onClick={() => update.mutate({ callId: c.id, action: 'acknowledge' })}
-                  className="rounded-lg text-xs font-bold"
+                  disabled={update.isPending}
+                  className="px-3 py-1 rounded-lg text-xs font-bold border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition cursor-pointer"
                 >
                   On My Way
-                </Button>
+                </button>
               ) : (
-                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 px-1.5">
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 px-1">
                   {c.acknowledged_by} handling
                 </span>
               )}
-              <Button 
-                size="sm" 
+              <button 
+                type="button"
                 onClick={() => update.mutate({ callId: c.id, action: 'resolve' })}
-                className="rounded-lg text-xs font-bold"
+                disabled={update.isPending}
+                className="px-3 py-1 rounded-lg text-xs font-bold bg-[#3f6350] hover:bg-[#345242] text-white shadow-2xs transition cursor-pointer"
               >
                 Done
-              </Button>
+              </button>
             </div>
           </div>
         ))}
