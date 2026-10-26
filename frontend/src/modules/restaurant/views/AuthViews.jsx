@@ -23,15 +23,14 @@ import {
 import { Button } from '@/shared/ui/button';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
 import { errorMessage, usePanelAuth } from '../api/client';
-import { loginRequest, registerOwnerRequest, type RegisterOwnerInput } from '../api/hooks';
-import type { AuthSession } from '../api/types';
+import { loginRequest, registerOwnerRequest } from '../api/hooks';
 import { TextField } from '../components/ui';
 
 function useCompleteLogin() {
   const router = useRouter();
   const qc = useQueryClient();
   const login = usePanelAuth((s) => s.login);
-  return (session: AuthSession) => {
+  return (session) => {
     qc.removeQueries({ queryKey: ['panel'] });
     login(session);
     router.replace('/restaurant/orders');
@@ -66,15 +65,7 @@ const HIGHLIGHTS = [
   },
 ];
 
-function AuthLayout({
-  title,
-  subtitle,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  children: React.ReactNode;
-}) {
+function AuthLayout({ title, subtitle, children }) {
   return (
     <div className="min-h-dvh bg-bg lg:grid lg:grid-cols-[1.1fr_1fr]">
       {/* Left Brand Showcase Banner */}
@@ -178,7 +169,7 @@ export function LoginView() {
     if (hydrated && session) router.replace('/restaurant/orders');
   }, [hydrated, session, router]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
@@ -288,7 +279,7 @@ export function LoginView() {
 
 export function RegisterView() {
   const complete = useCompleteLogin();
-  const [form, setForm] = React.useState<RegisterOwnerInput>({
+  const [form, setForm] = React.useState({
     name: '',
     email: '',
     password: '',
@@ -299,9 +290,9 @@ export function RegisterView() {
   });
   const [error, setError] = React.useState('');
   const [loading, setLoading] = React.useState(false);
-  const set = (k: keyof RegisterOwnerInput, v: string) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setLoading(true);
@@ -401,3 +392,5 @@ export function RegisterView() {
     </AuthLayout>
   );
 }
+
+export default LoginView;

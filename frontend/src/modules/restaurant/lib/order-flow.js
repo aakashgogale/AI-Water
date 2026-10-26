@@ -1,13 +1,11 @@
-import type { Order, OrderStatus, PaymentMethod, PaymentStatus, StaffCallReason } from '../api/types';
-
 /** Short, speakable order number ("#4F2A1") for kitchen tickets and the floor. */
-export function orderNo(id: string | number | undefined | null): string {
+export function orderNo(id) {
   const str = String(id ?? '');
   if (!str) return '#00000';
   return `#${str.slice(-5).toUpperCase()}`;
 }
 
-export const ORDER_STATUS_META: Record<OrderStatus, { label: string; tone: 'warning' | 'info' | 'brand' | 'success' | 'neutral' | 'danger' }> = {
+export const ORDER_STATUS_META = {
   awaiting_payment: { label: 'Awaiting payment', tone: 'warning' },
   new: { label: 'New', tone: 'info' },
   preparing: { label: 'Preparing', tone: 'brand' },
@@ -18,7 +16,7 @@ export const ORDER_STATUS_META: Record<OrderStatus, { label: string; tone: 'warn
   expired: { label: 'Expired', tone: 'neutral' },
 };
 
-export const PAYMENT_STATUS_META: Record<PaymentStatus, { label: string; tone: 'warning' | 'info' | 'success' | 'danger' }> = {
+export const PAYMENT_STATUS_META = {
   unpaid: { label: 'Unpaid', tone: 'warning' },
   submitted: { label: 'UTR to verify', tone: 'info' },
   verified: { label: 'Paid (UPI)', tone: 'success' },
@@ -27,13 +25,13 @@ export const PAYMENT_STATUS_META: Record<PaymentStatus, { label: string; tone: '
   bill_requested: { label: 'Bill requested', tone: 'warning' },
 };
 
-export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
+export const PAYMENT_METHOD_LABEL = {
   manual_upi: 'UPI',
   cash: 'Cash',
   card: 'Card',
 };
 
-export const CALL_REASON_LABEL: Record<StaffCallReason, string> = {
+export const CALL_REASON_LABEL = {
   help: 'Needs help',
   water: 'Water',
   bill: 'Wants the bill',
@@ -42,39 +40,39 @@ export const CALL_REASON_LABEL: Record<StaffCallReason, string> = {
 };
 
 /** Kitchen flow, mirroring OrderService.transition_order on the backend. */
-export const NEXT_STEP: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
+export const NEXT_STEP = {
   new: { to: 'preparing', label: 'Start preparing' },
   preparing: { to: 'ready', label: 'Mark ready' },
   ready: { to: 'served', label: 'Mark served' },
   served: { to: 'completed', label: 'Complete' },
 };
 
-export const CANCELLABLE: OrderStatus[] = ['awaiting_payment', 'new', 'preparing', 'ready'];
+export const CANCELLABLE = ['awaiting_payment', 'new', 'preparing', 'ready'];
 
-export function isPaid(order: Pick<Order, 'payment_status'>): boolean {
-  return order.payment_status === 'paid' || order.payment_status === 'verified';
+export function isPaid(order) {
+  return order?.payment_status === 'paid' || order?.payment_status === 'verified';
 }
 
-export function needsVerification(order: Pick<Order, 'payment_status'>): boolean {
-  return order.payment_status === 'submitted';
+export function needsVerification(order) {
+  return order?.payment_status === 'submitted';
 }
 
 /** The most recent payment attempt (where the customer's UTR lives). */
-export function latestPayment(order: Order) {
+export function latestPayment(order) {
   return order?.payments?.length ? order.payments[order.payments.length - 1] : undefined;
 }
 
-export function itemCount(order: Order): number {
+export function itemCount(order) {
   return (order?.items ?? []).reduce((n, i) => n + (i?.quantity ?? 1), 0);
 }
 
 /** Rupee text field <-> integer paise without floating point drift. */
-export function rupeesToPaise(value: string): number {
-  const n = Number.parseFloat(value.replace(/[^\d.]/g, ''));
+export function rupeesToPaise(value) {
+  const n = Number.parseFloat(String(value ?? '').replace(/[^\d.]/g, ''));
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 }
 
-export function paiseToRupeesInput(paise: number | undefined | null): string {
+export function paiseToRupeesInput(paise) {
   if (!paise) return '';
   return (paise / 100).toFixed(paise % 100 === 0 ? 0 : 2);
 }

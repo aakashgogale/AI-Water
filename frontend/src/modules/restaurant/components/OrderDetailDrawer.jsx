@@ -9,7 +9,6 @@ import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
 import { errorMessage } from '../api/client';
 import { printBill, useMarkPaid, useOrder, useTransitionOrder, useVerifyPayment } from '../api/hooks';
-import type { Order, PaymentMethod } from '../api/types';
 import {
   CANCELLABLE,
   NEXT_STEP,
@@ -21,7 +20,7 @@ import {
 } from '../lib/order-flow';
 import { Drawer, OrderStatusBadge, PaymentStatusBadge, TextField } from './ui';
 
-export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null; onClose: () => void }) {
+export function OrderDetailDrawer({ orderId, onClose }) {
   const { data: order, isLoading } = useOrder(orderId);
 
   return (
@@ -45,7 +44,7 @@ export function OrderDetailDrawer({ orderId, onClose }: { orderId: string | null
   );
 }
 
-function OrderBody({ order }: { order: Order }) {
+function OrderBody({ order }) {
   const verify = useVerifyPayment();
   const [rejectReason, setRejectReason] = React.useState('');
   const [showReject, setShowReject] = React.useState(false);
@@ -165,10 +164,10 @@ function OrderBody({ order }: { order: Order }) {
         </h3>
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-surface shadow-2xs overflow-hidden">
           {(order.items ?? []).map((item, i) => {
-            const addOns = item.selected_add_ons ?? (item as any).add_ons ?? [];
-            const note = item.special_instructions ?? (item as any).notes;
-            const itemId = item.item_id || (item as any).id || `item_${i}`;
-            const lineTotal = item.line_total_paise ?? ((item as any).price_paise ? (item as any).price_paise * (item.quantity ?? 1) : 0);
+            const addOns = item.selected_add_ons ?? item.add_ons ?? [];
+            const note = item.special_instructions ?? item.notes;
+            const itemId = item.item_id || item.id || `item_${i}`;
+            const lineTotal = item.line_total_paise ?? (item.price_paise ? item.price_paise * (item.quantity ?? 1) : 0);
             return (
               <li key={`${itemId}-${i}`} className="flex justify-between gap-3 p-3.5 hover:bg-surface-alt/30 transition-colors">
                 <div className="min-w-0">
@@ -177,7 +176,7 @@ function OrderBody({ order }: { order: Order }) {
                   </p>
                   {addOns.length > 0 && (
                     <p className="text-xs text-text-muted mt-0.5">
-                      + {addOns.map((a: any) => a.name).join(', ')}
+                      + {addOns.map((a) => a.name || a).join(', ')}
                     </p>
                   )}
                   {note && (
@@ -263,7 +262,7 @@ function OrderBody({ order }: { order: Order }) {
   );
 }
 
-function Row({ label, value, isGreen = false }: { label: string; value: string; isGreen?: boolean }) {
+function Row({ label, value, isGreen = false }) {
   return (
     <div className="flex justify-between text-text-muted font-medium">
       <span>{label}</span>
@@ -274,7 +273,7 @@ function Row({ label, value, isGreen = false }: { label: string; value: string; 
   );
 }
 
-function OrderActions({ order, onDone }: { order: Order; onDone: () => void }) {
+function OrderActions({ order, onDone }) {
   const transition = useTransitionOrder();
   const markPaid = useMarkPaid();
   const { toast } = useToast();
@@ -285,7 +284,7 @@ function OrderActions({ order, onDone }: { order: Order; onDone: () => void }) {
   const canCollect = !isPaid(order) && !['cancelled', 'expired'].includes(order.order_status);
   const canPrint = !['awaiting_payment', 'cancelled', 'expired'].includes(order.order_status);
 
-  const collect = (method: PaymentMethod) => markPaid.mutate({ orderId: order.id, method });
+  const collect = (method) => markPaid.mutate({ orderId: order.id, method });
 
   if (confirmCancel) {
     return (

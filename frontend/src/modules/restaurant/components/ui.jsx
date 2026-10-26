@@ -4,11 +4,8 @@ import * as React from 'react';
 import { cn } from '@/shared/lib/cn';
 import { Badge } from '@/shared/ui/badge';
 import { ORDER_STATUS_META, PAYMENT_STATUS_META } from '../lib/order-flow';
-import type { OrderStatus, PaymentStatus } from '../api/types';
+import { EmptyState } from '@/shared/ui/empty-state';
 
-// Generic admin-form primitives live in shared/ui so both the restaurant owner panel and the
-// platform admin panel use the same building blocks. Re-exported here so existing imports
-// (`import { X } from '../components/ui'`) across this feature keep working unchanged.
 export { PageHeader } from '@/shared/ui/page-header';
 export { TextField, Select, Textarea, FieldLabel } from '@/shared/ui/form-fields';
 export { Drawer } from '@/shared/ui/drawer';
@@ -17,9 +14,7 @@ export { StatTile } from '@/shared/ui/stat-tile';
 export { Toggle } from '@/shared/ui/toggle';
 export { downloadCsv } from '@/shared/ui/csv';
 
-import { EmptyState } from '@/shared/ui/empty-state';
-
-export function ChipToggle({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+export function ChipToggle({ active, onClick, children }) {
   return (
     <button
       type="button"
@@ -27,7 +22,7 @@ export function ChipToggle({ active, onClick, children }: { active: boolean; onC
       aria-pressed={active}
       className={cn(
         'h-8 px-3 rounded-full text-xs font-semibold border transition-colors',
-        active ? 'bg-brand-600 text-white border-brand-600' : 'bg-surface text-text-muted border-border hover:border-brand-200'
+        active ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-950 dark:border-white' : 'bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-800 hover:border-zinc-300'
       )}
     >
       {children}
@@ -35,13 +30,13 @@ export function ChipToggle({ active, onClick, children }: { active: boolean; onC
   );
 }
 
-export function OrderStatusBadge({ status }: { status: OrderStatus }) {
-  const meta = ORDER_STATUS_META[status] ?? { label: status, tone: 'neutral' as const };
+export function OrderStatusBadge({ status }) {
+  const meta = ORDER_STATUS_META[status] ?? { label: status, tone: 'neutral' };
   return <Badge variant={meta.tone}>{meta.label}</Badge>;
 }
 
-export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
-  const meta = PAYMENT_STATUS_META[status] ?? { label: status, tone: 'warning' as const };
+export function PaymentStatusBadge({ status }) {
+  const meta = PAYMENT_STATUS_META[status] ?? { label: status, tone: 'warning' };
   return <Badge variant={meta.tone} dot>{meta.label}</Badge>;
 }
 

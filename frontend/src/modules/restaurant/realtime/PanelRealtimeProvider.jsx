@@ -2,25 +2,23 @@
 
 import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { WebSocketClient, type TicketResult } from '@/shared/realtime/websocket-client';
-import type { ConnectionStatus, WebSocketMessagePayload } from '@/shared/realtime/types';
+import { WebSocketClient } from '@/shared/realtime/websocket-client';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { useToast } from '@/shared/ui/toast';
 import { PanelApiError, panelFetch } from '../api/client';
 import { panelKeys } from '../api/hooks';
 import { CALL_REASON_LABEL } from '../lib/order-flow';
-import { notifyDesktop, playAlert, unlockAudio, type AlertKind } from '../lib/alerts';
-import type { StaffCallReason } from '../api/types';
+import { notifyDesktop, playAlert, unlockAudio } from '../lib/alerts';
 
-const PanelRealtimeContext = React.createContext<ConnectionStatus>('disconnected');
+const PanelRealtimeContext = React.createContext('disconnected');
 
 export function usePanelConnection() {
   return React.useContext(PanelRealtimeContext);
 }
 
-async function fetchStaffTicket(): Promise<TicketResult | null> {
+async function fetchStaffTicket() {
   try {
-    const res = await panelFetch<{ ticket: string }>('/v1/ws-ticket', { method: 'POST' });
+    const res = await panelFetch('/v1/ws-ticket', { method: 'POST' });
     return res?.ticket ? { ticket: res.ticket } : null;
   } catch (err) {
     if (err instanceof PanelApiError && (err.status === 401 || err.status === 403)) return { unauthorized: true };
@@ -35,10 +33,10 @@ const CALL_EVENTS = new Set(['staff.called', 'staff_call.updated']);
  * One staff socket for the whole panel. Every backend event refreshes the affected
  * queries; new orders, payments to verify and table calls also ring + toast.
  */
-export function PanelRealtimeProvider({ children }: { children: React.ReactNode }) {
+export function PanelRealtimeProvider({ children }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const [status, setStatus] = React.useState<ConnectionStatus>('disconnected');
+  const [status, setStatus] = React.useState('disconnected');
 
   React.useEffect(() => {
     const onGesture = () => unlockAudio();
@@ -66,13 +64,13 @@ export function PanelRealtimeProvider({ children }: { children: React.ReactNode 
       }
     });
 
-    const alert = (kind: AlertKind, title: string, body: string, variant: 'info' | 'warning' | 'success' = 'info') => {
+    const alert = (kind, title, body, variant = 'info') => {
       playAlert(kind);
       toast(`${title}: ${body}`, variant, 8000);
       notifyDesktop(title, body);
     };
 
-    const unSub = client.subscribe((evt: WebSocketMessagePayload) => {
+    const unSub = client.subscribe((evt) => {
       const { type, data, replay } = evt;
 
       if (ORDER_EVENTS.has(type)) {
@@ -96,7 +94,7 @@ export function PanelRealtimeProvider({ children }: { children: React.ReactNode 
       } else if (type === 'payment.submitted') {
         alert('payment', 'Payment to verify', `${table} · UTR ${data?.utr ?? 'not given'}`, 'warning');
       } else if (type === 'staff.called') {
-        const reason = CALL_REASON_LABEL[(data?.reason as StaffCallReason) ?? 'other'] ?? 'Assistance';
+        const reason = CALL_REASON_LABEL[data?.reason ?? 'other'] ?? 'Assistance';
         alert('call', table, reason, 'warning');
       } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
         toast(`${table}: unpaid order expired`, 'default', 5000);
@@ -113,3 +111,5 @@ export function PanelRealtimeProvider({ children }: { children: React.ReactNode 
 
   return <PanelRealtimeContext.Provider value={status}>{children}</PanelRealtimeContext.Provider>;
 }
+
+export default PanelRealtimeProvider;

@@ -6,7 +6,7 @@ import { usePanelAuth } from '../api/client';
 import { PanelRealtimeProvider } from '../realtime/PanelRealtimeProvider';
 
 /** Requires a staff login, then opens the live socket for everything below it. */
-export function PanelGate({ children }: { children: React.ReactNode }) {
+export function PanelGate({ children }) {
   const { session, hydrated, hydrate } = usePanelAuth();
 
   React.useEffect(() => {
@@ -15,7 +15,7 @@ export function PanelGate({ children }: { children: React.ReactNode }) {
 
   if (!hydrated) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-sm text-text-muted">Loading panel…</div>
+      <div className="min-h-dvh flex items-center justify-center text-sm text-zinc-500">Loading panel…</div>
     );
   }
 
