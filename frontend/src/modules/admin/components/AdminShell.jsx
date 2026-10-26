@@ -1,0 +1,356 @@
+import React, { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  BarChart3,
+  Bell,
+  ChevronsLeft,
+  ChevronsRight,
+  ClipboardList,
+  CreditCard,
+  History,
+  LayoutGrid,
+  LogOut,
+  Menu as MenuIcon,
+  Search,
+  Settings,
+  Store,
+  Tag,
+  UserCheck,
+  Users,
+  UtensilsCrossed,
+  X,
+  ExternalLink,
+  ShieldCheck,
+  ShoppingBag,
+  Sliders,
+  DollarSign,
+  TrendingUp,
+} from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
+import { ThemeToggle } from '@/shared/ui/theme-toggle';
+import { adminService } from '../services/adminService';
+
+const ADMIN_NAV = [
+  {
+    section: 'Admin Panel',
+    items: [
+      { href: '/admin', label: 'Dashboard', icon: LayoutGrid, exact: true },
+      { href: '/admin/orders', label: 'Point of Sale (Orders)', icon: ClipboardList, badge: 1 },
+    ],
+  },
+  {
+    section: 'Food Management',
+    items: [
+      { href: '/admin/foods', label: 'Food Approval & Menu', icon: UtensilsCrossed, badge: 1 },
+      { href: '/admin/categories', label: 'Categories', icon: Tag },
+    ],
+  },
+  {
+    section: 'Restaurant Management',
+    items: [
+      { href: '/admin/restaurants', label: 'Restaurants List', icon: Store },
+      { href: '/admin/joining-requests', label: 'New Joining Request', icon: Store, badge: 2 },
+    ],
+  },
+  {
+    section: 'Financials & Business',
+    items: [
+      { href: '/admin/reports', label: 'Revenue & Commission', icon: TrendingUp },
+    ],
+  },
+  {
+    section: 'Operations & Access',
+    items: [
+      { href: '/admin/customers', label: 'Total Customers', icon: Users },
+      { href: '/admin/settings', label: 'Platform Settings', icon: Settings },
+    ],
+  },
+];
+
+export function AdminShell({ children }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const pathname = location.pathname;
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [zone, setZone] = useState('All zones');
+  const [period, setPeriod] = useState('Overall');
+
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  const toggleCollapsed = () => setCollapsed((c) => !c);
+
+  const handleLogout = () => {
+    adminService.logout();
+    navigate('/restaurant/login');
+  };
+
+  const currentNav = ADMIN_NAV.flatMap((g) => g.items).find((i) =>
+    i.exact ? pathname === i.href : pathname === i.href || pathname.startsWith(`${i.href}/`)
+  );
+
+  return (
+    <div
+      className={cn(
+        'min-h-dvh bg-[#F8F9FA] dark:bg-zinc-950 transition-all text-zinc-900 dark:text-zinc-100',
+        collapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]'
+      )}
+    >
+      {/* Desktop Sidebar (Eatiefy Dark Theme) */}
+      <aside
+        className={cn(
+          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200 select-none',
+          collapsed ? 'w-[76px]' : 'w-[280px]'
+        )}
+      >
+        <AdminSidebarContent
+          collapsed={collapsed}
+          pathname={pathname}
+          onToggleCollapse={toggleCollapsed}
+          onLogout={handleLogout}
+        />
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 animate-in fade-in duration-200">
+          <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[88vw] bg-[#121316] text-zinc-200 flex flex-col shadow-2xl border-r border-[#202226]">
+            <button
+              onClick={() => setMobileOpen(false)}
+              className="absolute right-3.5 top-4 p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors z-10"
+              aria-label="Close menu"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <AdminSidebarContent
+              collapsed={false}
+              pathname={pathname}
+              onLogout={handleLogout}
+            />
+          </aside>
+        </div>
+      )}
+
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-20 h-16 border-b border-zinc-200/90 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={() => setMobileOpen(true)}
+            className="lg:hidden p-2 -ml-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer"
+            aria-label="Open menu"
+          >
+            <MenuIcon className="w-5 h-5" />
+          </button>
+          <div>
+            <h1 className="text-base sm:text-lg font-bold text-zinc-800 dark:text-zinc-100 tracking-tight truncate">
+              {currentNav?.label ?? 'Admin Overview'}
+            </h1>
+          </div>
+        </div>
+
+        {/* Global Search Pill (Like Eatiefy) */}
+        <div className="hidden md:flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 px-3.5 py-1.5 rounded-full text-xs text-zinc-500 w-72 lg:w-80 transition-all focus-within:border-zinc-400">
+          <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+          <span className="flex-1 text-[11px] font-medium truncate select-none">
+            Search restaurants, foods, orders...
+          </span>
+          <kbd className="px-1.5 py-0.2 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-mono font-bold text-zinc-400">
+            Ctrl+K
+          </kbd>
+        </div>
+
+        {/* Right Station Controls */}
+        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          {/* Zone Selector */}
+          <select
+            value={zone}
+            onChange={(e) => setZone(e.target.value)}
+            className="hidden sm:inline-block text-xs font-semibold bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
+          >
+            <option>All zones</option>
+            <option>Bengaluru (Central)</option>
+            <option>Mumbai (West)</option>
+            <option>Delhi (NCR)</option>
+            <option>Hyderabad</option>
+          </select>
+
+          {/* Time Period Filter */}
+          <select
+            value={period}
+            onChange={(e) => setPeriod(e.target.value)}
+            className="hidden sm:inline-block text-xs font-semibold bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
+          >
+            <option>Overall</option>
+            <option>Today</option>
+            <option>This Week</option>
+            <option>This Month</option>
+          </select>
+
+          <ThemeToggle />
+
+          {/* Quick link to Restaurant Panel */}
+          <Link
+            to="/restaurant/orders"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium shadow-xs transition-all active:scale-95 border border-zinc-700/40"
+            title="Open Restaurant Panel"
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Restaurant Panel</span>
+          </Link>
+
+          {/* Profile Pill */}
+          <div className="flex items-center gap-2 pl-2 border-l border-zinc-200 dark:border-zinc-800">
+            <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center justify-center font-bold text-xs">
+              EA
+            </div>
+            <div className="hidden lg:block leading-tight text-left">
+              <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 leading-none">Eatiefy Admin</p>
+              <span className="text-[10px] text-zinc-400 font-medium">admin@eatiefy.com</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content View Container */}
+      <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-6 max-w-[1700px] mx-auto animate-in fade-in-50 duration-200">
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }) {
+  return (
+    <>
+      {/* Brand Header (Eatiefy) */}
+      <div
+        className={cn(
+          'flex items-center h-16 border-b border-[#202226] shrink-0 px-4',
+          collapsed ? 'justify-center px-2' : 'gap-3 justify-between'
+        )}
+      >
+        <Link to="/admin" className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-rose-500 to-amber-500 flex items-center justify-center text-white font-black text-base shadow-sm">
+            E
+          </div>
+          {!collapsed && (
+            <div>
+              <span className="font-extrabold text-base text-white tracking-tight leading-none block">
+                Eatiefy
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5 block">
+                Admin Command
+              </span>
+            </div>
+          )}
+        </Link>
+
+        {onToggleCollapse && !collapsed && (
+          <button
+            onClick={onToggleCollapse}
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            title="Collapse sidebar"
+          >
+            <ChevronsLeft className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto no-scrollbar py-2">
+        {/* Search Input Box */}
+        {!collapsed && (
+          <div className="px-3 pt-1 pb-2">
+            <div className="flex items-center gap-2 bg-[#1a1c20] border border-[#26282e] rounded-xl px-3 py-2 text-xs text-zinc-400">
+              <Search className="w-3.5 h-3.5 text-zinc-500" />
+              <span className="flex-1 text-[11px] font-medium">Search Menu...</span>
+            </div>
+          </div>
+        )}
+
+        {/* Navigation Groups */}
+        <nav className={cn('flex flex-col gap-3 pb-3', collapsed ? 'px-2 pt-2' : 'px-3')}>
+          {ADMIN_NAV.map((group) => (
+            <div key={group.section} className="space-y-1">
+              {!collapsed && (
+                <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 select-none">
+                  {group.section}
+                </p>
+              )}
+              {collapsed && <div className="mx-2 my-2 border-t border-[#202226] first:hidden" />}
+
+              {group.items.map((item) => {
+                const active = item.exact
+                  ? pathname === item.href
+                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const Icon = item.icon;
+
+                return (
+                  <Link
+                    key={item.href}
+                    to={item.href}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 group select-none',
+                      collapsed ? 'justify-center h-10 w-10 mx-auto' : 'gap-3 px-3 py-2',
+                      active
+                        ? 'bg-[#22252a] text-white shadow-xs font-bold border border-zinc-700/60'
+                        : 'text-zinc-400 hover:bg-[#1a1c20] hover:text-white'
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        'w-4 h-4 shrink-0 transition-transform duration-150',
+                        active ? 'text-white scale-105' : 'text-zinc-500 group-hover:text-white'
+                      )}
+                    />
+                    {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          'min-w-4 h-4 px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center shadow-xs',
+                          item.badge > 1 ? 'bg-rose-500' : 'bg-sky-500'
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
+        </nav>
+      </div>
+
+      {/* Footer User Profile & Logout */}
+      <div className="border-t border-[#202226] p-3 bg-[#16181c]">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-zinc-800 text-white flex items-center justify-center text-xs font-bold shrink-0 border border-zinc-700">
+            EA
+          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-zinc-200 truncate leading-tight">Eatiefy Admin</p>
+              <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5 bg-[#22252a] border border-[#2e3138] px-1.5 py-0.5 rounded-md">
+                SUPER ADMIN
+              </span>
+            </div>
+          )}
+          <button
+            onClick={onLogout}
+            title="Log out"
+            className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export default AdminShell;
