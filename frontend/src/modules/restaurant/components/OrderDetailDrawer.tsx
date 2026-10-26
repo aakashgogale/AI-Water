@@ -368,7 +368,7 @@ function OrderActions({ order, onDone }: { order: Order; onDone: () => void }) {
       <div className="flex flex-wrap gap-2">
         {next && (
           <Button
-            className="flex-1 rounded-xl font-black shadow-xs"
+            className="flex-1 rounded-xl font-bold shadow-xs bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 border-0"
             isLoading={transition.isPending}
             onClick={() => transition.mutate({ orderId: order.id, to: next.to })}
           >
