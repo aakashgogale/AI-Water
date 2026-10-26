@@ -29,6 +29,7 @@ import {
   VolumeX,
   Sparkles,
   ExternalLink,
+  Search,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
@@ -137,11 +138,11 @@ export function PanelShell({ children }: { children: React.ReactNode }) {
   const current = NAV.flatMap((g) => g.items).find((i) => pathname === i.href || pathname?.startsWith(`${i.href}/`));
 
   return (
-    <div className={cn('min-h-dvh bg-bg transition-all', collapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]')}>
-      {/* Desktop sidebar */}
+    <div className={cn('min-h-dvh bg-[#F8F9FA] dark:bg-zinc-950 transition-all text-zinc-900 dark:text-zinc-100', collapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]')}>
+      {/* Desktop sidebar - Eatiefy dark theme */}
       <aside
         className={cn(
-          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-border/80 bg-surface shadow-xs transition-[width] duration-200 select-none',
+          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200 select-none',
           collapsed ? 'w-[76px]' : 'w-[280px]'
         )}
       >
@@ -152,10 +153,10 @@ export function PanelShell({ children }: { children: React.ReactNode }) {
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 animate-in fade-in duration-200">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[88vw] bg-surface flex flex-col shadow-2xl border-r border-border animate-in slide-in-from-left duration-250">
+          <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[88vw] bg-[#121316] text-zinc-200 flex flex-col shadow-2xl border-r border-[#202226] animate-in slide-in-from-left duration-250">
             <button
               onClick={() => setMobileOpen(false)}
-              className="absolute right-3.5 top-4 p-2 rounded-xl text-text-muted hover:text-text hover:bg-surface-alt transition-colors z-10"
+              className="absolute right-3.5 top-4 p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors z-10"
               aria-label="Close menu"
             >
               <X className="w-5 h-5" />
@@ -169,7 +170,7 @@ export function PanelShell({ children }: { children: React.ReactNode }) {
       <TopBar title={current?.label ?? 'Dashboard'} onMenu={() => setMobileOpen(true)} />
       
       {/* Main Content Area */}
-      <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-7 max-w-[1600px] mx-auto animate-in fade-in-50 duration-200">
+      <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-6 max-w-[1700px] mx-auto animate-in fade-in-50 duration-200">
         {children}
       </main>
     </div>
@@ -192,12 +193,12 @@ function SidebarContent({
   return (
     <>
       {/* Restaurant Header & Brand */}
-      <div className={cn('flex items-center h-16 border-b border-border/80 shrink-0 px-4', collapsed ? 'justify-center px-2' : 'gap-3')}>
+      <div className={cn('flex items-center h-16 border-b border-[#202226] shrink-0 px-4', collapsed ? 'justify-center px-2' : 'gap-3')}>
         <CafeBrand collapsed={collapsed} />
         {onToggleCollapse && !collapsed && (
           <button 
             onClick={onToggleCollapse} 
-            className="ml-auto p-1.5 rounded-lg text-text-muted hover:text-text hover:bg-surface-alt transition-colors cursor-pointer" 
+            className="ml-auto p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer" 
             title="Collapse sidebar" 
             aria-label="Collapse sidebar"
           >
@@ -207,8 +208,18 @@ function SidebarContent({
       </div>
 
       <div className="flex-1 overflow-y-auto no-scrollbar py-2">
+        {/* Search Menu Box (Like Eatiefy) */}
         {!collapsed && (
-          <div className="p-3 pb-1">
+          <div className="px-3 pt-1 pb-2">
+            <div className="flex items-center gap-2 bg-[#1a1c20] border border-[#26282e] rounded-xl px-3 py-2 text-xs text-zinc-400">
+              <Search className="w-3.5 h-3.5 text-zinc-500" />
+              <span className="flex-1 text-[11px] font-medium">Search Menu...</span>
+            </div>
+          </div>
+        )}
+
+        {!collapsed && (
+          <div className="px-3 pb-2">
             <StatusCard />
           </div>
         )}
@@ -221,11 +232,11 @@ function SidebarContent({
             return (
               <div key={group.section} className="space-y-1">
                 {!collapsed && (
-                  <p className="px-3 pt-1 pb-1 text-[10px] font-black uppercase tracking-wider text-text-subtle select-none">
+                  <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 select-none">
                     {group.section}
                   </p>
                 )}
-                {collapsed && <div className="mx-2 my-2 border-t border-border/80 first:hidden" />}
+                {collapsed && <div className="mx-2 my-2 border-t border-[#202226] first:hidden" />}
                 
                 {items.map((item) => {
                   const active = pathname === item.href || (item.href !== '/restaurant/orders' && pathname?.startsWith(`${item.href}/`)) || (item.href === '/restaurant/orders' && (pathname === '/restaurant' || pathname === '/restaurant/orders'));
@@ -241,11 +252,11 @@ function SidebarContent({
                         'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 group select-none',
                         collapsed ? 'justify-center h-10 w-10 mx-auto' : 'gap-3 px-3 py-2',
                         active 
-                          ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 shadow-xs font-bold' 
-                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-950 dark:hover:text-white'
+                          ? 'bg-[#22252a] text-white shadow-xs font-bold border border-zinc-700/60' 
+                          : 'text-zinc-400 hover:bg-[#1a1c20] hover:text-white'
                       )}
                     >
-                      <Icon className={cn('w-4 h-4 shrink-0 transition-transform duration-150', active ? 'text-white dark:text-zinc-950 scale-105' : 'text-zinc-500 dark:text-zinc-400 group-hover:text-zinc-950 dark:group-hover:text-white')} />
+                      <Icon className={cn('w-4 h-4 shrink-0 transition-transform duration-150', active ? 'text-white scale-105' : 'text-zinc-500 group-hover:text-white')} />
                       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
                       
                       {count > 0 && (
@@ -284,19 +295,19 @@ function CafeBrand({ collapsed }: { collapsed: boolean }) {
   return (
     <>
       <div 
-        className="w-10 h-10 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center shrink-0 shadow-xs border border-zinc-800 dark:border-zinc-200" 
+        className="w-10 h-10 rounded-xl bg-zinc-800 text-white flex items-center justify-center shrink-0 shadow-xs border border-zinc-700" 
         title={collapsed ? cafe?.name : undefined}
       >
         <Coffee className="w-5 h-5" />
       </div>
       {!collapsed && (
         <div className="min-w-0 flex-1">
-          <p className="font-extrabold text-sm text-zinc-950 dark:text-zinc-50 truncate leading-tight tracking-tight">
+          <p className="font-extrabold text-sm text-white truncate leading-tight tracking-tight">
             {cafe?.name ?? 'Restaurant'}
           </p>
           <div className="flex items-center gap-1.5 mt-0.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">Panel Hub</p>
+            <p className="text-[11px] text-zinc-400 font-medium">Panel Hub</p>
           </div>
         </div>
       )}
@@ -319,13 +330,13 @@ function StatusCard() {
   const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
 
   return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/60 p-3 space-y-2.5">
+    <div className="rounded-xl border border-[#26282e] bg-[#181a1e] p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <p className={cn('text-xs font-black uppercase tracking-tight', cafe?.is_accepting_orders === false ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400')}>
+          <p className={cn('text-xs font-bold uppercase tracking-tight', cafe?.is_accepting_orders === false ? 'text-rose-400' : 'text-emerald-400')}>
             {cafe ? (cafe.is_accepting_orders ? 'Taking Orders' : 'Orders Paused') : '…'}
           </p>
-          <p className="text-[10px] text-zinc-500 dark:text-zinc-400 font-medium mt-0.5">
+          <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
             {session?.role === 'staff' ? 'Managed by Owner' : 'Pause during rush hour'}
           </p>
         </div>
@@ -339,11 +350,11 @@ function StatusCard() {
         )}
       </div>
 
-      <div className="flex items-center justify-between text-xs pt-1.5 border-t border-zinc-200/80 dark:border-zinc-800">
-        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium truncate max-w-[140px]">
+      <div className="flex items-center justify-between text-xs pt-1.5 border-t border-[#26282e]">
+        <span className="text-[11px] text-zinc-400 font-medium truncate max-w-[140px]">
           {cafe?.payment_mode === 'pay_after' ? 'Dine-in (Pay After)' : 'Pay First (UPI)'}
         </span>
-        <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-bold shrink-0', conn.text)}>
+        <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-semibold shrink-0', conn.text)}>
           <span className={cn('w-1.5 h-1.5 rounded-full', conn.dot)} /> {conn.label}
         </span>
       </div>
@@ -443,14 +454,14 @@ function SidebarFooter({ collapsed, onExpand }: { collapsed: boolean; onExpand?:
   }
 
   return (
-    <div className="border-t border-zinc-200/80 dark:border-zinc-800 p-3 bg-zinc-50/50 dark:bg-zinc-900/40">
+    <div className="border-t border-[#202226] p-3 bg-[#16181c]">
       <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center text-xs font-black shrink-0 border border-zinc-800 dark:border-zinc-200">
+        <div className="w-9 h-9 rounded-xl bg-zinc-800 text-white flex items-center justify-center text-xs font-black shrink-0 border border-zinc-700">
           {initials}
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate leading-tight">{session?.name}</p>
-          <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mt-0.5 bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 px-1.5 py-0.5 rounded-md">
+          <p className="text-xs font-bold text-zinc-200 truncate leading-tight">{session?.name}</p>
+          <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5 bg-[#22252a] border border-[#2e3138] px-1.5 py-0.5 rounded-md">
             {session?.role}
           </span>
         </div>
@@ -462,7 +473,7 @@ function SidebarFooter({ collapsed, onExpand }: { collapsed: boolean; onExpand?:
           aria-label="Toggle alert sound"
           className={cn(
             'p-2 rounded-xl transition-colors cursor-pointer',
-            sound ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 hover:bg-emerald-100' : 'bg-surface text-text-muted hover:bg-surface-alt'
+            sound ? 'bg-emerald-950/60 text-emerald-400 hover:bg-emerald-900/60' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300'
           )}
         >
           {sound ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
@@ -473,7 +484,7 @@ function SidebarFooter({ collapsed, onExpand }: { collapsed: boolean; onExpand?:
           onClick={logout}
           title="Sign out of panel"
           aria-label="Sign out"
-          className="p-2 rounded-xl text-text-muted hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+          className="p-2 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
         </button>
@@ -509,25 +520,32 @@ function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
   }, []);
 
   return (
-    <header className="sticky top-0 z-20 h-16 border-b border-zinc-200/80 dark:border-border/80 bg-white/90 dark:bg-surface/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 shadow-2xs">
+    <header className="sticky top-0 z-20 h-16 border-b border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 shadow-xs">
       <div className="flex items-center gap-3 min-w-0">
         <button 
           onClick={onMenu} 
-          className="lg:hidden p-2 -ml-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-surface-alt text-zinc-900 dark:text-text transition-colors cursor-pointer" 
+          className="lg:hidden p-2 -ml-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer" 
           aria-label="Open menu"
         >
           <MenuIcon className="w-5 h-5" />
         </button>
-        <h1 className="text-base sm:text-lg font-black text-zinc-950 dark:text-text tracking-tight truncate">
+        <h1 className="text-base sm:text-lg font-black text-zinc-950 dark:text-zinc-50 tracking-tight truncate">
           {title}
         </h1>
-        <span className={cn('inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-0.5 rounded-full border border-zinc-200 dark:border-border/80 bg-zinc-50 dark:bg-surface-alt/60', conn.text)}>
+        <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60', conn.text)}>
           <span className={cn('w-2 h-2 rounded-full', conn.dot)} /> {conn.label}
         </span>
       </div>
 
-      <div className="flex items-center gap-2.5 sm:gap-3">
-        <span className="hidden md:inline-flex items-center text-xs font-bold text-zinc-600 dark:text-text-muted bg-zinc-50 dark:bg-surface-alt/70 border border-zinc-200 dark:border-border/60 px-3 py-1.5 rounded-xl tabular-nums">
+      {/* Global Search Pill (Like Eatiefy) */}
+      <div className="hidden md:flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 px-3.5 py-1.5 rounded-full text-xs text-zinc-500 w-72 lg:w-88 transition-all focus-within:border-zinc-400">
+        <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+        <span className="flex-1 text-[11px] font-medium truncate select-none">Search orders, tables, items...</span>
+        <kbd className="px-1.5 py-0.2 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-mono font-bold text-zinc-400">Ctrl+K</kbd>
+      </div>
+
+      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <span className="hidden xl:inline-flex items-center text-xs font-semibold text-zinc-600 dark:text-zinc-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/60 px-3 py-1.5 rounded-xl tabular-nums">
           {clock}
         </span>
         
@@ -535,7 +553,7 @@ function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
         
         <Link
           href="/restaurant/kitchen"
-          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-bold shadow-xs transition-all active:scale-95"
+          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-950 hover:bg-black text-white dark:bg-white dark:text-zinc-950 text-xs font-bold shadow-xs transition-all active:scale-95"
         >
           <ChefHat className="w-4 h-4" />
           <span className="hidden sm:inline">Kitchen KDS</span>

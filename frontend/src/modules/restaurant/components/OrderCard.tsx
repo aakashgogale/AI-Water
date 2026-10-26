@@ -48,17 +48,17 @@ export function OrderCard({
   return (
     <article
       className={cn(
-        'group rounded-xl border bg-white dark:bg-zinc-900 transition-all duration-150 overflow-hidden relative shadow-xs hover:border-zinc-400 dark:hover:border-zinc-600 select-none flex flex-col justify-between',
+        'group rounded-2xl border bg-white dark:bg-zinc-900 transition-all duration-150 overflow-hidden relative shadow-[0_2px_4px_rgba(0,0,0,0.03)] hover:shadow-md hover:border-zinc-300 dark:hover:border-zinc-700 select-none flex flex-col justify-between',
         isFresh
           ? 'ring-1 ring-zinc-900 dark:ring-white border-zinc-900 dark:border-white'
-          : 'border-zinc-200 dark:border-zinc-800'
+          : 'border-zinc-200/90 dark:border-zinc-800'
       )}
     >
       {/* Top Header Card */}
       <button 
         type="button" 
         onClick={() => onOpen(order.id)} 
-        className="block w-full text-left p-3.5 pb-2.5 transition-colors cursor-pointer"
+        className="block w-full text-left p-4 pb-2.5 transition-colors cursor-pointer"
       >
         {/* Ticket Header: Table Number & Status Pill */}
         <div className="flex items-start justify-between gap-2">

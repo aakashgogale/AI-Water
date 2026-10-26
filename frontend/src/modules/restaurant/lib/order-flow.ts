@@ -1,8 +1,10 @@
 import type { Order, OrderStatus, PaymentMethod, PaymentStatus, StaffCallReason } from '../api/types';
 
 /** Short, speakable order number ("#4F2A1") for kitchen tickets and the floor. */
-export function orderNo(id: string): string {
-  return `#${id.slice(-5).toUpperCase()}`;
+export function orderNo(id: string | number | undefined | null): string {
+  const str = String(id ?? '');
+  if (!str) return '#00000';
+  return `#${str.slice(-5).toUpperCase()}`;
 }
 
 export const ORDER_STATUS_META: Record<OrderStatus, { label: string; tone: 'warning' | 'info' | 'brand' | 'success' | 'neutral' | 'danger' }> = {
@@ -63,7 +65,7 @@ export function latestPayment(order: Order) {
 }
 
 export function itemCount(order: Order): number {
-  return order.items.reduce((n, i) => n + i.quantity, 0);
+  return (order?.items ?? []).reduce((n, i) => n + (i?.quantity ?? 1), 0);
 }
 
 /** Rupee text field <-> integer paise without floating point drift. */

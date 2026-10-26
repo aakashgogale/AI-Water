@@ -126,7 +126,22 @@ function getMockFallback<T>(path: string): T | undefined {
 }
 
 export async function panelFetch<T>(path: string, opts: FetchOptions = {}): Promise<T> {
-  const url = new URL(`${env.NEXT_PUBLIC_API_BASE_URL}${path}`);
+  let url: URL;
+  try {
+    const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
+    if (rawBase.startsWith('http://') || rawBase.startsWith('https://')) {
+      url = new URL(`${rawBase}${path}`);
+    } else if (typeof window !== 'undefined') {
+      url = new URL(`${window.location.origin}${rawBase}${path}`);
+    } else {
+      url = new URL(`http://localhost:8000${rawBase}${path}`);
+    }
+  } catch {
+    const fallback = getMockFallback<T>(path);
+    if (fallback !== undefined) return fallback;
+    throw new PanelApiError(0, 'Invalid API URL configuration');
+  }
+
   Object.entries(opts.query ?? {}).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
   });
@@ -151,6 +166,11 @@ export async function panelFetch<T>(path: string, opts: FetchOptions = {}): Prom
   }
 
   if (res.status === 401 && !opts.anonymous) {
+    const currentSession = usePanelAuth.getState().session;
+    if (currentSession?.access_token?.startsWith('demo.')) {
+      const fallback = getMockFallback<T>(path);
+      if (fallback !== undefined) return fallback;
+    }
     usePanelAuth.getState().logout();
     throw new PanelApiError(401, 'Your login has expired. Please sign in again.');
   }
