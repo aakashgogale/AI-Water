@@ -20,11 +20,11 @@ export function usePanelConnection() {
 
 async function fetchStaffTicket(): Promise<TicketResult | null> {
   try {
-    const { ticket } = await panelFetch<{ ticket: string }>('/v1/ws-ticket', { method: 'POST' });
-    return { ticket };
+    const res = await panelFetch<{ ticket: string }>('/v1/ws-ticket', { method: 'POST' });
+    return res?.ticket ? { ticket: res.ticket } : null;
   } catch (err) {
     if (err instanceof PanelApiError && (err.status === 401 || err.status === 403)) return { unauthorized: true };
-    throw err;
+    return null;
   }
 }
 
@@ -51,7 +51,7 @@ export function PanelRealtimeProvider({ children }: { children: React.ReactNode 
   }, []);
 
   React.useEffect(() => {
-    const client = new WebSocketClient(undefined, { fetchTicket: fetchStaffTicket, maxReconnectAttempts: Infinity });
+    const client = new WebSocketClient(undefined, { fetchTicket: fetchStaffTicket, maxReconnectAttempts: 3 });
     let hasConnected = false;
     let wasDown = false;
 

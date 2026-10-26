@@ -23,7 +23,7 @@ export function useNow(intervalMs = 30_000) {
 
 /** Minutes since the order entered its current stage (falls back to placement time). */
 export function stageAge(order: Order, now: number): number {
-  const last = order.status_history.length ? order.status_history[order.status_history.length - 1].timestamp : order.created_at;
+  const last = order.status_history?.length ? order.status_history[order.status_history.length - 1].timestamp : order.created_at;
   return minutesSince(last, now);
 }
 
@@ -109,36 +109,41 @@ export function OrderCard({
 
         {/* Food Items List */}
         <ul className={cn('mt-3 space-y-1.5 divide-y divide-border/40 pt-1', kitchen ? 'text-lg' : 'text-xs')}>
-          {order.items.map((item, i) => (
-            <li key={`${item.item_id}-${i}`} className="pt-1.5 first:pt-0">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-start gap-1.5 min-w-0">
-                  <span className="font-extrabold text-brand-600 dark:text-brand-400 tabular-nums shrink-0">
-                    {item.quantity}×
-                  </span>
-                  <span className="font-bold text-text truncate">
-                    {item.name}
-                  </span>
-                </div>
-              </div>
-
-              {item.selected_add_ons?.length > 0 && (
-                <div className="flex flex-wrap gap-1 mt-1 pl-5">
-                  {item.selected_add_ons.map((a) => (
-                    <span key={a.name} className="text-[10px] font-medium bg-surface-alt text-text-muted px-1.5 py-0.2 rounded-md border border-border/60">
-                      +{a.name}
+          {(order.items ?? []).map((item, i) => {
+            const addOns = item.selected_add_ons ?? (item as any).add_ons ?? [];
+            const note = item.special_instructions ?? (item as any).notes;
+            const itemId = item.item_id || (item as any).id || `item_${i}`;
+            return (
+              <li key={`${itemId}-${i}`} className="pt-1.5 first:pt-0">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-1.5 min-w-0">
+                    <span className="font-extrabold text-brand-600 dark:text-brand-400 tabular-nums shrink-0">
+                      {item.quantity}×
                     </span>
-                  ))}
+                    <span className="font-bold text-text truncate">
+                      {item.name}
+                    </span>
+                  </div>
                 </div>
-              )}
 
-              {item.special_instructions && (
-                <span className="block text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-md px-2 py-0.5 mt-1 ml-5">
-                  “{item.special_instructions}”
-                </span>
-              )}
-            </li>
-          ))}
+                {addOns.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-1 pl-5">
+                    {addOns.map((a: any, idx: number) => (
+                      <span key={`${a.name}-${idx}`} className="text-[10px] font-medium bg-surface-alt text-text-muted px-1.5 py-0.2 rounded-md border border-border/60">
+                        +{a.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {note && (
+                  <span className="block text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-md px-2 py-0.5 mt-1 ml-5">
+                    “{note}”
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
 
         {/* Order-level special instruction */}

@@ -59,7 +59,7 @@ export function needsVerification(order: Pick<Order, 'payment_status'>): boolean
 
 /** The most recent payment attempt (where the customer's UTR lives). */
 export function latestPayment(order: Order) {
-  return order.payments.length ? order.payments[order.payments.length - 1] : undefined;
+  return order?.payments?.length ? order.payments[order.payments.length - 1] : undefined;
 }
 
 export function itemCount(order: Order): number {

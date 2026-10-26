@@ -104,6 +104,9 @@ function getMockFallback<T>(path: string): T | undefined {
   if (path.includes('/admin/orders') || path.includes('/orders')) {
     return { orders: mockBoard.orders, total: mockBoard.orders.length } as T;
   }
+  if (path.includes('/ws-ticket')) {
+    return { ticket: 'demo_ticket' } as T;
+  }
   if (path.includes('/auth/login') || path.includes('/auth/register-owner')) {
     return {
       access_token: 'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',

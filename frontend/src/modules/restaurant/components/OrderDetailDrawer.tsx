@@ -161,31 +161,37 @@ function OrderBody({ order }: { order: Order }) {
       {/* Itemized Order List */}
       <section className="space-y-2">
         <h3 className="text-xs font-black uppercase tracking-wider text-text-subtle">
-          Order Items ({order.items.reduce((s, i) => s + i.quantity, 0)})
+          Order Items ({(order.items ?? []).reduce((s, i) => s + (i.quantity ?? 1), 0)})
         </h3>
         <ul className="divide-y divide-border/60 rounded-2xl border border-border/80 bg-surface shadow-2xs overflow-hidden">
-          {order.items.map((item, i) => (
-            <li key={`${item.item_id}-${i}`} className="flex justify-between gap-3 p-3.5 hover:bg-surface-alt/30 transition-colors">
-              <div className="min-w-0">
-                <p className="font-bold text-sm text-text leading-tight">
-                  <span className="font-extrabold text-brand-600 dark:text-brand-400 tabular-nums">{item.quantity}×</span> {item.name}
-                </p>
-                {item.selected_add_ons?.length > 0 && (
-                  <p className="text-xs text-text-muted mt-0.5">
-                    + {item.selected_add_ons.map((a) => a.name).join(', ')}
+          {(order.items ?? []).map((item, i) => {
+            const addOns = item.selected_add_ons ?? (item as any).add_ons ?? [];
+            const note = item.special_instructions ?? (item as any).notes;
+            const itemId = item.item_id || (item as any).id || `item_${i}`;
+            const lineTotal = item.line_total_paise ?? ((item as any).price_paise ? (item as any).price_paise * (item.quantity ?? 1) : 0);
+            return (
+              <li key={`${itemId}-${i}`} className="flex justify-between gap-3 p-3.5 hover:bg-surface-alt/30 transition-colors">
+                <div className="min-w-0">
+                  <p className="font-bold text-sm text-text leading-tight">
+                    <span className="font-extrabold text-brand-600 dark:text-brand-400 tabular-nums">{item.quantity}×</span> {item.name}
                   </p>
-                )}
-                {item.special_instructions && (
-                  <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-md px-2 py-0.5 mt-1 inline-block">
-                    Note: “{item.special_instructions}”
-                  </p>
-                )}
-              </div>
-              <span className="tabular-nums font-extrabold text-sm text-text shrink-0">
-                {formatCurrency(item.line_total_paise)}
-              </span>
-            </li>
-          ))}
+                  {addOns.length > 0 && (
+                    <p className="text-xs text-text-muted mt-0.5">
+                      + {addOns.map((a: any) => a.name).join(', ')}
+                    </p>
+                  )}
+                  {note && (
+                    <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-md px-2 py-0.5 mt-1 inline-block">
+                      Note: “{note}”
+                    </p>
+                  )}
+                </div>
+                <span className="tabular-nums font-extrabold text-sm text-text shrink-0">
+                  {formatCurrency(lineTotal)}
+                </span>
+              </li>
+            );
+          })}
         </ul>
 
         {order.special_instructions && (
@@ -197,29 +203,29 @@ function OrderBody({ order }: { order: Order }) {
 
       {/* Price Summary Breakdown */}
       <section className="bg-surface-alt/40 border border-border/80 rounded-2xl p-4 space-y-2 text-xs">
-        <Row label="Items Subtotal" value={formatCurrency(order.subtotal_paise)} />
-        {order.discount_paise > 0 && (
+        <Row label="Items Subtotal" value={formatCurrency(order.subtotal_paise ?? 0)} />
+        {(order.discount_paise ?? 0) > 0 && (
           <Row label="Discount / Promo" value={`-${formatCurrency(order.discount_paise)}`} isGreen />
         )}
-        {order.tax_paise > 0 && <Row label="GST Tax" value={formatCurrency(order.tax_paise)} />}
-        {order.service_charge_paise > 0 && (
+        {(order.tax_paise ?? 0) > 0 && <Row label="GST Tax" value={formatCurrency(order.tax_paise)} />}
+        {(order.service_charge_paise ?? 0) > 0 && (
           <Row label="Service Charge" value={formatCurrency(order.service_charge_paise)} />
         )}
         
         <div className="flex justify-between border-t border-border/80 pt-2.5 text-base font-black text-text">
           <span>Final Bill Amount</span>
-          <span className="tabular-nums">{formatCurrency(order.total_paise)}</span>
+          <span className="tabular-nums">{formatCurrency(order.total_paise ?? 0)}</span>
         </div>
       </section>
 
       {/* Payment Records */}
-      {order.payments.length > 0 && (
+      {(order.payments ?? []).length > 0 && (
         <section className="space-y-2">
           <h3 className="text-xs font-black uppercase tracking-wider text-text-subtle">
             Payment History
           </h3>
           <ul className="space-y-1.5 text-xs">
-            {order.payments.map((p) => (
+            {(order.payments ?? []).map((p) => (
               <li key={p.attempt_id} className="flex flex-wrap justify-between gap-2 rounded-xl bg-surface border border-border/70 px-3 py-2.5 shadow-2xs">
                 <span className="font-bold text-text">
                   {PAYMENT_METHOD_LABEL[p.method]} {p.utr ? <span className="font-mono text-brand-600">· {p.utr}</span> : null}
@@ -239,7 +245,7 @@ function OrderBody({ order }: { order: Order }) {
           Order Timeline
         </h3>
         <ol className="space-y-2.5 border-l-2 border-border/80 pl-4 py-1 text-xs">
-          {order.status_history.map((h, i) => (
+          {(order.status_history ?? []).map((h, i) => (
             <li key={i} className="relative">
               <span className="absolute -left-[21px] top-1 w-2.5 h-2.5 rounded-full bg-brand-600 border-2 border-surface" />
               <p className="font-bold text-text capitalize">
