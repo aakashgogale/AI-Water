@@ -1,8 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -84,18 +83,19 @@ function useNavCounts() {
 }
 
 function useLogout() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const logout = usePanelAuth((s) => s.logout);
   return () => {
     logout();
     qc.removeQueries({ queryKey: ['panel'] });
-    router.replace('/restaurant/login');
+    navigate('/restaurant/login', { replace: true });
   };
 }
 
 export function PanelShell({ children }) {
-  const pathname = usePathname();
+  const location = useLocation();
+  const pathname = location.pathname;
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
   const counts = useNavCounts();
@@ -232,7 +232,7 @@ function SidebarContent({
                   return (
                     <Link
                       key={item.href}
-                      href={item.href}
+                      to={item.href}
                       title={collapsed ? item.label : undefined}
                       className={cn(
                         'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 group select-none',
@@ -489,7 +489,7 @@ function TopBar({ title, onMenu }) {
         <ThemeToggle />
         
         <Link
-          href="/restaurant/kitchen"
+          to="/restaurant/kitchen"
           className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-950 hover:bg-black text-white dark:bg-white dark:text-zinc-950 text-xs font-bold shadow-xs transition-all active:scale-95"
         >
           <ChefHat className="w-4 h-4" />
@@ -501,3 +501,4 @@ function TopBar({ title, onMenu }) {
 }
 
 export default PanelShell;
+

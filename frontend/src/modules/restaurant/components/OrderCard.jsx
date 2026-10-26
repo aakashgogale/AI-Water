@@ -222,3 +222,4 @@ function quickAction(order, kitchen) {
 }
 
 export default OrderCard;
+

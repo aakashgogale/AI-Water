@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
+import { Link } from 'react-router-dom';
 import { 
   CheckCircle2, 
   Circle, 
@@ -231,7 +231,7 @@ export function LiveOrdersView() {
           </p>
           <div className="mt-4 flex items-center justify-center gap-3">
             <Link
-              href="/restaurant/tables"
+              to="/restaurant/tables"
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-950 text-xs font-semibold shadow-xs transition-colors"
             >
               <span>View Table QR Codes</span>
@@ -476,3 +476,4 @@ function TableView({ orders, onOpen }) {
 }
 
 export default LiveOrdersView;
+

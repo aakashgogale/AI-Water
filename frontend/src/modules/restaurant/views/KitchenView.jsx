@@ -1,7 +1,6 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
 import { ChefHat, Maximize2, Minimize2, Volume2, VolumeX, Clock, ArrowRight, Sparkles, Flame, CheckCircle2 } from 'lucide-react';
 import { Button } from '@/shared/ui/button';
 import { cn } from '@/shared/lib/cn';
@@ -226,3 +225,4 @@ export function KitchenView() {
 }
 
 export default KitchenView;
+

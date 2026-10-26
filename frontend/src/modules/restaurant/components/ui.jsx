@@ -43,3 +43,4 @@ export function PaymentStatusBadge({ status }) {
 export function OwnerOnly() {
   return <EmptyState title="Owner access only" body="Ask the cafe owner to open this section." />;
 }
+

@@ -17,3 +17,4 @@ export const ORDER_STATUSES = [
 
 export const PAYMENT_STATUSES = ['unpaid', 'submitted', 'verified', 'rejected', 'bill_requested', 'paid'];
 export const PAYMENT_METHODS = ['manual_upi', 'cash', 'card'];
+

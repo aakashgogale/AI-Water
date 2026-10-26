@@ -1,8 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
@@ -27,13 +26,13 @@ import { loginRequest, registerOwnerRequest } from '../api/hooks';
 import { TextField } from '../components/ui';
 
 function useCompleteLogin() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const login = usePanelAuth((s) => s.login);
   return (session) => {
     qc.removeQueries({ queryKey: ['panel'] });
     login(session);
-    router.replace('/restaurant/orders');
+    navigate('/restaurant/orders', { replace: true });
   };
 }
 
@@ -155,7 +154,7 @@ function AuthLayout({ title, subtitle, children }) {
 export function LoginView() {
   const complete = useCompleteLogin();
   const { session, hydrated, hydrate } = usePanelAuth();
-  const router = useRouter();
+  const navigate = useNavigate();
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [showPassword, setShowPassword] = React.useState(false);
@@ -166,8 +165,8 @@ export function LoginView() {
     if (!hydrated) hydrate();
   }, [hydrated, hydrate]);
   React.useEffect(() => {
-    if (hydrated && session) router.replace('/restaurant/orders');
-  }, [hydrated, session, router]);
+    if (hydrated && session) navigate('/restaurant/orders', { replace: true });
+  }, [hydrated, session, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -268,7 +267,7 @@ export function LoginView() {
       <div className="mt-6 pt-5 border-t border-border/60 text-center">
         <p className="text-xs text-text-muted">
           New restaurant?{' '}
-          <Link href="/restaurant/register" className="font-bold text-brand-600 hover:underline">
+          <Link to="/restaurant/register" className="font-bold text-brand-600 hover:underline">
             Register your establishment
           </Link>
         </p>
@@ -384,7 +383,7 @@ export function RegisterView() {
       <div className="mt-6 pt-5 border-t border-border/60 text-center">
         <p className="text-xs text-text-muted">
           Already registered?{' '}
-          <Link href="/restaurant/login" className="font-bold text-brand-600 hover:underline">
+          <Link to="/restaurant/login" className="font-bold text-brand-600 hover:underline">
             Sign in to existing account
           </Link>
         </p>
@@ -394,3 +393,4 @@ export function RegisterView() {
 }
 
 export default LoginView;
+

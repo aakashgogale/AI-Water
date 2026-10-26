@@ -84,3 +84,4 @@ export function requestNotificationPermission() {
     void Notification.requestPermission();
   }
 }
+

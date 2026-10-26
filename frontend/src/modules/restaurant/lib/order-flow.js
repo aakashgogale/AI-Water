@@ -80,3 +80,4 @@ export function paiseToRupeesInput(paise) {
 /** Minutes after which a ticket turns amber / red on the board. */
 export const AGE_WARN_MIN = 10;
 export const AGE_LATE_MIN = 20;
+

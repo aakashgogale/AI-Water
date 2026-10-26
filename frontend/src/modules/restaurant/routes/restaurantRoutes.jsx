@@ -1,29 +1,35 @@
-import React, { lazy } from 'react';
+import React, { Suspense } from 'react';
 import { Route, Navigate, Outlet } from 'react-router-dom';
 
-const PanelGate = lazy(() => import('../components/PanelGate').then((m) => ({ default: m.PanelGate })));
-const PanelShell = lazy(() => import('../components/PanelShell').then((m) => ({ default: m.PanelShell })));
+import { PanelGate } from '../components/PanelGate';
+import { PanelShell } from '../components/PanelShell';
 
-const LiveOrdersView = lazy(() => import('../views/LiveOrdersView').then((m) => ({ default: m.LiveOrdersView })));
-const KitchenView = lazy(() => import('../views/KitchenView').then((m) => ({ default: m.KitchenView })));
-const TablesView = lazy(() => import('../views/TablesView').then((m) => ({ default: m.TablesView })));
-const MenuView = lazy(() => import('../views/MenuView').then((m) => ({ default: m.MenuView })));
-const CallsView = lazy(() => import('../views/CallsView').then((m) => ({ default: m.CallsView })));
-const PaymentsView = lazy(() => import('../views/PaymentsView').then((m) => ({ default: m.PaymentsView })));
-const HistoryView = lazy(() => import('../views/HistoryView').then((m) => ({ default: m.HistoryView })));
-const ReportsView = lazy(() => import('../views/ReportsView').then((m) => ({ default: m.ReportsView })));
-const SettingsView = lazy(() => import('../views/SettingsView').then((m) => ({ default: m.SettingsView })));
-const DealsView = lazy(() => import('../views/DealsView').then((m) => ({ default: m.DealsView })));
-const CustomersView = lazy(() => import('../views/CustomersView').then((m) => ({ default: m.CustomersView })));
-const StaffView = lazy(() => import('../views/StaffView').then((m) => ({ default: m.StaffView })));
-const LoginView = lazy(() => import('../views/AuthViews').then((m) => ({ default: m.LoginView })));
-const RegisterView = lazy(() => import('../views/AuthViews').then((m) => ({ default: m.RegisterView })));
+import { LiveOrdersView } from '../views/LiveOrdersView';
+import { KitchenView } from '../views/KitchenView';
+import { TablesView } from '../views/TablesView';
+import { MenuView } from '../views/MenuView';
+import { CallsView } from '../views/CallsView';
+import { PaymentsView } from '../views/PaymentsView';
+import { HistoryView } from '../views/HistoryView';
+import { ReportsView } from '../views/ReportsView';
+import { SettingsView } from '../views/SettingsView';
+import { DealsView } from '../views/DealsView';
+import { CustomersView } from '../views/CustomersView';
+import { StaffView } from '../views/StaffView';
+import { LoginView, RegisterView } from '../views/AuthViews';
 
 function RestaurantPanelLayout() {
   return (
     <PanelGate>
       <PanelShell>
-        <Outlet />
+        <Suspense fallback={
+          <div className="py-20 flex flex-col items-center justify-center text-center">
+            <div className="w-8 h-8 rounded-full border-2 border-zinc-300 border-t-zinc-900 dark:border-zinc-700 dark:border-t-white animate-spin mb-3" />
+            <p className="text-xs font-semibold text-zinc-400">Loading section…</p>
+          </div>
+        }>
+          <Outlet />
+        </Suspense>
       </PanelShell>
     </PanelGate>
   );
@@ -35,7 +41,7 @@ export const restaurantRoutes = (
     <Route path="login" element={<LoginView />} />
     <Route path="register" element={<RegisterView />} />
 
-    {/* Protected Restaurant Back-office operations */}
+    {/* Protected Restaurant Back-office operations - Instant SPA tab switching */}
     <Route element={<RestaurantPanelLayout />}>
       <Route index element={<Navigate to="/restaurant/orders" replace />} />
       <Route path="orders" element={<LiveOrdersView />} />
