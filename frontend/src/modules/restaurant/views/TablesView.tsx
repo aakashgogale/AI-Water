@@ -27,19 +27,19 @@ function qrDataUrl(qrToken: string, width = 512) {
 
 const STATE_STYLE: Record<LiveTable['state'], { card: string; badge: string; label: string; text: string }> = {
   free: { 
-    card: 'border-border/80 bg-surface hover:border-emerald-400', 
-    badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800', 
+    card: 'border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-emerald-500 shadow-2xs', 
+    badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800', 
     label: 'Vacant / Free',
     text: 'text-emerald-600'
   },
   occupied: { 
-    card: 'border-brand-300 dark:border-brand-800 bg-brand-50/40 dark:bg-brand-950/20 hover:border-brand-500', 
-    badge: 'bg-brand-100 text-brand-800 dark:bg-brand-950/60 dark:text-brand-300 border-brand-300 dark:border-brand-800', 
+    card: 'border-blue-200 dark:border-blue-900/60 bg-blue-50/30 dark:bg-blue-950/20 hover:border-blue-500 shadow-2xs', 
+    badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200 dark:border-blue-800', 
     label: 'Diners Seated',
-    text: 'text-brand-600'
+    text: 'text-blue-600'
   },
   attention: { 
-    card: 'border-amber-400 dark:border-amber-700 bg-amber-50/40 dark:bg-amber-950/20 hover:border-amber-500 animate-pulse', 
+    card: 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 hover:border-amber-500 shadow-xs animate-pulse', 
     badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-800', 
     label: 'Needs Assistance',
     text: 'text-amber-600'
@@ -47,23 +47,42 @@ const STATE_STYLE: Record<LiveTable['state'], { card: string; badge: string; lab
 };
 
 export function TablesView() {
-  const { data: tables, isLoading } = useLiveTables();
+  const { data: rawTables, isLoading } = useLiveTables();
   const { data: cafe } = useCafe();
   const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [adding, setAdding] = React.useState(false);
-  const selected = tables?.find((t) => t.id === selectedId) ?? null;
-
   const [filterState, setFilterState] = React.useState<string>('all');
 
-  const filteredTables = (tables ?? []).filter((t) => {
+  const tables = React.useMemo(() => {
+    return (rawTables ?? []).map((t: any): LiveTable => {
+      const state: LiveTable['state'] = t.state || ((t.open_calls?.length ?? 0) > 0 ? 'attention' : (t.active_orders ?? 0) > 0 ? 'occupied' : 'free');
+      return {
+        id: String(t.id ?? `tbl_${t.number}`),
+        number: String(t.number ?? ''),
+        name: t.name ?? `Table ${t.number}`,
+        capacity: Number(t.capacity ?? t.seats ?? 4),
+        is_active: t.is_active !== false,
+        qr_token: t.qr_token || `demo_qr_tbl_${t.number || t.id}`,
+        state,
+        active_orders: Number(t.active_orders ?? 0),
+        unpaid_paise: Number(t.unpaid_paise ?? 0),
+        open_calls: Array.isArray(t.open_calls) ? t.open_calls : [],
+        order_ids: Array.isArray(t.order_ids) ? t.order_ids : [],
+      };
+    });
+  }, [rawTables]);
+
+  const selected = tables.find((t) => t.id === selectedId) ?? null;
+
+  const filteredTables = tables.filter((t) => {
     if (filterState === 'all') return true;
     return t.state === filterState;
   });
 
-  const freeCount = (tables ?? []).filter((t) => t.state === 'free').length;
-  const occupiedCount = (tables ?? []).filter((t) => t.state === 'occupied').length;
-  const attentionCount = (tables ?? []).filter((t) => t.state === 'attention').length;
+  const freeCount = tables.filter((t) => t.state === 'free').length;
+  const occupiedCount = tables.filter((t) => t.state === 'occupied').length;
+  const attentionCount = tables.filter((t) => t.state === 'attention').length;
 
   const printAll = async () => {
     if (!tables?.length) return;
@@ -143,7 +162,7 @@ export function TablesView() {
             <span className="w-2 h-2 rounded-full bg-emerald-500" /> Free
           </span>
           <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2 h-2 rounded-full bg-brand-500" /> Occupied
+            <span className="w-2 h-2 rounded-full bg-blue-500" /> Occupied
           </span>
           <span className="flex items-center gap-1.5 font-medium">
             <span className="w-2 h-2 rounded-full bg-amber-500" /> Call Alert
@@ -159,63 +178,66 @@ export function TablesView() {
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3.5">
-          {filteredTables.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setSelectedId(t.id)}
-              className={cn(
-                'rounded-2xl border-2 p-3.5 text-left transition-all duration-200 hover:shadow-md relative overflow-hidden group select-none cursor-pointer',
-                STATE_STYLE[t.state].card,
-                !t.is_active && 'opacity-40 grayscale'
-              )}
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-1.5">
-                  <div className="w-9 h-9 rounded-xl bg-surface border border-border/80 flex items-center justify-center font-black text-lg text-text shadow-2xs">
-                    {t.number}
+          {filteredTables.map((t) => {
+            const style = STATE_STYLE[t.state] || STATE_STYLE.free;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setSelectedId(t.id)}
+                className={cn(
+                  'rounded-2xl border-2 p-3.5 text-left transition-all duration-200 hover:shadow-md relative overflow-hidden group select-none cursor-pointer',
+                  style.card,
+                  !t.is_active && 'opacity-40 grayscale'
+                )}
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <div className="w-9 h-9 rounded-xl bg-surface border border-border/80 flex items-center justify-center font-black text-lg text-text shadow-2xs">
+                      {t.number}
+                    </div>
                   </div>
+
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-text-muted bg-surface/80 px-2 py-0.5 rounded-lg border border-border/60">
+                    <Users className="w-3 h-3" />
+                    <span>{t.capacity}</span>
+                  </span>
                 </div>
 
-                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-text-muted bg-surface/80 px-2 py-0.5 rounded-lg border border-border/60">
-                  <Users className="w-3 h-3" />
-                  <span>{t.capacity}</span>
-                </span>
-              </div>
+                <p className="text-xs font-bold text-text truncate mt-2">
+                  {t.name || `Table ${t.number}`}
+                </p>
 
-              <p className="text-xs font-bold text-text truncate mt-2">
-                {t.name || `Table ${t.number}`}
-              </p>
-
-              <div className="mt-2.5 pt-2 border-t border-border/50 space-y-1 text-xs">
-                {!t.is_active && (
-                  <span className="inline-block text-[10px] font-black text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-1.5 py-0.2 rounded-md">
-                    Disabled
-                  </span>
-                )}
-                {t.active_orders > 0 && (
-                  <p className="font-extrabold text-brand-600 dark:text-brand-400 text-xs leading-tight">
-                    {t.active_orders} Active Order(s)
-                  </p>
-                )}
-                {t.unpaid_paise > 0 && (
-                  <p className="font-black text-amber-600 text-xs leading-tight tabular-nums">
-                    Due: {formatCurrency(t.unpaid_paise)}
-                  </p>
-                )}
-                {t.open_calls.map((c) => (
-                  <p key={c.id} className="font-black text-rose-600 text-[11px] leading-tight flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3 shrink-0" />
-                    <span className="truncate">{CALL_REASON_LABEL[c.reason as keyof typeof CALL_REASON_LABEL] ?? c.reason}</span>
-                  </p>
-                ))}
-                {t.state === 'free' && t.is_active && (
-                  <span className="inline-block text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
-                    Available
-                  </span>
-                )}
-              </div>
-            </button>
-          ))}
+                <div className="mt-2.5 pt-2 border-t border-border/50 space-y-1 text-xs">
+                  {!t.is_active && (
+                    <span className="inline-block text-[10px] font-black text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-1.5 py-0.2 rounded-md">
+                      Disabled
+                    </span>
+                  )}
+                  {t.active_orders > 0 && (
+                    <p className="font-extrabold text-blue-600 dark:text-blue-400 text-xs leading-tight">
+                      {t.active_orders} Active Order(s)
+                    </p>
+                  )}
+                  {t.unpaid_paise > 0 && (
+                    <p className="font-black text-amber-600 text-xs leading-tight tabular-nums">
+                      Due: {formatCurrency(t.unpaid_paise)}
+                    </p>
+                  )}
+                  {(t.open_calls ?? []).map((c) => (
+                    <p key={c.id || Math.random()} className="font-bold text-rose-600 text-[11px] leading-tight flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{CALL_REASON_LABEL[c.reason as keyof typeof CALL_REASON_LABEL] ?? c.reason}</span>
+                    </p>
+                  ))}
+                  {t.state === 'free' && t.is_active && (
+                    <span className="inline-block text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
+                      Available
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -289,13 +311,13 @@ function TableDrawer({ table, isOwner, cafeName, onClose }: { table: LiveTable; 
           </section>
 
           {/* Running Orders on Table */}
-          {table.order_ids.length > 0 && (
+          {(table.order_ids ?? []).length > 0 && (
             <section className="space-y-2">
               <h3 className="text-xs font-black uppercase tracking-wider text-text-subtle">
-                Active Table Orders ({table.order_ids.length})
+                Active Table Orders ({(table.order_ids ?? []).length})
               </h3>
               <div className="flex flex-wrap gap-2">
-                {table.order_ids.map((id) => (
+                {(table.order_ids ?? []).map((id) => (
                   <Button 
                     key={id} 
                     size="sm" 
@@ -303,7 +325,7 @@ function TableDrawer({ table, isOwner, cafeName, onClose }: { table: LiveTable; 
                     onClick={() => setOrderId(id)}
                     className="rounded-xl font-bold shadow-2xs"
                   >
-                    Ticket #{id.slice(-5).toUpperCase()}
+                    Ticket #{String(id || '').slice(-5).toUpperCase()}
                   </Button>
                 ))}
               </div>

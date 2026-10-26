@@ -11,6 +11,7 @@ import {
   mockReport,
   mockStaff,
   mockTables,
+  mockLiveTables,
 } from './mockData';
 
 const STORAGE_KEY = 'panel_auth';
@@ -99,18 +100,28 @@ interface FetchOptions {
 }
 
 function getMockFallback<T>(path: string): T | undefined {
-  if (path.includes('/cafes/me')) return mockCafe as T;
+  if (path.includes('/cafes/me') || path.includes('/cafes/settings')) return mockCafe as T;
   if (path.includes('/board')) return mockBoard as T;
   if (path.includes('/admin/overview')) return mockOverview as T;
   if (path.includes('/staff-calls')) return mockCalls as T;
-  if (path.includes('/menu')) return mockMenu as T;
+  if (path.includes('/tables/live')) return mockLiveTables as T;
   if (path.includes('/admin/tables') || path.includes('/tables')) return mockTables as T;
   if (path.includes('/admin/reports') || path.includes('/report')) return mockReport as T;
   if (path.includes('/admin/customers')) return mockCustomers as T;
-  if (path.includes('/admin/staff')) return mockStaff as T;
+  if (path.includes('/admin/staff') || path.includes('/auth/staff')) return mockStaff as T;
+  if (path.includes('/bills') && path.includes('/print')) return '<html><body><h1>Receipt</h1></body></html>' as T;
+  if (path.match(/\/orders\/ord_[^/]+/) || path.match(/\/orders\/[^/]+$/)) {
+    const id = path.split('/').pop()?.split('?')[0];
+    const found = mockBoard.orders.find((o) => o.id === id) || mockBoard.orders[0];
+    return found as T;
+  }
   if (path.includes('/admin/orders') || path.includes('/orders')) {
     return { orders: mockBoard.orders, total: mockBoard.orders.length } as T;
   }
+  if (path.includes('/menu/categories')) return mockMenu.categories[0] as T;
+  if (path.includes('/menu/deals')) return mockMenu.deals[0] as T;
+  if (path.includes('/menu/items')) return mockMenu.categories[0].items[0] as T;
+  if (path.includes('/menu')) return mockMenu as T;
   if (path.includes('/ws-ticket')) {
     return { ticket: 'demo_ticket' } as T;
   }
