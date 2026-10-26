@@ -55,3 +55,4 @@ export function SmoothScrollProvider({ children }) {
 }
 
 export default SmoothScrollProvider;
+
