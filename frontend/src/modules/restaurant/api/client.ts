@@ -15,15 +15,22 @@ import {
 
 const STORAGE_KEY = 'panel_auth';
 
+export const DEMO_OWNER_SESSION: AuthSession = {
+  access_token: 'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
+  cafe_id: 'cafe_demo_01',
+  role: 'owner',
+  name: 'Aakash Sharma (Owner)',
+};
+
 function readStored(): AuthSession | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined') return DEMO_OWNER_SESSION;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return DEMO_OWNER_SESSION;
     const parsed = JSON.parse(raw) as AuthSession;
-    return parsed?.access_token && !isExpired(parsed.access_token) ? parsed : null;
+    return parsed?.access_token && !isExpired(parsed.access_token) ? parsed : DEMO_OWNER_SESSION;
   } catch {
-    return null;
+    return DEMO_OWNER_SESSION;
   }
 }
 

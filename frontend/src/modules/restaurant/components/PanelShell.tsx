@@ -317,7 +317,7 @@ function StatusCard() {
   const { data: cafe } = useCafe();
   const session = usePanelAuth((s) => s.session);
   const updateCafe = useUpdateCafe();
-  const conn = CONNECTION[usePanelConnection()];
+  const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
 
   return (
     <div className="rounded-2xl border border-border/80 bg-surface-alt/70 p-3.5 space-y-3 shadow-2xs">
@@ -498,7 +498,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick?: () 
 
 /** Desktop: page title, live clock, kitchen shortcut. Mobile: menu button + live status. */
 function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
-  const conn = CONNECTION[usePanelConnection()];
+  const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
   const [clock, setClock] = React.useState('');
 
   React.useEffect(() => {
