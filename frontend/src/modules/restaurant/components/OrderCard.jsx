@@ -7,9 +7,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
 import { useTransitionOrder } from '../api/hooks';
-import type { Order } from '../api/types';
 import { AGE_LATE_MIN, AGE_WARN_MIN, NEXT_STEP, isPaid, latestPayment, needsVerification, orderNo } from '../lib/order-flow';
-import { PaymentStatusBadge } from './ui';
 
 /** Re-renders every 30s so ticket ages stay current without refetching. */
 export function useNow(intervalMs = 30_000) {
@@ -22,8 +20,10 @@ export function useNow(intervalMs = 30_000) {
 }
 
 /** Minutes since the order entered its current stage (falls back to placement time). */
-export function stageAge(order: Order, now: number): number {
-  const last = order.status_history?.length ? order.status_history[order.status_history.length - 1].timestamp : order.created_at;
+export function stageAge(order, now) {
+  const last = order?.status_history?.length
+    ? order.status_history[order.status_history.length - 1].timestamp
+    : order?.created_at;
   return minutesSince(last, now);
 }
 
@@ -32,16 +32,11 @@ export function OrderCard({
   now,
   onOpen,
   kitchen = false,
-}: {
-  order: Order;
-  now: number;
-  onOpen: (id: string) => void;
-  kitchen?: boolean;
 }) {
   const transition = useTransitionOrder();
-  const age = minutesSince(order.created_at, now);
-  const isLate = age >= AGE_LATE_MIN && !['served', 'awaiting_payment'].includes(order.order_status);
-  const isFresh = order.order_status === 'new' && stageAge(order, now) < 2;
+  const age = minutesSince(order?.created_at, now);
+  const isLate = age >= AGE_LATE_MIN && !['served', 'awaiting_payment'].includes(order?.order_status);
+  const isFresh = order?.order_status === 'new' && stageAge(order, now) < 2;
 
   const action = quickAction(order, kitchen);
 
@@ -58,20 +53,26 @@ export function OrderCard({
       <button 
         type="button" 
         onClick={() => onOpen(order.id)} 
-        className="block w-full text-left p-4 pb-2.5 transition-colors cursor-pointer"
+        className={cn(
+          "block w-full text-left transition-colors cursor-pointer",
+          kitchen ? "p-4 pb-3" : "p-3.5 pb-2.5"
+        )}
       >
         {/* Ticket Header: Table Number & Status Pill */}
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-black text-zinc-950 dark:text-zinc-50 tracking-tight">
+              <span className={cn(
+                "font-black text-zinc-950 dark:text-zinc-50 tracking-tight",
+                kitchen ? "text-base sm:text-lg" : "text-sm"
+              )}>
                 Table {order.table_number}
               </span>
               <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded border border-zinc-200/60 dark:border-zinc-700/60">
                 Dine-In
               </span>
             </div>
-            <p className="text-xs text-zinc-600 dark:text-zinc-400 font-medium truncate mt-0.5">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium truncate mt-0.5">
               {order.customer_name ? `Guest: ${order.customer_name}` : 'Dine-In Guest'}
             </p>
           </div>
@@ -82,7 +83,7 @@ export function OrderCard({
               <span className="font-mono text-xs font-bold text-zinc-400 dark:text-zinc-500">{orderNo(order.id)}</span>
               <span
                 className={cn(
-                  'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums border',
+                  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums border',
                   isLate 
                     ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800' 
                     : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700'
@@ -96,11 +97,14 @@ export function OrderCard({
         </div>
 
         {/* Food Items List (Clean Receipt Style) */}
-        <ul className={cn('mt-2.5 space-y-1.5 border-t border-zinc-100 dark:border-zinc-800 pt-2', kitchen ? 'text-base' : 'text-xs')}>
+        <ul className={cn(
+          'mt-2.5 space-y-2 border-t border-zinc-100 dark:border-zinc-800 pt-2',
+          kitchen ? 'text-sm sm:text-base' : 'text-xs'
+        )}>
           {(order.items ?? []).map((item, i) => {
-            const addOns = item.selected_add_ons ?? (item as any).add_ons ?? [];
-            const note = item.special_instructions ?? (item as any).notes;
-            const itemId = item.item_id || (item as any).id || `item_${i}`;
+            const addOns = item.selected_add_ons ?? item.add_ons ?? [];
+            const note = item.special_instructions ?? item.notes;
+            const itemId = item.item_id || item.id || `item_${i}`;
             return (
               <li key={`${itemId}-${i}`} className="space-y-0.5">
                 <div className="flex items-start justify-between gap-2">
@@ -116,9 +120,9 @@ export function OrderCard({
 
                 {addOns.length > 0 && (
                   <div className="flex flex-wrap gap-1 pl-4">
-                    {addOns.map((a: any, idx: number) => (
-                      <span key={`${a.name}-${idx}`} className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        + {a.name}
+                    {addOns.map((a, idx) => (
+                      <span key={`${a.name || a}-${idx}`} className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                        + {a.name || a}
                       </span>
                     ))}
                   </div>
@@ -126,7 +130,7 @@ export function OrderCard({
 
                 {note && (
                   <div className="pl-4 pt-0.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-600 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 font-medium italic">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 font-medium italic">
                       “{note}”
                     </span>
                   </div>
@@ -144,7 +148,7 @@ export function OrderCard({
           </div>
         )}
 
-        {/* Footer: Price + Payment Status */}
+        {/* Footer: Price + Payment Status (Hidden in Kitchen view) */}
         {!kitchen && (
           <div className="mt-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
             <span className={cn(
@@ -172,7 +176,7 @@ export function OrderCard({
 
       {/* Quick Action Button */}
       {action && (
-        <div className="p-3 pt-0">
+        <div className={cn("p-3 pt-0", kitchen && "p-3.5 pt-0")}>
           <Button
             size={kitchen ? 'lg' : 'sm'}
             fullWidth
@@ -180,7 +184,10 @@ export function OrderCard({
             onClick={() =>
               action.kind === 'open' ? onOpen(order.id) : transition.mutate({ orderId: order.id, to: action.to })
             }
-            className="rounded-lg font-semibold py-2 shadow-xs active:scale-[0.98] transition-all text-xs tracking-tight bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-100 border border-transparent"
+            className={cn(
+              "rounded-xl font-bold shadow-xs active:scale-[0.98] transition-all tracking-tight bg-zinc-950 hover:bg-black text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 border border-transparent",
+              kitchen ? "py-3 text-sm" : "py-2 text-xs"
+            )}
           >
             {action.label}
           </Button>
@@ -190,9 +197,7 @@ export function OrderCard({
   );
 }
 
-type QuickAction = { kind: 'open'; label: string } | { kind: 'move'; label: string; to: Order['order_status'] };
-
-function quickAction(order: Order, kitchen: boolean): QuickAction | null {
+function quickAction(order, kitchen) {
   if (order.order_status === 'awaiting_payment') {
     if (kitchen) return null;
     return needsVerification(order)

@@ -27,13 +27,12 @@ import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
 import { usePanelAuth } from '../api/client';
 import { useBoard, useCafe, useFullMenu, useOverview, useStaffCalls, useTables, useUpdateCall, useTransitionOrder } from '../api/hooks';
-import type { Order, OrderStatus } from '../api/types';
 import { CALL_REASON_LABEL, orderNo } from '../lib/order-flow';
 import { OrderCard, useNow } from '../components/OrderCard';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { EmptyState, PageHeader, PaymentStatusBadge } from '../components/ui';
 
-const COLUMNS: { status: OrderStatus; title: string; hint: string }[] = [
+const COLUMNS = [
   { 
     status: 'awaiting_payment', 
     title: 'Awaiting Payment', 
@@ -65,12 +64,12 @@ export function LiveOrdersView() {
   const { data: board, isLoading } = useBoard();
   const { data: calls } = useStaffCalls();
   const { data: overview } = useOverview();
-  const [openId, setOpenId] = React.useState<string | null>(null);
-  const [viewMode, setViewMode] = React.useState<'board' | 'table'>('board');
+  const [openId, setOpenId] = React.useState(null);
+  const [viewMode, setViewMode] = React.useState('board');
   const now = useNow();
 
   const grouped = React.useMemo(() => {
-    const map = new Map<OrderStatus, Order[]>();
+    const map = new Map();
     COLUMNS.forEach((c) => map.set(c.status, []));
     (board?.orders ?? []).forEach((o) => map.get(o.order_status)?.push(o));
     return map;
@@ -298,6 +297,7 @@ function OpenCallsStrip() {
   const { data: calls } = useStaffCalls();
   const update = useUpdateCall();
   const now = useNow();
+
   if (!calls?.length) return null;
 
   return (
@@ -367,16 +367,16 @@ function OpenCallsStrip() {
 }
 
 /** Table-by-Table List View (Grouped cleanly by table number) */
-function TableView({ orders, onOpen }: { orders: Order[]; onOpen: (id: string) => void }) {
+function TableView({ orders, onOpen }) {
   const transition = useTransitionOrder();
 
   // Group orders by table
   const byTable = React.useMemo(() => {
-    const map = new Map<string, Order[]>();
+    const map = new Map();
     orders.forEach((o) => {
       const t = String(o.table_number);
       if (!map.has(t)) map.set(t, []);
-      map.get(t)!.push(o);
+      map.get(t).push(o);
     });
     return Array.from(map.entries()).sort((a, b) => Number(a[0]) - Number(b[0]));
   }, [orders]);

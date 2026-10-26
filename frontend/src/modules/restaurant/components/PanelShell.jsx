@@ -40,15 +40,7 @@ import { isSoundEnabled, playAlert, requestNotificationPermission, setSoundEnabl
 import { Toggle } from './ui';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
 
-interface NavItem {
-  href: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  ownerOnly?: boolean;
-  badge?: 'orders' | 'payments' | 'calls';
-}
-
-const NAV: { section: string; items: NavItem[] }[] = [
+const NAV = [
   {
     section: 'Live Floor',
     items: [
@@ -102,7 +94,7 @@ function useLogout() {
   };
 }
 
-export function PanelShell({ children }: { children: React.ReactNode }) {
+export function PanelShell({ children }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
@@ -129,7 +121,6 @@ export function PanelShell({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => setMobileOpen(false), [pathname]);
 
-  // Tab title shows pending work so a background tab still gets attention.
   React.useEffect(() => {
     const pending = counts.orders + counts.payments + counts.calls;
     document.title = `${pending ? `(${pending}) ` : ''}${cafe?.name ?? 'Restaurant'} · Restaurant Panel`;
@@ -182,11 +173,6 @@ function SidebarContent({
   counts,
   pathname,
   onToggleCollapse,
-}: {
-  collapsed: boolean;
-  counts: Record<'orders' | 'payments' | 'calls', number>;
-  pathname: string | null;
-  onToggleCollapse?: () => void;
 }) {
   const session = usePanelAuth((s) => s.session);
 
@@ -290,7 +276,7 @@ function SidebarContent({
   );
 }
 
-function CafeBrand({ collapsed }: { collapsed: boolean }) {
+function CafeBrand({ collapsed }) {
   const { data: cafe } = useCafe();
   return (
     <>
@@ -320,7 +306,7 @@ const CONNECTION = {
   connecting: { label: 'Connecting…', dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
   reconnecting: { label: 'Reconnecting…', dot: 'bg-amber-500 animate-ping', text: 'text-amber-600 dark:text-amber-400' },
   disconnected: { label: 'Offline', dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },
-} as const;
+};
 
 /** Ordering on/off, payment mode and realtime health: the three things staff must trust at a glance. */
 function StatusCard() {
@@ -362,56 +348,7 @@ function StatusCard() {
   );
 }
 
-function TodayCard({ isOwner }: { isOwner: boolean }) {
-  const { data: o } = useOverview();
-  const stats = [
-    { label: 'Gross Sales', value: o ? formatCurrency(o.gross_sales_paise) : '—' },
-    { label: 'Orders', value: o ? String(o.orders) : '—' },
-    { label: 'Uncollected', value: o ? formatCurrency(o.outstanding_paise) : '—', warn: (o?.outstanding_paise ?? 0) > 0 },
-    { label: 'Avg Kitchen', value: o?.avg_prep_minutes != null ? `${o.avg_prep_minutes}m` : '—' },
-  ];
-  const inKitchen = (o?.active?.new ?? 0) + (o?.active?.preparing ?? 0);
-
-  return (
-    <div className="rounded-2xl border border-border/80 bg-surface p-3.5 shadow-2xs space-y-2.5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5">
-          <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-          <p className="text-[10px] font-black uppercase tracking-wider text-text-subtle">Today's Summary</p>
-        </div>
-        {isOwner && (
-          <Link href="/restaurant/reports" className="text-[10px] font-bold text-brand-600 hover:text-brand-700 hover:underline">
-            Reports →
-          </Link>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-        {stats.map((s) => (
-          <div key={s.label} className="bg-surface-alt/40 rounded-xl p-2 border border-border/40">
-            <p className="text-[10px] text-text-muted font-medium">{s.label}</p>
-            <p className={cn('text-sm font-black tabular-nums leading-tight mt-0.5', s.warn ? 'text-amber-600 dark:text-amber-400' : 'text-text')}>
-              {s.value}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {o && (
-        <div className="pt-1.5 border-t border-border/60 text-[10px] font-medium text-text-muted flex items-center justify-between">
-          <span><b>{inKitchen}</b> in prep · <b>{o.active?.ready ?? 0}</b> ready</span>
-          {Boolean(o.open_calls && o.open_calls > 0) && (
-            <span className="text-amber-600 font-bold bg-amber-50 dark:bg-amber-950/40 px-1.5 py-0.5 rounded-md">
-              {o.open_calls} table calls
-            </span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function SidebarFooter({ collapsed, onExpand }: { collapsed: boolean; onExpand?: () => void }) {
+function SidebarFooter({ collapsed, onExpand }) {
   const session = usePanelAuth((s) => s.session);
   const logout = useLogout();
   const [sound, setSound] = React.useState(true);
@@ -437,12 +374,12 @@ function SidebarFooter({ collapsed, onExpand }: { collapsed: boolean; onExpand?:
 
   if (collapsed) {
     return (
-      <div className="border-t border-border/80 p-2 flex flex-col items-center gap-1.5">
+      <div className="border-t border-[#202226] p-2 flex flex-col items-center gap-1.5">
         <IconButton label={sound ? 'Mute alert sound' : 'Turn alert sound on'} onClick={toggleSound}>
-          {sound ? <Volume2 className="w-[18px] h-[18px] text-emerald-600" /> : <VolumeX className="w-[18px] h-[18px] text-text-muted" />}
+          {sound ? <Volume2 className="w-[18px] h-[18px] text-emerald-400" /> : <VolumeX className="w-[18px] h-[18px] text-zinc-500" />}
         </IconButton>
         <IconButton label="Log out" onClick={logout}>
-          <LogOut className="w-[18px] h-[18px] text-text-muted hover:text-rose-600" />
+          <LogOut className="w-[18px] h-[18px] text-zinc-500 hover:text-rose-400" />
         </IconButton>
         {onExpand && (
           <IconButton label="Expand sidebar" onClick={onExpand}>
@@ -493,13 +430,13 @@ function SidebarFooter({ collapsed, onExpand }: { collapsed: boolean; onExpand?:
   );
 }
 
-function IconButton({ label, onClick, children }: { label: string; onClick?: () => void; children: React.ReactNode }) {
+function IconButton({ label, onClick, children }) {
   return (
     <button 
       onClick={onClick} 
       title={label} 
       aria-label={label} 
-      className="p-2 rounded-xl text-text-muted hover:bg-surface-alt hover:text-text transition-colors cursor-pointer"
+      className="p-2 rounded-xl text-zinc-500 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
     >
       {children}
     </button>
@@ -507,7 +444,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick?: () 
 }
 
 /** Desktop: page title, live clock, kitchen shortcut. Mobile: menu button + live status. */
-function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
+function TopBar({ title, onMenu }) {
   const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
   const [clock, setClock] = React.useState('');
 
@@ -562,4 +499,5 @@ function TopBar({ title, onMenu }: { title: string; onMenu: () => void }) {
     </header>
   );
 }
+
 export default PanelShell;

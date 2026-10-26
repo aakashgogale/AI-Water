@@ -10,22 +10,21 @@ import { env } from '@/shared/config/env';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../api/client';
 import { useCafe, useCreateTable, useLiveTables, useRegenerateQr, useUpdateTable } from '../api/hooks';
-import type { LiveTable } from '../api/types';
 import { CALL_REASON_LABEL } from '../lib/order-flow';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { Drawer, PageHeader, TextField, Toggle } from '../components/ui';
 
 /** The link a table QR encodes: the customer app's check-in screen with the signed table token. */
-export function tableOrderUrl(qrToken: string): string {
+export function tableOrderUrl(qrToken) {
   const base = env.NEXT_PUBLIC_CUSTOMER_APP_URL || (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${base.replace(/\/$/, '')}/?qr=${encodeURIComponent(qrToken)}`;
+  return `${base.replace(/\/$/, '')}/?qr=${encodeURIComponent(qrToken || '')}`;
 }
 
-function qrDataUrl(qrToken: string, width = 512) {
+function qrDataUrl(qrToken, width = 512) {
   return QRCode.toDataURL(tableOrderUrl(qrToken), { width, margin: 1, errorCorrectionLevel: 'M' });
 }
 
-const STATE_STYLE: Record<LiveTable['state'], { card: string; badge: string; label: string; text: string }> = {
+const STATE_STYLE = {
   free: { 
     card: 'border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-emerald-500 shadow-2xs', 
     badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800', 
@@ -50,13 +49,13 @@ export function TablesView() {
   const { data: rawTables, isLoading } = useLiveTables();
   const { data: cafe } = useCafe();
   const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [selectedId, setSelectedId] = React.useState(null);
   const [adding, setAdding] = React.useState(false);
-  const [filterState, setFilterState] = React.useState<string>('all');
+  const [filterState, setFilterState] = React.useState('all');
 
   const tables = React.useMemo(() => {
-    return (rawTables ?? []).map((t: any): LiveTable => {
-      const state: LiveTable['state'] = t.state || ((t.open_calls?.length ?? 0) > 0 ? 'attention' : (t.active_orders ?? 0) > 0 ? 'occupied' : 'free');
+    return (rawTables ?? []).map((t) => {
+      const state = t.state || ((t.open_calls?.length ?? 0) > 0 ? 'attention' : (t.active_orders ?? 0) > 0 ? 'occupied' : 'free');
       return {
         id: String(t.id ?? `tbl_${t.number}`),
         number: String(t.number ?? ''),
@@ -226,7 +225,7 @@ export function TablesView() {
                   {(t.open_calls ?? []).map((c) => (
                     <p key={c.id || Math.random()} className="font-bold text-rose-600 text-[11px] leading-tight flex items-center gap-1">
                       <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{CALL_REASON_LABEL[c.reason as keyof typeof CALL_REASON_LABEL] ?? c.reason}</span>
+                      <span className="truncate">{CALL_REASON_LABEL[c.reason] ?? c.reason}</span>
                     </p>
                   ))}
                   {t.state === 'free' && t.is_active && (
@@ -255,11 +254,11 @@ export function TablesView() {
   );
 }
 
-function TableDrawer({ table, isOwner, cafeName, onClose }: { table: LiveTable; isOwner: boolean; cafeName: string; onClose: () => void }) {
-  const [qr, setQr] = React.useState<string>('');
+function TableDrawer({ table, isOwner, cafeName, onClose }) {
+  const [qr, setQr] = React.useState('');
   const [name, setName] = React.useState(table.name ?? '');
   const [capacity, setCapacity] = React.useState(String(table.capacity));
-  const [orderId, setOrderId] = React.useState<string | null>(null);
+  const [orderId, setOrderId] = React.useState(null);
   const update = useUpdateTable();
   const regenerate = useRegenerateQr();
 
@@ -379,7 +378,7 @@ function TableDrawer({ table, isOwner, cafeName, onClose }: { table: LiveTable; 
   );
 }
 
-function AddTableDrawer({ open, onClose, existing }: { open: boolean; onClose: () => void; existing: LiveTable[] }) {
+function AddTableDrawer({ open, onClose, existing }) {
   const create = useCreateTable();
   const nextNumber = React.useMemo(() => {
     const nums = existing.map((t) => Number.parseInt(t.number, 10)).filter(Number.isFinite);
@@ -419,11 +418,11 @@ function AddTableDrawer({ open, onClose, existing }: { open: boolean; onClose: (
   );
 }
 
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-function qrSheetHtml(cards: string) {
+function qrSheetHtml(cards) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Table QR codes</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;padding:16px}
