@@ -55,8 +55,8 @@ export function ThemeToggle({ className }) {
           clipPath,
         },
         {
-          duration: 500,
-          easing: 'cubic-bezier(0.2, 0, 0, 1)',
+          duration: 750,
+          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
           pseudoElement: '::view-transition-new(root)',
         }
       );
@@ -88,3 +88,4 @@ export function ThemeToggle({ className }) {
 }
 
 export default ThemeToggle;
+

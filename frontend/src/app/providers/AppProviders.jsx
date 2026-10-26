@@ -5,6 +5,7 @@ import { ErrorBoundary } from '@/shared/components/ErrorBoundary';
 import { UserSessionProvider } from '@/modules/user/context/UserSessionContext';
 import { UserCartProvider } from '@/modules/user/context/UserCartContext';
 import { ThemeProvider } from '@/core/providers/ThemeProvider';
+import { SmoothScrollProvider } from '@/core/providers/SmoothScrollProvider';
 import { ToastContainer } from '@/shared/ui/toast';
 
 const queryClient = new QueryClient({
@@ -23,13 +24,15 @@ export function AppProviders({ children }) {
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
           <ThemeProvider>
-            <ToastContainer>
-              <UserSessionProvider>
-                <UserCartProvider>
-                  {children}
-                </UserCartProvider>
-              </UserSessionProvider>
-            </ToastContainer>
+            <SmoothScrollProvider>
+              <ToastContainer>
+                <UserSessionProvider>
+                  <UserCartProvider>
+                    {children}
+                  </UserCartProvider>
+                </UserSessionProvider>
+              </ToastContainer>
+            </SmoothScrollProvider>
           </ThemeProvider>
         </BrowserRouter>
       </QueryClientProvider>
