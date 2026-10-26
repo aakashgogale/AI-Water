@@ -466,7 +466,7 @@ function TopBar({ title, onMenu }) {
         >
           <MenuIcon className="w-5 h-5" />
         </button>
-        <h1 className="text-base sm:text-lg font-black text-zinc-950 dark:text-zinc-50 tracking-tight truncate">
+        <h1 className="text-base sm:text-lg font-bold text-zinc-800 dark:text-zinc-100 tracking-tight truncate">
           {title}
         </h1>
         <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60', conn.text)}>
@@ -490,7 +490,7 @@ function TopBar({ title, onMenu }) {
         
         <Link
           to="/restaurant/kitchen"
-          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-950 hover:bg-black text-white dark:bg-white dark:text-zinc-950 text-xs font-bold shadow-xs transition-all active:scale-95"
+          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium shadow-xs transition-all active:scale-95 border border-zinc-700/40"
         >
           <ChefHat className="w-4 h-4" />
           <span className="hidden sm:inline">Kitchen KDS</span>

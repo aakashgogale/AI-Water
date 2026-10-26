@@ -91,12 +91,12 @@ export function LiveOrdersView() {
       {/* Eatiefy-Style Operations Command Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
             LIVE FLOOR OVERVIEW
           </p>
-          <h1 className="text-2xl font-black text-zinc-950 dark:text-zinc-50 tracking-tight mt-0.5 flex items-center gap-2.5">
+          <h1 className="text-xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight mt-0.5 flex items-center gap-2.5">
             <span>Operations Command</span>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 tabular-nums">
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-white dark:bg-zinc-700 dark:text-zinc-100 tabular-nums">
               {orders.length} Active
             </span>
           </h1>
@@ -111,7 +111,7 @@ export function LiveOrdersView() {
               className={cn(
                 'flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
                 viewMode === 'board'
-                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-xs'
+                  ? 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
               )}
             >
@@ -122,9 +122,9 @@ export function LiveOrdersView() {
               type="button"
               onClick={() => setViewMode('table')}
               className={cn(
-                'flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                'flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
                 viewMode === 'table'
-                  ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-xs'
+                  ? 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
                   : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
               )}
             >
@@ -140,10 +140,10 @@ export function LiveOrdersView() {
         {/* Card 1: Gross Sales */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               GROSS SALES TODAY
             </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
+            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
               {todayGross}
             </p>
             <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
@@ -158,10 +158,10 @@ export function LiveOrdersView() {
         {/* Card 2: New Orders */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               NEW ORDERS
             </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
+            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
               {newCount}
             </p>
             <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
@@ -176,10 +176,10 @@ export function LiveOrdersView() {
         {/* Card 3: In Kitchen */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               IN KITCHEN
             </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
+            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
               {kitchenCount}
             </p>
             <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
@@ -194,10 +194,10 @@ export function LiveOrdersView() {
         {/* Card 4: Table Requests */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               TABLE REQUESTS
             </p>
-            <p className="text-2xl font-black text-zinc-950 dark:text-zinc-50 mt-1 tabular-nums">
+            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
               {openCallsCount}
             </p>
             <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
@@ -258,10 +258,10 @@ export function LiveOrdersView() {
                 {/* Column Header */}
                 <header className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-zinc-200/80 dark:border-zinc-800 px-1">
                   <div className="flex items-center gap-2">
-                    <span className={cn('w-2.5 h-2.5 rounded-full', dotColor)} />
-                    <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-900 dark:text-zinc-100">{col.title}</h3>
+                    <span className={cn('w-2 h-2 rounded-full', dotColor)} />
+                    <h3 className="font-semibold text-xs tracking-wider text-zinc-700 dark:text-zinc-200 uppercase">{col.title}</h3>
                   </div>
-                  <span className="w-6 h-6 rounded-full bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-bold text-xs flex items-center justify-center border border-zinc-200 dark:border-zinc-700 shadow-2xs tabular-nums">
+                  <span className="w-5 h-5 rounded-full bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 font-semibold text-xs flex items-center justify-center border border-zinc-200/90 dark:border-zinc-700 shadow-2xs tabular-nums">
                     {columnOrders.length}
                   </span>
                 </header>
@@ -305,7 +305,7 @@ function OpenCallsStrip() {
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-          <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950 dark:text-amber-300">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-900 dark:text-amber-300">
             Table Assistance Needed ({calls.length})
           </h4>
         </div>
@@ -318,11 +318,11 @@ function OpenCallsStrip() {
             className="flex items-center justify-between gap-3 rounded-lg bg-white dark:bg-zinc-900 border border-amber-200 dark:border-amber-800/80 px-3 py-2 shadow-2xs"
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-md bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 flex items-center justify-center font-bold text-xs shrink-0">
+              <div className="w-7 h-7 rounded-md bg-zinc-800 text-white flex items-center justify-center font-bold text-xs shrink-0">
                 T{c.table_number}
               </div>
               
-              <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+              <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200 truncate">
                 <span className="font-semibold text-zinc-900 dark:text-zinc-100">{CALL_REASON_LABEL[c.reason] || c.reason || 'Assistance'}</span>
                 {c.note && (
                   <span className="text-zinc-500 dark:text-zinc-400 italic ml-1">
@@ -341,7 +341,7 @@ function OpenCallsStrip() {
                   type="button"
                   onClick={() => update.mutate({ callId: c.id, action: 'acknowledge' })}
                   disabled={update.isPending}
-                  className="px-2.5 py-1 rounded-md text-xs font-semibold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition cursor-pointer"
+                  className="px-2.5 py-1 rounded-md text-xs font-medium border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 transition cursor-pointer"
                 >
                   On My Way
                 </button>
@@ -354,7 +354,7 @@ function OpenCallsStrip() {
                 type="button"
                 onClick={() => update.mutate({ callId: c.id, action: 'resolve' })}
                 disabled={update.isPending}
-                className="px-3 py-1 rounded-md text-xs font-bold bg-zinc-900 hover:bg-black text-white dark:bg-white dark:text-zinc-900 transition cursor-pointer"
+                className="px-3 py-1 rounded-md text-xs font-medium bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 transition cursor-pointer"
               >
                 Done
               </button>
@@ -393,11 +393,11 @@ function TableView({ orders, onOpen }) {
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800 gap-2">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-black text-base flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-zinc-800 text-white dark:bg-zinc-700 dark:text-zinc-100 font-bold text-sm flex items-center justify-center shrink-0">
                   T{tableNum}
                 </div>
                 <div>
-                  <h4 className="font-black text-sm text-zinc-950 dark:text-zinc-50">
+                  <h4 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
                     Table {tableNum} · {tableOrders.length} {tableOrders.length === 1 ? 'Order' : 'Orders'}
                   </h4>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">
@@ -409,7 +409,7 @@ function TableView({ orders, onOpen }) {
               <div className="flex items-center gap-3 self-end sm:self-auto">
                 <div className="text-right">
                   <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium block">Table Bill</span>
-                  <span className="text-base font-black text-zinc-950 dark:text-zinc-50 tabular-nums">
+                  <span className="text-base font-bold text-zinc-800 dark:text-zinc-100 tabular-nums">
                     {formatCurrency(totalPaise)}
                   </span>
                 </div>

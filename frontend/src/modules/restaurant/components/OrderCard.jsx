@@ -63,7 +63,7 @@ export function OrderCard({
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <span className={cn(
-                "font-black text-zinc-950 dark:text-zinc-50 tracking-tight",
+                "font-bold text-zinc-800 dark:text-zinc-100 tracking-tight",
                 kitchen ? "text-base sm:text-lg" : "text-sm"
               )}>
                 Table {order.table_number}
@@ -109,10 +109,10 @@ export function OrderCard({
               <li key={`${itemId}-${i}`} className="space-y-0.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-start gap-1.5 min-w-0">
-                    <span className="font-black text-zinc-950 dark:text-zinc-50 tabular-nums shrink-0">
+                    <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums shrink-0">
                       {item.quantity}×
                     </span>
-                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
                       {item.name}
                     </span>
                   </div>
@@ -160,15 +160,15 @@ export function OrderCard({
               <span className={cn('w-1.5 h-1.5 rounded-full', isPaid(order) ? 'bg-emerald-500' : 'bg-zinc-400')} />
               {isPaid(order) ? 'Paid' : 'Unpaid'}
             </span>
-            <span className="text-sm font-bold tabular-nums text-zinc-950 dark:text-zinc-50">
+            <span className="text-sm font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
               {formatCurrency(order.total_paise)}
             </span>
           </div>
         )}
 
         {needsVerification(order) && !kitchen && (
-          <div className="mt-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 font-mono font-bold flex items-center justify-between">
-            <span className="text-[10px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">Verify UTR</span>
+          <div className="mt-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 font-mono font-medium flex items-center justify-between">
+            <span className="text-[10px] uppercase tracking-wider font-medium text-zinc-500 dark:text-zinc-400">Verify UTR</span>
             <span className="tracking-wider">{latestPayment(order)?.utr ?? 'Pending'}</span>
           </div>
         )}
@@ -185,7 +185,7 @@ export function OrderCard({
               action.kind === 'open' ? onOpen(order.id) : transition.mutate({ orderId: order.id, to: action.to })
             }
             className={cn(
-              "rounded-xl font-bold shadow-xs active:scale-[0.98] transition-all tracking-tight bg-zinc-950 hover:bg-black text-white dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 border border-transparent",
+              "rounded-xl font-medium shadow-xs active:scale-[0.98] transition-all tracking-tight bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white border border-zinc-700/40",
               kitchen ? "py-3 text-sm" : "py-2 text-xs"
             )}
           >

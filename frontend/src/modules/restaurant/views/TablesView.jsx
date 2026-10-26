@@ -119,8 +119,8 @@ export function TablesView() {
           <button
             onClick={() => setFilterState('all')}
             className={cn(
-              'px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer',
-              filterState === 'all' ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 shadow-2xs' : 'text-text-muted hover:bg-surface'
+              'px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer',
+              filterState === 'all' ? 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-2xs' : 'text-text-muted hover:bg-surface'
             )}
           >
             All Tables ({tables?.length ?? 0})

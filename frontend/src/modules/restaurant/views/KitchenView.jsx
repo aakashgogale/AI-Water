@@ -97,15 +97,15 @@ export function KitchenView() {
           : "bg-white dark:bg-zinc-900 border-zinc-200/90 dark:border-zinc-800"
       )}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 flex items-center justify-center font-bold shadow-xs">
+          <div className="w-10 h-10 rounded-xl bg-zinc-800 text-white flex items-center justify-center font-bold shadow-xs">
             <ChefHat className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-black tracking-tight text-zinc-950 dark:text-zinc-50">
+              <h1 className="text-base font-bold tracking-tight text-zinc-800 dark:text-zinc-100">
                 Kitchen Display System (KDS)
               </h1>
-              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 tabular-nums">
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-zinc-800 text-white dark:bg-zinc-700 dark:text-zinc-100 tabular-nums">
                 {kitchenOrders.length} Active
               </span>
             </div>
@@ -146,10 +146,10 @@ export function KitchenView() {
             type="button"
             onClick={toggleFullscreen}
             className={cn(
-              "flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold border transition shadow-xs cursor-pointer",
+              "flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium border transition shadow-xs cursor-pointer",
               isFullscreen
                 ? "bg-amber-400 hover:bg-amber-500 text-zinc-950 border-amber-400"
-                : "bg-zinc-950 hover:bg-black text-white dark:bg-white dark:text-zinc-950 border-transparent"
+                : "bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 border-zinc-700/40"
             )}
           >
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
