@@ -21,6 +21,7 @@ export function MenuCategoriesPage() {
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [searchOpen, setSearchOpen] = useState(Boolean(initialSearch));
+  const [vegFilter, setVegFilter] = useState('all'); // 'all', 'veg', 'non_veg'
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -42,6 +43,12 @@ export function MenuCategoriesPage() {
 
   const currentCategoryObj = MENU_CATEGORIES.find((c) => c.id === activeCategory);
   const categoryTitle = currentCategoryObj ? currentCategoryObj.label : 'Menu';
+
+  const displayedItems = items.filter((item) => {
+    if (vegFilter === 'veg') return item.isVeg === true;
+    if (vegFilter === 'non_veg') return item.isVeg === false;
+    return true;
+  });
 
   return (
     <div className="min-h-screen bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start sm:p-4 md:p-6 pb-28 transition-colors">
@@ -87,11 +94,53 @@ export function MenuCategoriesPage() {
           />
         </div>
 
+        {/* 1-Click Dietary Filter: All | 🟢 Pure Veg | 🔴 Non-Veg */}
+        <div className="flex items-center gap-2 py-1 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onClick={() => setVegFilter('all')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              vegFilter === 'all'
+                ? 'bg-zinc-900 text-white shadow-xs'
+                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+            }`}
+          >
+            All Items
+          </button>
+          <button
+            type="button"
+            onClick={() => setVegFilter('veg')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              vegFilter === 'veg'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span>Pure Veg</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVegFilter('non_veg')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              vegFilter === 'non_veg'
+                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                : 'bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-rose-400" />
+            <span>Non-Veg</span>
+          </button>
+        </div>
+
         {/* Category Title Heading */}
-        <div className="pt-3 pb-2">
+        <div className="pt-2 pb-2 flex items-center justify-between">
           <h2 className="text-base font-bold text-zinc-900 tracking-tight">
             {searchQuery ? `Search: "${searchQuery}"` : categoryTitle}
           </h2>
+          <span className="text-[11px] font-semibold text-zinc-400">
+            {displayedItems.length} items
+          </span>
         </div>
 
         {/* Food Items Vertical Stack */}
@@ -102,15 +151,18 @@ export function MenuCategoriesPage() {
                 <Skeleton key={idx} className="h-20 rounded-2xl" />
               ))}
             </div>
-          ) : items.length === 0 ? (
+          ) : displayedItems.length === 0 ? (
             <EmptyState
               title="No items found"
-              description="Try selecting a different category or clearing your search."
-              actionLabel="Show All Burgers"
-              onAction={() => handleSelectCategory('burgers')}
+              description={vegFilter !== 'all' ? `No ${vegFilter === 'veg' ? 'pure veg' : 'non-veg'} items in this category.` : "Try selecting a different category or clearing your search."}
+              actionLabel="Show All Items"
+              onAction={() => {
+                setVegFilter('all');
+                handleSelectCategory('burgers');
+              }}
             />
           ) : (
-            items.map((item) => (
+            displayedItems.map((item) => (
               <FoodCard key={item.id} item={item} displayMode="menu" />
             ))
           )}

@@ -39,58 +39,49 @@ import { adminService } from '../services/adminService';
 
 const ADMIN_NAV = [
   {
-    section: 'Overview',
+    section: 'Platform Command',
     items: [
       { href: '/admin', label: 'Dashboard Overview', icon: LayoutGrid, exact: true },
+      { href: '/admin/joining-requests', label: 'Approvals Hub (KYC & Payouts)', icon: CheckCircle2, badge: 2 },
     ],
   },
   {
-    section: 'Restaurant Management',
+    section: 'Restaurant Tenants',
     items: [
-      { href: '/admin/restaurants', label: 'All Restaurants', icon: Store },
-      { href: '/admin/joining-requests', label: 'Joining Requests (KYC)', icon: UserPlus, badge: 2 },
-      { href: '/admin/tables', label: 'Tables & Floor QR', icon: QrCode },
+      { href: '/admin/restaurants', label: 'All Partner Cafes', icon: Store },
+      { href: '/admin/tables', label: 'Master QR & Standee Hub', icon: QrCode },
       { href: '/admin/plans', label: 'SaaS Plans & Billing', icon: ShieldCheck },
-      { href: '/admin/settlements', label: 'Cafe Payouts', icon: DollarSign },
+      { href: '/admin/settlements', label: 'Cafe Payouts & Settlements', icon: DollarSign },
     ],
   },
   {
-    section: 'Orders & Transactions',
+    section: 'Orders & Audit',
     items: [
-      { href: '/admin/orders', label: 'All Orders & Invoices', icon: ClipboardList, badge: 3 },
-    ],
-  },
-  {
-    section: 'Menu & Food Catalog',
-    items: [
-      { href: '/admin/foods', label: 'Global Food Catalog', icon: UtensilsCrossed },
-      { href: '/admin/categories', label: 'Menu Categories', icon: Tag },
-      { href: '/admin/food-approvals', label: 'Recipe Approvals', icon: CheckCircle2, badge: 1 },
-      { href: '/admin/addons', label: 'Add-ons & Modifiers', icon: Layers },
+      { href: '/admin/orders', label: 'Platform Invoices & Orders', icon: ClipboardList, badge: 3 },
     ],
   },
   {
     section: 'AI Waiter Engine',
     items: [
-      { href: '/admin/ai-waiter', label: 'AI Waiter & Upsells', icon: Bot },
+      { href: '/admin/ai-waiter', label: 'AI Waiter Telemetry & Rules', icon: Bot },
     ],
   },
   {
     section: 'Diners & Guests',
     items: [
-      { href: '/admin/customers', label: 'Registered Diners', icon: Users },
+      { href: '/admin/customers', label: 'Registered Diners CRM', icon: Users },
     ],
   },
   {
     section: 'Financial Intelligence',
     items: [
-      { href: '/admin/reports', label: 'Revenue & Reports', icon: TrendingUp },
+      { href: '/admin/reports', label: 'Revenue & Commission Reports', icon: TrendingUp },
     ],
   },
   {
     section: 'System Configuration',
     items: [
-      { href: '/admin/settings', label: 'Platform Settings', icon: Settings },
+      { href: '/admin/settings', label: 'Platform Global Settings', icon: Settings },
     ],
   },
 ];

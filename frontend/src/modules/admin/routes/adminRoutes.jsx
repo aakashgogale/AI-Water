@@ -42,33 +42,36 @@ export const adminRoutes = (
     <Route index element={<AdminDashboardView />} />
     <Route path="dashboard" element={<Navigate to="/admin" replace />} />
     
-    {/* Operations */}
-    <Route path="orders" element={<AdminOrdersView />} />
-    <Route path="calls" element={<AdminCallsView />} />
-    <Route path="kds" element={<AdminKdsView />} />
-
-    {/* Restaurant Tenants */}
-    <Route path="restaurants" element={<AdminRestaurantsView />} />
+    {/* Platform Approvals Hub */}
+    <Route path="approvals" element={<AdminJoiningRequestsView />} />
     <Route path="joining-requests" element={<AdminJoiningRequestsView />} />
+
+    {/* Restaurant Tenants & Universal QR Hub */}
+    <Route path="restaurants" element={<AdminRestaurantsView />} />
     <Route path="tables" element={<AdminTablesView />} />
     <Route path="plans" element={<AdminPlansView />} />
     <Route path="settlements" element={<AdminSettlementsView />} />
 
-    {/* Menu & Catalog */}
-    <Route path="foods" element={<AdminFoodsView />} />
-    <Route path="categories" element={<AdminCategoriesView />} />
-    <Route path="food-approvals" element={<AdminFoodApprovalsView />} />
-    <Route path="addons" element={<AdminAddonsView />} />
+    {/* Orders & Audit */}
+    <Route path="orders" element={<AdminOrdersView />} />
+    <Route path="calls" element={<Navigate to="/admin/orders" replace />} />
+    <Route path="kds" element={<Navigate to="/admin/orders" replace />} />
 
-    {/* AI Waiter */}
+    {/* AI Waiter Telemetry */}
     <Route path="ai-waiter" element={<AdminAiWaiterView />} />
 
-    {/* Diners & Customers */}
+    {/* Diners & CRM */}
     <Route path="customers" element={<AdminCustomersView />} />
 
-    {/* Financials & Settings */}
+    {/* Financials & Global Settings */}
     <Route path="reports" element={<AdminReportsView />} />
     <Route path="settings" element={<AdminSettingsView />} />
+
+    {/* Redirects for removed menu catalog */}
+    <Route path="foods" element={<Navigate to="/admin/restaurants" replace />} />
+    <Route path="categories" element={<Navigate to="/admin/restaurants" replace />} />
+    <Route path="food-approvals" element={<Navigate to="/admin/approvals" replace />} />
+    <Route path="addons" element={<Navigate to="/admin/restaurants" replace />} />
 
     {/* Fallback */}
     <Route path="*" element={<Navigate to="/admin" replace />} />

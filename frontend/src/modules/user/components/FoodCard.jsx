@@ -55,13 +55,31 @@ export function FoodCard({ item, displayMode = 'menu' }) {
 
         {/* Item Info */}
         <div className="min-w-0 flex-1">
-          <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
-            {item.name}
-          </h4>
+          <div className="flex items-center gap-1.5">
+            {/* Veg / Non-Veg Badge */}
+            <span
+              className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${
+                item.isVeg !== false
+                  ? 'border-emerald-600 bg-emerald-50'
+                  : 'border-rose-600 bg-rose-50'
+              }`}
+              title={item.isVeg !== false ? 'Pure Veg' : 'Non-Veg'}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  item.isVeg !== false ? 'bg-emerald-600' : 'bg-rose-600'
+                }`}
+              />
+            </span>
+            <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
+              {item.name}
+            </h4>
+          </div>
+
           <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
             {item.description}
           </p>
-          <div className="mt-1.5 flex items-center gap-2">
+          <div className="mt-1.5 flex items-center gap-2 flex-wrap">
             <span className="text-sm font-extrabold text-zinc-950">
               {formatCurrency(item.price)}
             </span>
@@ -70,6 +88,11 @@ export function FoodCard({ item, displayMode = 'menu' }) {
                 {formatCurrency(item.originalPrice)}
               </span>
             )}
+            {/* Prep Time Tag */}
+            <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
+              <span>⏱</span>
+              <span>{item.prepTime || '12-15m'}</span>
+            </span>
           </div>
         </div>
       </div>
