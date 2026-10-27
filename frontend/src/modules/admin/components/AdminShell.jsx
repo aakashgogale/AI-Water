@@ -3,29 +3,35 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   Bell,
+  Bot,
+  CheckCircle2,
   ChevronsLeft,
   ChevronsRight,
   ClipboardList,
   Coffee,
   CreditCard,
+  DollarSign,
+  Flame,
   History,
+  Layers,
   LayoutGrid,
   LogOut,
   Menu as MenuIcon,
+  QrCode,
   Search,
   Settings,
+  ShieldCheck,
+  ShoppingBag,
   Sparkles,
   Store,
   Tag,
+  TrendingUp,
   UserCheck,
   UserPlus,
   Users,
   UtensilsCrossed,
   X,
   ExternalLink,
-  ShieldCheck,
-  ShoppingBag,
-  TrendingUp,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
@@ -38,13 +44,17 @@ const ADMIN_NAV = [
       { href: '/admin', label: 'Dashboard Overview', icon: LayoutGrid, exact: true },
       { href: '/admin/orders', label: 'Live Table Orders', icon: ClipboardList, badge: 1 },
       { href: '/admin/calls', label: 'Table Service Calls', icon: Bell, badge: 2 },
+      { href: '/admin/kds', label: 'Kitchen KDS Monitor', icon: Flame },
     ],
   },
   {
-    section: 'Cafes & Tenants',
+    section: 'Restaurant Management',
     items: [
-      { href: '/admin/restaurants', label: 'Partner Cafes', icon: Store },
-      { href: '/admin/joining-requests', label: 'Cafe Joining Requests', icon: UserPlus, badge: 2 },
+      { href: '/admin/restaurants', label: 'All Restaurants', icon: Store },
+      { href: '/admin/joining-requests', label: 'Joining Requests', icon: UserPlus, badge: 2 },
+      { href: '/admin/tables', label: 'Tables & Floor QR', icon: QrCode },
+      { href: '/admin/plans', label: 'SaaS Plans & Billing', icon: ShieldCheck },
+      { href: '/admin/settlements', label: 'Cafe Payouts', icon: DollarSign },
     ],
   },
   {
@@ -52,13 +62,26 @@ const ADMIN_NAV = [
     items: [
       { href: '/admin/foods', label: 'Global Food Catalog', icon: UtensilsCrossed },
       { href: '/admin/categories', label: 'Menu Categories', icon: Tag },
+      { href: '/admin/food-approvals', label: 'Recipe Approvals', icon: CheckCircle2, badge: 1 },
+      { href: '/admin/addons', label: 'Add-ons & Modifiers', icon: Layers },
     ],
   },
   {
-    section: 'AI & Business Intelligence',
+    section: 'AI Waiter Engine',
     items: [
-      { href: '/admin/reports', label: 'AI Waiter & Revenue', icon: TrendingUp },
+      { href: '/admin/ai-waiter', label: 'AI Conversations & Upsells', icon: Bot },
+    ],
+  },
+  {
+    section: 'Diners & Guests',
+    items: [
       { href: '/admin/customers', label: 'Registered Diners', icon: Users },
+    ],
+  },
+  {
+    section: 'Financial Intelligence',
+    items: [
+      { href: '/admin/reports', label: 'Revenue & Reports', icon: TrendingUp },
     ],
   },
   {
@@ -229,7 +252,7 @@ export function AdminShell({ children }) {
 function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }) {
   return (
     <>
-      {/* Brand Header (Cafe AI Operations Hub) */}
+      {/* Brand Header */}
       <div
         className={cn(
           'flex items-center h-16 border-b border-[#202226] shrink-0 px-4',

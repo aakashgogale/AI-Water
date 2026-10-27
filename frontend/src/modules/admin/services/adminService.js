@@ -507,6 +507,108 @@ export const initialTableCalls = [
   },
 ];
 
+export const initialPlans = [
+  {
+    id: 'plan_free',
+    name: 'Starter Free',
+    tagline: 'Ideal for small cafes, chai stalls & quick popups',
+    price_monthly: 0,
+    price_annual: 0,
+    max_tables: 6,
+    ai_waiter_enabled: false,
+    kds_screens: 1,
+    commission_rate: 6.0,
+    features: ['Up to 6 QR Tables', 'Basic Digital Menu', '1 Kitchen KDS Screen', 'Daily Sales Report'],
+    cafes_count: 2,
+    badge: 'FREE TIER',
+  },
+  {
+    id: 'plan_pro',
+    name: 'Growth Pro',
+    tagline: 'Best for busy casual dining, bistros & gastro-pubs',
+    price_monthly: 2499,
+    price_annual: 24990,
+    max_tables: 15,
+    ai_waiter_enabled: true,
+    kds_screens: 3,
+    commission_rate: 5.0,
+    features: ['Up to 15 QR Tables', 'Full AI Waiter Assistant', 'Dynamic Upsell Prompts', '3 Kitchen KDS Stations', 'Real-time Table Call Bells', '5% Platform Take-Rate'],
+    cafes_count: 12,
+    badge: 'MOST POPULAR',
+  },
+  {
+    id: 'plan_enterprise',
+    name: 'Omni Enterprise',
+    tagline: 'For multi-floor fine dine, luxury bars & chains',
+    price_monthly: 5999,
+    price_annual: 59990,
+    max_tables: 50,
+    ai_waiter_enabled: true,
+    kds_screens: 8,
+    commission_rate: 4.0,
+    features: ['Up to 50 QR Tables', 'Custom AI Waiter Model', 'Multi-Floor Floor Plan Layouts', '8 Kitchen KDS Screens', 'Dedicated Account Manager', 'Lowest 4% Commission'],
+    cafes_count: 4,
+    badge: 'MAX SCALE',
+  },
+];
+
+export const initialAddons = [
+  { id: 'add_1', name: 'Extra Cheddar Cheese Slice', category: 'Burgers & Pizzas', price: 40.0, is_veg: true, in_stock: true },
+  { id: 'add_2', name: 'Signature Garlic Mayo Dip', category: 'Appetizers & Fries', price: 25.0, is_veg: true, in_stock: true },
+  { id: 'add_3', name: 'Peri Peri Spice Shaker Dust', category: 'Appetizers & Fries', price: 15.0, is_veg: true, in_stock: true },
+  { id: 'add_4', name: 'French Vanilla Whipped Cream', category: 'Beverages & Shakes', price: 35.0, is_veg: true, in_stock: true },
+  { id: 'add_5', name: 'Sourdough Stuffed Crust Upgrade', category: 'Pizzas', price: 60.0, is_veg: true, in_stock: true },
+  { id: 'add_6', name: 'Jalapeno Cheesy Dip', category: 'Appetizers & Fries', price: 30.0, is_veg: true, in_stock: true },
+  { id: 'add_7', name: 'Extra Mozzarella Melt', category: 'Pizzas', price: 55.0, is_veg: true, in_stock: true },
+];
+
+export const initialAiLogs = [
+  {
+    id: 'ai_1',
+    cafe_name: 'The Good Food House',
+    table_number: '4',
+    customer_query: 'Suggest a light vegetarian snack for 2 people with hot drinks',
+    ai_response: 'I recommend our Crispy Peri Peri Fries paired with 2 Kullad Masala Chais! It is crunchy, medium-spiced and comforting.',
+    items_recommended: ['Crispy Peri Peri Fries', 'Masala Chai (Kullad)'],
+    converted_to_order: true,
+    upsell_amount: 217.0,
+    timestamp: '12 mins ago',
+  },
+  {
+    id: 'ai_2',
+    cafe_name: 'The Good Food House',
+    table_number: '2',
+    customer_query: 'Is the Paneer Tikka Roll very spicy?',
+    ai_response: 'Our Paneer Tikka Roll has a medium spice kick from our signature clay-oven mint glaze. You can also ask our chef for mild spice during checkout!',
+    items_recommended: ['Paneer Tikka Roll', 'Cold Coffee with Ice Cream'],
+    converted_to_order: true,
+    upsell_amount: 349.0,
+    timestamp: '24 mins ago',
+  },
+  {
+    id: 'ai_3',
+    cafe_name: 'Blue Lagoon Bistro',
+    table_number: '5',
+    customer_query: 'Which pasta or risotto has zero mushrooms?',
+    ai_response: 'Our Mediterranean Pesto Penne is completely mushroom-free and cooked with fresh basil pesto, sundried tomatoes and pine nuts.',
+    items_recommended: ['Mediterranean Pesto Penne', 'Virgin Mint Mojito'],
+    converted_to_order: false,
+    upsell_amount: 0.0,
+    timestamp: '45 mins ago',
+  },
+  {
+    id: 'ai_4',
+    cafe_name: 'The Good Food House',
+    table_number: '6',
+    customer_query: 'What goes best with Farmhouse Special Pizza?',
+    ai_response: 'Our Loaded Nachos Supreme with jalapeno dip pairs exceptionally well with the 10" Farmhouse Pizza for sharing!',
+    items_recommended: ['Loaded Nachos Supreme'],
+    converted_to_order: true,
+    upsell_amount: 300.0,
+    timestamp: '1 hour ago',
+  },
+];
+
 export const initialSettlements = [
   {
     id: 'stl_01',
@@ -645,6 +747,9 @@ let mockCategoriesState = [...initialCategories];
 let mockCustomersState = [...initialCustomers];
 let mockTableCallsState = [...initialTableCalls];
 let mockSettlementsState = [...initialSettlements];
+let mockPlansState = [...initialPlans];
+let mockAddonsState = [...initialAddons];
+let mockAiLogsState = [...initialAiLogs];
 let mockSettingsState = {
   platform_name: 'Cafe AI Platform Hub',
   default_commission_rate: 5.0,
@@ -813,6 +918,50 @@ export const adminService = {
       f.id === foodId ? { ...f, status: 'approved' } : f
     );
     return mockFoodsState.find((f) => f.id === foodId);
+  },
+
+  async rejectFood(foodId) {
+    mockFoodsState = mockFoodsState.map((f) =>
+      f.id === foodId ? { ...f, status: 'rejected' } : f
+    );
+    return mockFoodsState.find((f) => f.id === foodId);
+  },
+
+  // SaaS Plans & Billing
+  async getPlans() {
+    return [...mockPlansState];
+  },
+
+  async updatePlan(planId, updates) {
+    mockPlansState = mockPlansState.map((p) =>
+      p.id === planId ? { ...p, ...updates } : p
+    );
+    return mockPlansState.find((p) => p.id === planId);
+  },
+
+  // Addons & Modifiers Matrix
+  async getAddons() {
+    return [...mockAddonsState];
+  },
+
+  async addAddon(addon) {
+    const newAddon = {
+      id: `add_${Date.now()}`,
+      in_stock: true,
+      ...addon,
+    };
+    mockAddonsState = [newAddon, ...mockAddonsState];
+    return newAddon;
+  },
+
+  async deleteAddon(addonId) {
+    mockAddonsState = mockAddonsState.filter((a) => a.id !== addonId);
+    return true;
+  },
+
+  // AI Waiter Intelligence Logs
+  async getAiLogs() {
+    return [...mockAiLogsState];
   },
 
   async addFood(food) {
