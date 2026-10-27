@@ -39,22 +39,25 @@ import { adminService } from '../services/adminService';
 
 const ADMIN_NAV = [
   {
-    section: 'Operations Command',
+    section: 'Overview',
     items: [
       { href: '/admin', label: 'Dashboard Overview', icon: LayoutGrid, exact: true },
-      { href: '/admin/orders', label: 'Live Table Orders', icon: ClipboardList, badge: 1 },
-      { href: '/admin/calls', label: 'Table Service Calls', icon: Bell, badge: 2 },
-      { href: '/admin/kds', label: 'Kitchen KDS Monitor', icon: Flame },
     ],
   },
   {
     section: 'Restaurant Management',
     items: [
       { href: '/admin/restaurants', label: 'All Restaurants', icon: Store },
-      { href: '/admin/joining-requests', label: 'Joining Requests', icon: UserPlus, badge: 2 },
+      { href: '/admin/joining-requests', label: 'Joining Requests (KYC)', icon: UserPlus, badge: 2 },
       { href: '/admin/tables', label: 'Tables & Floor QR', icon: QrCode },
       { href: '/admin/plans', label: 'SaaS Plans & Billing', icon: ShieldCheck },
       { href: '/admin/settlements', label: 'Cafe Payouts', icon: DollarSign },
+    ],
+  },
+  {
+    section: 'Orders & Transactions',
+    items: [
+      { href: '/admin/orders', label: 'All Orders & Invoices', icon: ClipboardList, badge: 3 },
     ],
   },
   {
@@ -69,7 +72,7 @@ const ADMIN_NAV = [
   {
     section: 'AI Waiter Engine',
     items: [
-      { href: '/admin/ai-waiter', label: 'AI Conversations & Upsells', icon: Bot },
+      { href: '/admin/ai-waiter', label: 'AI Waiter & Upsells', icon: Bot },
     ],
   },
   {

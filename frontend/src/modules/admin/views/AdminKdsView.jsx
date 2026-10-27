@@ -450,3 +450,4 @@ function KdsTicketCard({ order, immersive, elapsedMins, actionLabel, onAction })
     </div>
   );
 }
+

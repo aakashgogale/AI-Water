@@ -34,7 +34,7 @@ export function AdminDashboardView() {
   const [data, setData] = useState(initialAdminOverview);
   const [restaurants, setRestaurants] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [tableCalls, setTableCalls] = useState([]);
+  const [settlements, setSettlements] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -43,13 +43,13 @@ export function AdminDashboardView() {
       adminService.getOverview(),
       adminService.getRestaurants(),
       adminService.getOrders(),
-      adminService.getTableCalls(),
-    ]).then(([ov, rest, ords, calls]) => {
+      adminService.getSettlements(),
+    ]).then(([ov, rest, ords, stls]) => {
       if (!mounted) return;
       setData(ov);
       setRestaurants(rest);
       setOrders(ords);
-      setTableCalls(calls);
+      setSettlements(stls);
       setLoading(false);
     });
     return () => {
@@ -88,7 +88,7 @@ export function AdminDashboardView() {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold shadow-xs transition-colors"
           >
             <Activity className="w-3.5 h-3.5" />
-            <span>Live Table Orders</span>
+            <span>All Orders & Invoices</span>
           </Link>
           <Link
             to="/admin/restaurants"
@@ -132,19 +132,19 @@ export function AdminDashboardView() {
           variant="purple"
         />
 
-        {/* Row 2: Floor & Kitchen Operations */}
+        {/* Row 2: SaaS & Intelligence */}
         <AdminStatCard
-          title="KITCHEN KDS TICKETS"
-          value={data.kds_tickets_active}
-          subtitle="Currently cooking in kitchen"
-          icon={Flame}
-          variant="rose"
+          title="ACTIVE SAAS PLANS"
+          value="16 Cafes"
+          subtitle="Pro & Enterprise subscriptions"
+          icon={ShieldCheck}
+          variant="purple"
         />
         <AdminStatCard
-          title="TABLE CALLS HANDLED"
-          value={data.table_calls_handled}
-          subtitle="Water & bill requests fulfilled"
-          icon={BellRing}
+          title="PENDING PAYOUTS"
+          value="₹42,500"
+          subtitle="Weekly cafe settlements due"
+          icon={DollarSign}
           variant="amber"
         />
         <AdminStatCard
@@ -385,72 +385,81 @@ export function AdminDashboardView() {
         </div>
       </div>
 
-      {/* Operations Live Feeds: Live Table Assistance & Live Dine-in Orders */}
+      {/* Platform Activity Feeds: Pending Settlements & Recent Orders */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Live Table Requests */}
+        {/* Pending Settlements Feed */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <BellRing className="w-4 h-4 text-amber-500" />
+              <DollarSign className="w-4 h-4 text-emerald-600" />
               <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Table Assistance Requests ({tableCalls.length})
+                Pending Cafe Payouts & Settlements ({settlements.filter((s) => s.status !== 'settled').length})
               </h3>
             </div>
             <Link
-              to="/admin/calls"
-              className="text-xs font-semibold text-amber-600 hover:text-amber-700 transition-colors"
+              to="/admin/settlements"
+              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors"
             >
-              View All
+              View Payouts
             </Link>
           </div>
 
           <div className="space-y-2.5">
-            {tableCalls.map((call) => (
+            {settlements.slice(0, 4).map((settlement) => (
               <div
-                key={call.id}
+                key={settlement.id}
                 className="p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-7 h-7 rounded-lg bg-zinc-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                    T{call.table_number}
-                  </span>
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0">
+                    <Store className="w-4 h-4" />
+                  </div>
                   <div className="min-w-0">
                     <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">
-                      {call.cafe_name} • <span className="font-medium text-zinc-600 dark:text-zinc-300">{call.note}</span>
+                      {settlement.cafe_name}
                     </p>
-                    <span className="text-[10px] text-zinc-400 capitalize">{call.reason} assistance</span>
+                    <span className="text-[10px] text-zinc-400">
+                      Cycle: {settlement.cycle_period} • {settlement.orders_count} orders
+                    </span>
                   </div>
                 </div>
 
-                <span
-                  className={cn(
-                    'px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0',
-                    call.status === 'open'
-                      ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  )}
-                >
-                  {call.status === 'open' ? 'Waiting' : `Handling (${call.handled_by || 'Staff'})`}
-                </span>
+                <div className="text-right shrink-0">
+                  <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                    ₹{settlement.net_payable?.toLocaleString('en-IN')}
+                  </p>
+                  <span
+                    className={cn(
+                      'inline-block px-1.5 py-0.2 rounded text-[9px] font-bold mt-0.5 uppercase',
+                      settlement.status === 'settled'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : settlement.status === 'processing'
+                        ? 'bg-sky-50 text-sky-700'
+                        : 'bg-amber-50 text-amber-700'
+                    )}
+                  >
+                    {settlement.status}
+                  </span>
+                </div>
               </div>
             ))}
           </div>
         </div>
 
-        {/* Live Dine-in Orders Monitor */}
+        {/* Recent Platform Orders & Invoices Feed */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <ShoppingBag className="w-4 h-4 text-emerald-600" />
+              <ShoppingBag className="w-4 h-4 text-sky-600" />
               <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Live Dine-in Tickets Monitor
+                Recent Platform Invoices & Orders
               </h3>
             </div>
             <Link
               to="/admin/orders"
-              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors"
+              className="text-xs font-semibold text-sky-600 hover:text-sky-700 transition-colors"
             >
-              Open Feed
+              All Invoices
             </Link>
           </div>
 
@@ -461,7 +470,7 @@ export function AdminDashboardView() {
                 className="p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-zinc-800 text-white flex items-center justify-center font-bold text-xs shrink-0">
                     T{order.table_number}
                   </div>
                   <div className="min-w-0">
@@ -474,7 +483,7 @@ export function AdminDashboardView() {
 
                 <div className="text-right shrink-0">
                   <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                    ₹{order.total_amount.toFixed(2)}
+                    ₹{order.total_amount?.toFixed(2)}
                   </p>
                   <span
                     className={cn(

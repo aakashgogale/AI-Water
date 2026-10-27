@@ -34,9 +34,8 @@ import { cn } from '@/shared/lib/cn';
 export function AdminOrdersView() {
   const [orders, setOrders] = useState([]);
   const [restaurants, setRestaurants] = useState([]);
-  const [tableCalls, setTableCalls] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [viewMode, setViewMode] = useState('board'); // 'board' (Kanban) or 'table' (List)
+  const [viewMode, setViewMode] = useState('table'); // 'table' (Audit Ledger) or 'board' (Kanban)
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -51,14 +50,12 @@ export function AdminOrdersView() {
 
   const loadData = async () => {
     setLoading(true);
-    const [ords, rests, calls] = await Promise.all([
+    const [ords, rests] = await Promise.all([
       adminService.getOrders(),
       adminService.getRestaurants(),
-      adminService.getTableCalls(),
     ]);
     setOrders(ords);
     setRestaurants(rests);
-    setTableCalls(calls);
     setLoading(false);
   };
 
@@ -127,7 +124,8 @@ export function AdminOrdersView() {
   const newOrdersCount = orders.filter((o) => o.order_status === 'new').length;
   const inKitchenCount = orders.filter((o) => o.order_status === 'preparing').length;
   const readyCount = orders.filter((o) => o.order_status === 'ready').length;
-  const openCallsCount = tableCalls.filter((c) => c.status === 'open').length;
+  const pendingUtrCount = orders.filter((o) => o.payment_status === 'submitted').length;
+  const settledPaidCount = orders.filter((o) => o.payment_status === 'paid').length;
 
   // Kanban groupings
   const awaitingPaymentOrders = filtered.filter(
@@ -157,14 +155,17 @@ export function AdminOrdersView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            LIVE FLOOR OVERVIEW
+            PLATFORM TRANSACTIONS & BILLING
           </span>
           <h1 className="text-xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight mt-0.5 flex items-center gap-2.5">
-            <span>Operations Command</span>
+            <span>All Orders & Invoices</span>
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-white dark:bg-zinc-700 dark:text-zinc-100 tabular-nums">
-              {activeOrdersCount} Active
+              {orders.length} Invoices
             </span>
           </h1>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Consolidated transaction history, billing audit trails, 5% platform commission accounting, and UTR payment verification.
+          </p>
         </div>
 
         {/* View Switcher & Actions */}
@@ -189,19 +190,6 @@ export function AdminOrdersView() {
           <div className="inline-flex p-1 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 shadow-2xs">
             <button
               type="button"
-              onClick={() => setViewMode('board')}
-              className={cn(
-                'flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
-                viewMode === 'board'
-                  ? 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
-                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
-              )}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Kanban Board</span>
-            </button>
-            <button
-              type="button"
               onClick={() => setViewMode('table')}
               className={cn(
                 'flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer',
@@ -211,7 +199,20 @@ export function AdminOrdersView() {
               )}
             >
               <ListFilter className="w-3.5 h-3.5" />
-              <span>Table-by-Table List</span>
+              <span>Invoices Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('board')}
+              className={cn(
+                'flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer',
+                viewMode === 'board'
+                  ? 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
+                  : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white'
+              )}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Kanban Stage</span>
             </button>
           </div>
 
@@ -225,13 +226,13 @@ export function AdminOrdersView() {
         </div>
       </div>
 
-      {/* 4 Metric Cards */}
+      {/* 4 Financial & Audit Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        {/* Card 1: Gross Sales */}
+        {/* Card 1: Gross Platform GMV */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              GROSS SALES TODAY
+              GROSS PLATFORM GMV
             </p>
             <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
               ₹{totalGMV.toLocaleString('en-IN')}
@@ -245,113 +246,62 @@ export function AdminOrdersView() {
           </div>
         </div>
 
-        {/* Card 2: New Orders */}
+        {/* Card 2: 5% Commission */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              NEW ORDERS
+              COMMISSION EARNED
             </p>
             <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
-              {newOrdersCount}
+              ₹{(totalGMV * 0.05).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
             </p>
-            <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
-              Needs kitchen prep
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
-            <ClipboardList className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* Card 3: In Kitchen */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              IN KITCHEN
-            </p>
-            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
-              {inKitchenCount}
-            </p>
-            <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
-              Avg prep: 12.4m
-            </p>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <ChefHat className="w-5 h-5" />
-          </div>
-        </div>
-
-        {/* Card 4: Table Requests */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              TABLE REQUESTS
-            </p>
-            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
-              {openCallsCount}
-            </p>
-            <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
-              Water & bill assistance
+            <p className="text-[11px] text-emerald-600 font-semibold mt-0.5">
+              5% platform take-rate
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-900/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
-            <Bell className="w-5 h-5" />
+            <CreditCard className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* Card 3: UTR Verification Pending */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              UTR TO VERIFY
+            </p>
+            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
+              {pendingUtrCount}
+            </p>
+            <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
+              Awaiting bank sign-off
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+
+        {/* Card 4: Settled Invoices */}
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              SETTLED INVOICES
+            </p>
+            <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
+              {settledPaidCount}
+            </p>
+            <p className="text-[11px] text-emerald-600 font-semibold mt-0.5">
+              Reconciled & paid
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5 h-5" />
           </div>
         </div>
       </div>
 
-      {/* Amber Alert Banner: Table Assistance Needed */}
-      {openCallsCount > 0 && (
-        <div className="rounded-2xl border border-amber-300 dark:border-amber-900/80 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
-            <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-            <span>TABLE ASSISTANCE NEEDED ({openCallsCount})</span>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {tableCalls
-              .filter((c) => c.status === 'open')
-              .map((call) => (
-                <div
-                  key={call.id}
-                  className="flex items-center justify-between gap-3 bg-white dark:bg-zinc-900 border border-amber-200/80 dark:border-zinc-800 rounded-xl p-2.5 text-xs shadow-2xs"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-7 h-7 rounded-lg bg-zinc-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                      T{call.table_number}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-semibold text-zinc-800 dark:text-zinc-200 truncate">
-                        {call.reason === 'water' && 'Water bottle requested'}
-                        {call.reason === 'bill' && 'Wants the bill'}
-                        {call.reason === 'waiter' && 'Waiter assistance'}
-                        {call.note && <span className="text-zinc-400 italic"> “{call.note}”</span>}
-                      </p>
-                      <p className="text-[10px] text-zinc-400">
-                        {call.cafe_name} • 2m ago
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => showNotice(`Staff notified for Table ${call.table_number}`)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
-                    >
-                      On My Way
-                    </button>
-                    <button
-                      onClick={() => handleResolveCall(call.id)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 transition-colors cursor-pointer"
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
-              ))}
-          </div>
-        </div>
-      )}
 
       {/* VIEW MODE 1: KANBAN BOARD */}
       {viewMode === 'board' && (
@@ -560,9 +510,10 @@ export function AdminOrdersView() {
                   <tr>
                     <th className="px-5 py-3.5">Ticket # & Table</th>
                     <th className="px-5 py-3.5">Cafe Branch</th>
-                    <th className="px-5 py-3.5">Customer & Items Summary</th>
+                    <th className="px-5 py-3.5">Diner & Items</th>
                     <th className="px-5 py-3.5">Bill Amount</th>
-                    <th className="px-5 py-3.5">Stage</th>
+                    <th className="px-5 py-3.5">Platform Cut (5%)</th>
+                    <th className="px-5 py-3.5">Status</th>
                     <th className="px-5 py-3.5">Payment</th>
                     <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
@@ -620,6 +571,16 @@ export function AdminOrdersView() {
                               ₹{order.total_amount.toFixed(2)}
                             </span>
                             <p className="text-[10px] text-zinc-400">Incl. 5% GST</p>
+                          </div>
+                        </td>
+
+                        {/* Platform Commission Cut */}
+                        <td className="px-5 py-4">
+                          <div>
+                            <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                              +₹{(order.total_amount * 0.05).toFixed(2)}
+                            </span>
+                            <p className="text-[10px] text-zinc-400">5% Take-rate</p>
                           </div>
                         </td>
 
