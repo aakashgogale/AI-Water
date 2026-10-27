@@ -22,7 +22,7 @@ export function UserHeader({
   onClearCart,
 }) {
   const navigate = useNavigate();
-  const { language, setLanguage, theme, toggleTheme } = useUserSession();
+  const { session, language, setLanguage, theme, toggleTheme } = useUserSession();
   const { cartCount } = useUserCart();
 
   // Screen 1: Welcome Header Top Bar
@@ -103,7 +103,7 @@ export function UserHeader({
         </button>
 
         <h1 className="text-base font-bold text-zinc-900 tracking-tight">
-          {RESTAURANT_CONFIG.NAME}
+          {session?.cafeName || RESTAURANT_CONFIG.NAME}
         </h1>
 
         <div className="flex items-center gap-2">

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Utensils, User as UserIcon, ChevronDown } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { TableCard } from '../components/TableCard';
@@ -13,10 +13,37 @@ import { IndiaFlagIcon } from '@/shared/assets/icons';
 
 export function WelcomeTablePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { session, updateSession } = useUserSession();
   const [name, setName] = useState(session.guestName || '');
   const [phone, setPhone] = useState(session.phone || '');
   const [phoneError, setPhoneError] = useState('');
+
+  // Dynamically parse cafe and table from QR Code scan URL
+  useEffect(() => {
+    const cafeParam = searchParams.get('cafe');
+    const tableParam = searchParams.get('table');
+    const updates = {};
+
+    if (tableParam) {
+      updates.tableNumber = tableParam;
+      updates.isTableVerified = true;
+    }
+
+    if (cafeParam) {
+      // Format cafe slug e.g. "the-good-food-house" -> "The Good Food House"
+      const formatted = cafeParam
+        .split(/[-_]/)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(' ');
+      updates.cafeId = cafeParam;
+      updates.cafeName = formatted;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      updateSession(updates);
+    }
+  }, [searchParams]);
 
   const handleContinue = (e) => {
     e.preventDefault();
@@ -31,6 +58,8 @@ export function WelcomeTablePage() {
   const handleSkip = () => {
     navigate('/user/home');
   };
+
+  const activeCafeName = session.cafeName || RESTAURANT_CONFIG.NAME;
 
   return (
     <div className="min-h-screen bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start sm:p-4 md:p-6 transition-colors">
@@ -47,10 +76,10 @@ export function WelcomeTablePage() {
             </div>
             <div>
               <h1 className="text-xl sm:text-2xl font-black text-zinc-900 tracking-tight">
-                {RESTAURANT_CONFIG.NAME}
+                {activeCafeName}
               </h1>
               <p className="text-xs text-zinc-400 font-medium mt-0.5">
-                {RESTAURANT_CONFIG.TAGLINE}
+                {session.cafeTagline || RESTAURANT_CONFIG.TAGLINE}
               </p>
             </div>
           </div>
