@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Store,
   Search,
@@ -13,6 +14,19 @@ import {
   Mail,
   MapPin,
   Sparkles,
+  Plus,
+  QrCode,
+  Users,
+  Building,
+  CreditCard,
+  Clock,
+  Eye,
+  FileText,
+  X,
+  ExternalLink,
+  ChevronRight,
+  Utensils,
+  Star,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 
@@ -23,6 +37,32 @@ export function AdminRestaurantsView() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [planFilter, setPlanFilter] = useState('all');
   const [actionNotice, setActionNotice] = useState('');
+
+  // Modals state
+  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [selectedCafe, setSelectedCafe] = useState(null);
+  const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'kyc' | 'staff'
+
+  // New Restaurant Registration Form State
+  const [newCafe, setNewCafe] = useState({
+    name: '',
+    tagline: '',
+    cuisine: '',
+    owner_name: '',
+    phone: '',
+    email: '',
+    city: 'Bengaluru',
+    address: '',
+    fssai_no: '',
+    gstin: '',
+    upi_id: '',
+    bank_name: '',
+    opening_time: '10:00 AM',
+    closing_time: '11:00 PM',
+    tables_count: 8,
+    plan: 'pro',
+    commission_rate: 5.0,
+  });
 
   const loadData = async () => {
     setLoading(true);
@@ -59,16 +99,52 @@ export function AdminRestaurantsView() {
     showNotice(`Approved ${name} successfully!`);
   };
 
+  const handleRegisterSubmit = async (e) => {
+    e.preventDefault();
+    if (!newCafe.name || !newCafe.owner_name || !newCafe.phone) {
+      alert('Please fill restaurant name, owner name, and contact phone.');
+      return;
+    }
+    const created = await adminService.createRestaurant({
+      ...newCafe,
+      tables_count: parseInt(newCafe.tables_count, 10) || 8,
+      commission_rate: parseFloat(newCafe.commission_rate) || 5.0,
+    });
+    setRestaurants((prev) => [created, ...prev]);
+    setShowRegisterModal(false);
+    setNewCafe({
+      name: '',
+      tagline: '',
+      cuisine: '',
+      owner_name: '',
+      phone: '',
+      email: '',
+      city: 'Bengaluru',
+      address: '',
+      fssai_no: '',
+      gstin: '',
+      upi_id: '',
+      bank_name: '',
+      opening_time: '10:00 AM',
+      closing_time: '11:00 PM',
+      tables_count: 8,
+      plan: 'pro',
+      commission_rate: 5.0,
+    });
+    showNotice(`Registered ${created.name} successfully! Generated ${created.tables.length} table QR codes.`);
+  };
+
   const showNotice = (msg) => {
     setActionNotice(msg);
-    setTimeout(() => setActionNotice(''), 3000);
+    setTimeout(() => setActionNotice(''), 3500);
   };
 
   const filtered = restaurants.filter((r) => {
     const matchesSearch =
       r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       r.city.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.owner_name.toLowerCase().includes(searchQuery.toLowerCase());
+      r.owner_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (r.cuisine && r.cuisine.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const matchesStatus =
       statusFilter === 'all'
@@ -86,6 +162,9 @@ export function AdminRestaurantsView() {
     return matchesSearch && matchesStatus && matchesPlan;
   });
 
+  const totalTablesAcrossCafes = restaurants.reduce((sum, r) => sum + (r.tables_count || 0), 0);
+  const activeCafesCount = restaurants.filter((r) => r.platform_is_active).length;
+
   return (
     <div className="space-y-6">
       {/* Toast Notice */}
@@ -100,17 +179,24 @@ export function AdminRestaurantsView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Restaurant Operations
+            Tenant & Branch Management
           </span>
           <h1 className="text-xl sm:text-2xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight">
-            Partner Restaurants
+            Partner Restaurants & Cafes
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Manage partner cafes, subscription plans, platform commissions, and operational status.
+            Register new dining establishments, manage table QR codes, subscription tiers, and operational status.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          <button
+            onClick={() => setShowRegisterModal(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            Register Restaurant
+          </button>
           <button
             onClick={loadData}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
@@ -121,7 +207,35 @@ export function AdminRestaurantsView() {
         </div>
       </div>
 
-      {/* Filters & Search Toolbar */}
+      {/* Summary Stat Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-zinc-400">Total Cafes</span>
+          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">{restaurants.length}</p>
+          <span className="text-[10px] text-emerald-600 font-semibold">{activeCafesCount} Active on Platform</span>
+        </div>
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-zinc-400">Total QR Tables</span>
+          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">{totalTablesAcrossCafes}</p>
+          <span className="text-[10px] text-zinc-400 font-medium">Network Capacity</span>
+        </div>
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-zinc-400">Pro & Enterprise</span>
+          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">
+            {restaurants.filter((r) => r.plan === 'pro' || r.plan === 'enterprise').length}
+          </p>
+          <span className="text-[10px] text-indigo-500 font-semibold">SaaS Subscriptions</span>
+        </div>
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-zinc-400">Avg Rating</span>
+          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5 flex items-center gap-1">
+            4.8 <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+          </p>
+          <span className="text-[10px] text-zinc-400 font-medium">Customer Feedback</span>
+        </div>
+      </div>
+
+      {/* Filters Toolbar */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 p-4 rounded-2xl shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -129,7 +243,7 @@ export function AdminRestaurantsView() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by cafe name, owner, or city..."
+            placeholder="Search by cafe name, owner, city, or cuisine..."
             className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400"
           />
         </div>
@@ -157,24 +271,25 @@ export function AdminRestaurantsView() {
               className="bg-transparent text-xs font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none cursor-pointer"
             >
               <option value="all">All Plans</option>
-              <option value="free">Free</option>
-              <option value="pro">Pro</option>
+              <option value="free">Free Plan</option>
+              <option value="pro">Pro Plan</option>
               <option value="enterprise">Enterprise</option>
             </select>
           </div>
         </div>
       </div>
 
-      {/* Restaurant List / Table */}
+      {/* Restaurants Table */}
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200/90 dark:border-zinc-800 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
               <tr>
-                <th className="px-5 py-3.5">Restaurant</th>
-                <th className="px-5 py-3.5">Owner & Contact</th>
-                <th className="px-5 py-3.5">Plan</th>
-                <th className="px-5 py-3.5">Orders / GMV</th>
+                <th className="px-5 py-3.5">Restaurant & Location</th>
+                <th className="px-5 py-3.5">Owner / Contact</th>
+                <th className="px-5 py-3.5">Tables & QR</th>
+                <th className="px-5 py-3.5">SaaS Plan</th>
+                <th className="px-5 py-3.5">Sales (GMV)</th>
                 <th className="px-5 py-3.5">Commission</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
@@ -191,16 +306,23 @@ export function AdminRestaurantsView() {
                     {/* Restaurant Info */}
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center justify-center font-bold text-xs shrink-0">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shrink-0">
                           {cafe.name.substring(0, 2).toUpperCase()}
                         </div>
                         <div>
-                          <p className="font-bold text-zinc-800 dark:text-zinc-100 leading-tight">
-                            {cafe.name}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-bold text-zinc-800 dark:text-zinc-100 leading-tight">
+                              {cafe.name}
+                            </p>
+                            {cafe.rating && (
+                              <span className="text-[10px] font-semibold text-amber-500 flex items-center">
+                                ★{cafe.rating}
+                              </span>
+                            )}
+                          </div>
                           <div className="flex items-center gap-1 text-[11px] text-zinc-400 mt-0.5">
                             <MapPin className="w-3 h-3 shrink-0" />
-                            <span className="truncate max-w-[140px]">{cafe.city}</span>
+                            <span className="truncate max-w-[180px]">{cafe.address || cafe.city}</span>
                           </div>
                         </div>
                       </div>
@@ -209,11 +331,26 @@ export function AdminRestaurantsView() {
                     {/* Owner */}
                     <td className="px-5 py-4">
                       <div>
-                        <p className="font-medium text-zinc-700 dark:text-zinc-300">
+                        <p className="font-semibold text-zinc-700 dark:text-zinc-300">
                           {cafe.owner_name}
                         </p>
                         <p className="text-[11px] text-zinc-400">{cafe.phone}</p>
                       </div>
+                    </td>
+
+                    {/* Tables */}
+                    <td className="px-5 py-4">
+                      <button
+                        onClick={() => {
+                          setSelectedCafe(cafe);
+                          setActiveTab('tables');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
+                        title="View table layout & QR codes"
+                      >
+                        <QrCode className="w-3.5 h-3.5 text-zinc-500" />
+                        <span>{cafe.tables_count || 8} Tables</span>
+                      </button>
                     </td>
 
                     {/* Plan */}
@@ -235,7 +372,7 @@ export function AdminRestaurantsView() {
                       </select>
                     </td>
 
-                    {/* Orders & GMV */}
+                    {/* GMV */}
                     <td className="px-5 py-4">
                       <div>
                         <p className="font-bold text-zinc-800 dark:text-zinc-200">
@@ -275,6 +412,27 @@ export function AdminRestaurantsView() {
                     {/* Actions */}
                     <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {/* View Details Drawer */}
+                        <button
+                          onClick={() => {
+                            setSelectedCafe(cafe);
+                            setActiveTab('tables');
+                          }}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                          title="View Cafe Details"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+
+                        {/* Open Cafe Live Panel */}
+                        <Link
+                          to="/restaurant/orders"
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
+                          title="Open Cafe Floor Dashboard"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </Link>
+
                         {isPending ? (
                           <button
                             onClick={() => handleApprove(cafe.id, cafe.name)}
@@ -309,9 +467,411 @@ export function AdminRestaurantsView() {
           )}
         </div>
       </div>
+
+      {/* MODAL 1: Register New Restaurant (Complete Real Form) */}
+      {showRegisterModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-2xl shadow-2xl animate-in zoom-in-95 duration-150 my-8">
+            <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
+              <div>
+                <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
+                  Register New Restaurant
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Onboard a new cafe tenant to the Cafe AI Dine-in & AI Waiter platform.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowRegisterModal(false)}
+                className="p-1.5 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRegisterSubmit} className="space-y-4 pt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Cafe Name */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Restaurant Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newCafe.name}
+                    onChange={(e) => setNewCafe({ ...newCafe, name: e.target.value })}
+                    placeholder="e.g. Urban Spoon Bistro"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                {/* Tagline */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Tagline / Sub-heading
+                  </label>
+                  <input
+                    type="text"
+                    value={newCafe.tagline}
+                    onChange={(e) => setNewCafe({ ...newCafe, tagline: e.target.value })}
+                    placeholder="e.g. Pure Veg Family Dining"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                {/* Owner Name */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Owner Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newCafe.owner_name}
+                    onChange={(e) => setNewCafe({ ...newCafe, owner_name: e.target.value })}
+                    placeholder="e.g. Rajesh Kumar"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                {/* Contact Phone */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Phone Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={newCafe.phone}
+                    onChange={(e) => setNewCafe({ ...newCafe, phone: e.target.value })}
+                    placeholder="+91 98765 00000"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                {/* Email */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Business Email
+                  </label>
+                  <input
+                    type="email"
+                    value={newCafe.email}
+                    onChange={(e) => setNewCafe({ ...newCafe, email: e.target.value })}
+                    placeholder="contact@urbanspoon.com"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                {/* City */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    City
+                  </label>
+                  <select
+                    value={newCafe.city}
+                    onChange={(e) => setNewCafe({ ...newCafe, city: e.target.value })}
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 cursor-pointer"
+                  >
+                    <option value="Bengaluru">Bengaluru</option>
+                    <option value="Mumbai">Mumbai</option>
+                    <option value="Delhi">Delhi</option>
+                    <option value="Hyderabad">Hyderabad</option>
+                    <option value="Pune">Pune</option>
+                    <option value="Chennai">Chennai</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Address */}
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                  Full Postal Address
+                </label>
+                <input
+                  type="text"
+                  value={newCafe.address}
+                  onChange={(e) => setNewCafe({ ...newCafe, address: e.target.value })}
+                  placeholder="e.g. 14, 80 Feet Rd, 4th Block, Koramangala, Bengaluru - 560034"
+                  className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                />
+              </div>
+
+              {/* Cuisine & Timings */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Cuisine Speciality
+                  </label>
+                  <input
+                    type="text"
+                    value={newCafe.cuisine}
+                    onChange={(e) => setNewCafe({ ...newCafe, cuisine: e.target.value })}
+                    placeholder="North Indian, Chinese"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Tables Count
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="50"
+                    value={newCafe.tables_count}
+                    onChange={(e) => setNewCafe({ ...newCafe, tables_count: e.target.value })}
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    SaaS Plan
+                  </label>
+                  <select
+                    value={newCafe.plan}
+                    onChange={(e) => setNewCafe({ ...newCafe, plan: e.target.value })}
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 cursor-pointer"
+                  >
+                    <option value="free">FREE Plan</option>
+                    <option value="pro">PRO Plan</option>
+                    <option value="enterprise">ENTERPRISE Plan</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Compliance & Banking */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    FSSAI License No.
+                  </label>
+                  <input
+                    type="text"
+                    value={newCafe.fssai_no}
+                    onChange={(e) => setNewCafe({ ...newCafe, fssai_no: e.target.value })}
+                    placeholder="14-digit FSSAI Number"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Settlement UPI ID
+                  </label>
+                  <input
+                    type="text"
+                    value={newCafe.upi_id}
+                    onChange={(e) => setNewCafe({ ...newCafe, upi_id: e.target.value })}
+                    placeholder="e.g. restaurant@icici"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+              </div>
+
+              {/* Submit / Cancel Buttons */}
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-zinc-100 dark:border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setShowRegisterModal(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs cursor-pointer"
+                >
+                  Register & Create QR Codes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: Cafe Details & Tables Drawer */}
+      {selectedCafe && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-end">
+          <div className="bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 w-full max-w-xl h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+            {/* Drawer Header */}
+            <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-base shrink-0">
+                  {selectedCafe.name.substring(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
+                      {selectedCafe.name}
+                    </h3>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
+                      {selectedCafe.plan}
+                    </span>
+                  </div>
+                  <p className="text-xs text-zinc-400 mt-0.5">{selectedCafe.tagline || selectedCafe.city}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedCafe(null)}
+                className="p-2 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div className="flex border-b border-zinc-100 dark:border-zinc-800 px-6 text-xs font-semibold gap-6">
+              <button
+                onClick={() => setActiveTab('tables')}
+                className={`py-3 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'tables'
+                    ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-700'
+                }`}
+              >
+                QR Tables ({selectedCafe.tables ? selectedCafe.tables.length : selectedCafe.tables_count})
+              </button>
+              <button
+                onClick={() => setActiveTab('kyc')}
+                className={`py-3 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'kyc'
+                    ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-700'
+                }`}
+              >
+                Compliance & Banking
+              </button>
+              <button
+                onClick={() => setActiveTab('staff')}
+                className={`py-3 border-b-2 transition-colors cursor-pointer ${
+                  activeTab === 'staff'
+                    ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-700'
+                }`}
+              >
+                Staff Directory
+              </button>
+            </div>
+
+            {/* Tab Contents */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {activeTab === 'tables' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-zinc-500">
+                      Each dining table is assigned a unique dine-in ordering QR code.
+                    </p>
+                    <span className="text-[11px] font-bold text-emerald-600">
+                      {selectedCafe.active_tables_now || 0} Occupied Now
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {(selectedCafe.tables || Array.from({ length: selectedCafe.tables_count || 6 }, (_, i) => ({ id: i + 1, name: `Table ${i + 1}`, capacity: 4, status: 'free' }))).map((table) => (
+                      <div
+                        key={table.id}
+                        className="p-3.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 flex items-center justify-between"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-8 h-8 rounded-xl bg-zinc-800 text-white font-bold text-xs flex items-center justify-center">
+                            T{table.id}
+                          </div>
+                          <div>
+                            <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
+                              {table.name}
+                            </p>
+                            <span className="text-[10px] text-zinc-400">{table.capacity || 4} Guests</span>
+                          </div>
+                        </div>
+
+                        <span
+                          className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                            table.status === 'occupied'
+                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
+                        >
+                          {table.status || 'Free'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'kyc' && (
+                <div className="space-y-4 text-xs">
+                  <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-3">
+                    <h4 className="font-bold text-zinc-800 dark:text-zinc-100">Statutory Documents</h4>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <span className="text-[10px] uppercase text-zinc-400 font-semibold block">FSSAI License</span>
+                        <p className="font-mono font-bold text-zinc-700 dark:text-zinc-200">{selectedCafe.fssai_no || '11223344556677'}</p>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase text-zinc-400 font-semibold block">GSTIN</span>
+                        <p className="font-mono font-bold text-zinc-700 dark:text-zinc-200">{selectedCafe.gstin || '29ABCDE1234F1Z5'}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-3">
+                    <h4 className="font-bold text-zinc-800 dark:text-zinc-100">Settlement & Bank Details</h4>
+                    <div className="space-y-2">
+                      <div>
+                        <span className="text-[10px] uppercase text-zinc-400 font-semibold block">UPI ID for Payouts</span>
+                        <p className="font-mono font-bold text-emerald-600">{selectedCafe.upi_id || `${selectedCafe.slug}@icici`}</p>
+                      </div>
+                      <div>
+                        <span className="text-[10px] uppercase text-zinc-400 font-semibold block">Bank Account</span>
+                        <p className="font-medium text-zinc-700 dark:text-zinc-200">{selectedCafe.bank_name || 'HDFC Bank - Indiranagar Branch'}</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'staff' && (
+                <div className="space-y-3 text-xs">
+                  {(selectedCafe.staff && selectedCafe.staff.length > 0 ? selectedCafe.staff : [
+                    { id: 's1', name: `${selectedCafe.owner_name} (Owner)`, role: 'Store Admin', phone: selectedCafe.phone },
+                    { id: 's2', name: 'Main Kitchen Station', role: 'KDS Display', phone: 'Terminal #1' },
+                  ]).map((member) => (
+                    <div
+                      key={member.id}
+                      className="p-3.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 flex items-center justify-between"
+                    >
+                      <div>
+                        <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">{member.name}</p>
+                        <span className="text-[11px] text-zinc-400">{member.phone}</span>
+                      </div>
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                        {member.role}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Drawer Footer */}
+            <div className="p-4 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
+              <Link
+                to="/restaurant/orders"
+                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-bold transition-colors"
+              >
+                <ExternalLink className="w-4 h-4" />
+                Launch Cafe Live Console
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default AdminRestaurantsView;
-

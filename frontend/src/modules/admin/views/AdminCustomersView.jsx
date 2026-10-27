@@ -10,6 +10,11 @@ import {
   MapPin,
   Sparkles,
   ShoppingBag,
+  Eye,
+  X,
+  Heart,
+  Utensils,
+  IndianRupee,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 
@@ -18,6 +23,7 @@ export function AdminCustomersView() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionNotice, setActionNotice] = useState('');
+  const [selectedCust, setSelectedCust] = useState(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -35,6 +41,9 @@ export function AdminCustomersView() {
     setCustomers((prev) =>
       prev.map((c) => (c.id === custId ? { ...c, status: updated.status } : c))
     );
+    if (selectedCust && selectedCust.id === custId) {
+      setSelectedCust((prev) => ({ ...prev, status: updated.status }));
+    }
     showNotice(`Customer ${updated.name} is now ${updated.status.toUpperCase()}`);
   };
 
@@ -66,13 +75,13 @@ export function AdminCustomersView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            Diner Directory
+            Diner Directory & Profiles
           </span>
           <h1 className="text-xl sm:text-2xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight">
             Registered Customers
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            View diners who order from cafes on Cafe AI, their order frequencies, total lifetime value, and status.
+            View diners who order from cafes on Cafe AI, their order frequencies, total lifetime value, and dietary preferences.
           </p>
         </div>
 
@@ -197,12 +206,21 @@ export function AdminCustomersView() {
 
                     {/* Actions */}
                     <td className="px-5 py-4 text-right">
-                      <button
-                        onClick={() => handleToggleStatus(cust.id)}
-                        className="px-3 py-1 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
-                      >
-                        {isActive ? 'Deactivate' : 'Activate'}
-                      </button>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => setSelectedCust(cust)}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                          title="View Diner Profile"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleToggleStatus(cust.id)}
+                          className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-300 transition-colors cursor-pointer"
+                        >
+                          {isActive ? 'Deactivate' : 'Activate'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -217,9 +235,90 @@ export function AdminCustomersView() {
           )}
         </div>
       </div>
+
+      {/* Customer Profile Inspection Modal */}
+      {selectedCust && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-150 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-sky-500/10 text-sky-600 border border-sky-500/20 flex items-center justify-center font-bold text-base">
+                  {selectedCust.name.substring(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
+                    {selectedCust.name}
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
+                    {selectedCust.tier}
+                  </span>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedCust(null)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Phone Number:</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.phone}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Email:</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.email}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">City / Zone:</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.city}</span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Dietary Tag:</span>
+                  <span className="font-bold text-emerald-600">{selectedCust.dietary_preference || 'Veg Preference'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Favorite Dish:</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.favorite_dish || 'Classic Veg Burger'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Lifetime Orders:</span>
+                  <span className="font-bold text-zinc-800 dark:text-zinc-100">{selectedCust.total_orders} orders</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-zinc-500">Total Spend (LTV):</span>
+                  <span className="font-bold text-emerald-600">₹{selectedCust.total_spent.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => handleToggleStatus(selectedCust.id)}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-zinc-200 hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"
+              >
+                {selectedCust.status === 'active' ? 'Deactivate Account' : 'Activate Account'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedCust(null)}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default AdminCustomersView;
-
