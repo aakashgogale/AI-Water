@@ -1,9 +1,16 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MENU_CATEGORIES } from '@/shared/constants';
+import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 
 export function CategoryIcons() {
   const navigate = useNavigate();
+  const { config } = useStorefrontConfig();
+
+  const categories =
+    config.categories && config.categories.length > 0
+      ? config.categories.filter((c) => c.isVisible !== false)
+      : MENU_CATEGORIES;
 
   const handleCategoryClick = (categoryId) => {
     navigate(`/user/menu?category=${categoryId}`);
@@ -13,7 +20,7 @@ export function CategoryIcons() {
     <div className="w-full space-y-2">
       {/* Horizontal Scrollable Category Circles */}
       <div className="flex items-start gap-3.5 sm:gap-5 overflow-x-auto no-scrollbar scroll-smooth py-2 px-0.5">
-        {MENU_CATEGORIES.map((cat) => (
+        {categories.map((cat) => (
           <button
             key={cat.id}
             type="button"

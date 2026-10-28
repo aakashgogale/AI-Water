@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu as MenuIcon,
+  Palette,
   Settings,
   Tag,
   UserCog,
@@ -51,8 +52,9 @@ const NAV = [
     ],
   },
   {
-    section: 'Menu & Offers',
+    section: 'Menu & Storefront',
     items: [
+      { href: '/restaurant/web-design', label: 'User Web Designer', icon: Palette, badgeNew: true },
       { href: '/restaurant/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
       { href: '/restaurant/deals', label: 'Discounts & Deals', icon: Tag },
       { href: '/restaurant/history', label: 'Order History', icon: History },
@@ -244,6 +246,11 @@ function SidebarContent({
                     >
                       <Icon className={cn('w-4 h-4 shrink-0 transition-transform duration-150', active ? 'text-white scale-105' : 'text-zinc-500 group-hover:text-white')} />
                       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                      {!collapsed && item.badgeNew && (
+                        <span className="text-[9px] font-extrabold uppercase bg-amber-400 text-zinc-950 px-1.5 py-0.5 rounded shadow-2xs">
+                          NEW
+                        </span>
+                      )}
                       
                       {count > 0 && (
                         collapsed ? (

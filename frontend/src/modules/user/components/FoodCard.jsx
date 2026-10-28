@@ -2,10 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Minus } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
+import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 
 export function FoodCard({ item, displayMode = 'menu' }) {
   // displayMode: 'popular' (icon button +) or 'menu' (pill "Add" / "- 1 +")
   const { addToCart, updateQuantity, getItemQuantity } = useUserCart();
+  const { config } = useStorefrontConfig();
   const quantity = getItemQuantity(item.id);
   const [imgSrc, setImgSrc] = useState(item.imageUrl);
 
@@ -89,10 +91,12 @@ export function FoodCard({ item, displayMode = 'menu' }) {
               </span>
             )}
             {/* Prep Time Tag */}
-            <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
-              <span>⏱</span>
-              <span>{item.prepTime || '12-15m'}</span>
-            </span>
+            {config.sections?.showPrepTimes !== false && (
+              <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
+                <span>⏱</span>
+                <span>{item.prepTime || '12-15m'}</span>
+              </span>
+            )}
           </div>
         </div>
       </div>

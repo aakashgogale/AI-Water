@@ -12,8 +12,9 @@ import {
 } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
+import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 
-const PROMO_OFFERS = [
+const FALLBACK_OFFERS = [
   {
     badge: 'SPECIAL FESTIVAL OFFER',
     title: 'FLAT 30% OFF',
@@ -44,17 +45,24 @@ export function FestivalHeroBanner({ onSearch, onToggleVegMode, isVegMode }) {
   const navigate = useNavigate();
   const { session } = useUserSession();
   const { cartCount } = useUserCart();
+  const { config } = useStorefrontConfig();
   const [searchInput, setSearchInput] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
 
+  const activeBanners = (config.banners && config.banners.length > 0)
+    ? config.banners.filter((b) => b.isActive !== false)
+    : FALLBACK_OFFERS;
+  const slides = activeBanners.length > 0 ? activeBanners : FALLBACK_OFFERS;
+
   // Auto-advance banner slides every 5 seconds
   useEffect(() => {
+    if (slides.length <= 1) return;
     const timer = setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % PROMO_OFFERS.length);
+      setActiveSlide((prev) => (prev + 1) % slides.length);
     }, 5000);
     return () => clearInterval(timer);
-  }, []);
+  }, [slides.length]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -88,26 +96,33 @@ export function FestivalHeroBanner({ onSearch, onToggleVegMode, isVegMode }) {
     }
   };
 
-  const currentOffer = PROMO_OFFERS[activeSlide];
+  const currentOffer = slides[activeSlide % slides.length] || slides[0];
+  const bannerImage = currentOffer?.imageUrl || '/assets/food_feast_promo_banner.jpg';
+
+  const curveClass =
+    config.heroCurve === 'soft'
+      ? 'rounded-b-2xl'
+      : config.heroCurve === 'sharp'
+      ? 'rounded-none'
+      : 'rounded-b-[3rem]';
+
+  const heightClass =
+    config.heroHeight === 'tall'
+      ? 'h-96 sm:h-[26rem]'
+      : config.heroHeight === 'compact'
+      ? 'h-64 sm:h-72'
+      : 'h-80 sm:h-88';
 
   return (
     <div className="w-full relative">
-      {/* 
-        Hero Banner Container:
-        - Covers top edge-to-edge
-        - Pronounced elegant bottom curve: rounded-b-[3rem] (48px)
-        - Clean generated commercial food photography
-      */}
-      <div className="relative w-full overflow-hidden bg-zinc-950 sm:rounded-t-3xl rounded-b-[3rem] shadow-lg border-b border-zinc-200/40">
-        
-        {/* Generated Commercial Food Photography with increased height */}
-        <div className="relative w-full h-80 sm:h-88 select-none">
+      <div className={`relative w-full overflow-hidden bg-zinc-950 sm:rounded-t-3xl ${curveClass} shadow-lg border-b border-zinc-200/40`}>
+        {/* Dynamic Commercial Food Photography */}
+        <div className={`relative w-full ${heightClass} select-none`}>
           <img
-            src="/assets/food_feast_promo_banner.jpg"
+            src={bannerImage}
             alt="Delicious Restaurant Feast"
             className="w-full h-full object-cover object-center transform transition-transform duration-700 ease-out hover:scale-105"
             onError={(e) => {
-              // Fallback to secondary asset if needed
               if (!e.target.src.includes('restaurant_hero_banner.jpg')) {
                 e.target.src = '/assets/restaurant_hero_banner.jpg';
               }
@@ -188,7 +203,7 @@ export function FestivalHeroBanner({ onSearch, onToggleVegMode, isVegMode }) {
 
             {/* Carousel Indicator Dots */}
             <div className="flex items-center gap-1.5 pt-1">
-              {PROMO_OFFERS.map((_, idx) => (
+              {slides.map((_, idx) => (
                 <button
                   key={idx}
                   type="button"
@@ -243,33 +258,35 @@ export function FestivalHeroBanner({ onSearch, onToggleVegMode, isVegMode }) {
           </form>
 
           {/* VEG MODE Toggle Pill */}
-          <button
-            type="button"
-            onClick={onToggleVegMode}
-            className={`flex items-center gap-2 px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer shrink-0 select-none shadow-md ${
-              isVegMode
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                : 'bg-white border-zinc-200/90 text-zinc-600 hover:bg-zinc-50'
-            }`}
-          >
-            <div className="flex flex-col items-start leading-none">
-              <span className="text-[9px] font-extrabold uppercase tracking-tight">
-                Veg
-              </span>
-              <span className="text-[8px] font-bold opacity-75">
-                Mode
-              </span>
-            </div>
-
-            {/* Toggle Switch */}
-            <div
-              className={`w-8 h-4 rounded-full flex items-center p-0.5 transition-colors ${
-                isVegMode ? 'bg-emerald-600 justify-end' : 'bg-zinc-300 justify-start'
+          {config.sections?.showVegToggleInHero !== false && (
+            <button
+              type="button"
+              onClick={onToggleVegMode}
+              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer shrink-0 select-none shadow-md ${
+                isVegMode
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                  : 'bg-white border-zinc-200/90 text-zinc-600 hover:bg-zinc-50'
               }`}
             >
-              <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
-            </div>
-          </button>
+              <div className="flex flex-col items-start leading-none">
+                <span className="text-[9px] font-extrabold uppercase tracking-tight">
+                  Veg
+                </span>
+                <span className="text-[8px] font-bold opacity-75">
+                  Mode
+                </span>
+              </div>
+
+              {/* Toggle Switch */}
+              <div
+                className={`w-8 h-4 rounded-full flex items-center p-0.5 transition-colors ${
+                  isVegMode ? 'bg-emerald-600 justify-end' : 'bg-zinc-300 justify-start'
+                }`}
+              >
+                <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
+              </div>
+            </button>
+          )}
         </div>
       </div>
     </div>

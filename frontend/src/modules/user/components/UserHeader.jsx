@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
+import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 import { RESTAURANT_CONFIG } from '@/shared/constants';
 import { cn } from '@/shared/utils/helpers';
 
@@ -24,6 +25,9 @@ export function UserHeader({
   const navigate = useNavigate();
   const { session, language, setLanguage, theme, toggleTheme } = useUserSession();
   const { cartCount } = useUserCart();
+  const { config } = useStorefrontConfig();
+
+  const brandName = session?.cafeName || config.brandName || RESTAURANT_CONFIG.NAME;
 
   // Screen 1: Welcome Header Top Bar
   if (variant === 'welcome') {
@@ -103,7 +107,7 @@ export function UserHeader({
         </button>
 
         <h1 className="text-base font-bold text-zinc-900 tracking-tight">
-          {session?.cafeName || RESTAURANT_CONFIG.NAME}
+          {brandName}
         </h1>
 
         <div className="flex items-center gap-2">

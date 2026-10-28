@@ -16,6 +16,7 @@ import { SettingsView } from '../views/SettingsView';
 import { DealsView } from '../views/DealsView';
 import { CustomersView } from '../views/CustomersView';
 import { StaffView } from '../views/StaffView';
+import { StorefrontDesignerView } from '../views/StorefrontDesignerView';
 import { LoginView, RegisterView } from '../views/AuthViews';
 
 function RestaurantPanelLayout() {
@@ -48,6 +49,7 @@ export const restaurantRoutes = (
       <Route path="kitchen" element={<KitchenView />} />
       <Route path="tables" element={<TablesView />} />
       <Route path="menu" element={<MenuView />} />
+      <Route path="web-design" element={<StorefrontDesignerView />} />
       <Route path="calls" element={<CallsView />} />
       <Route path="payments" element={<PaymentsView />} />
       <Route path="history" element={<HistoryView />} />

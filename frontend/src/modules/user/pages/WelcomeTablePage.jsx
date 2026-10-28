@@ -8,6 +8,7 @@ import { Input } from '@/shared/components/Input';
 import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
 import { RESTAURANT_CONFIG } from '@/shared/constants';
+import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 import { validators } from '@/shared/utils/validators';
 import { IndiaFlagIcon } from '@/shared/assets/icons';
 
@@ -15,6 +16,7 @@ export function WelcomeTablePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { session, updateSession } = useUserSession();
+  const { config } = useStorefrontConfig();
   const [name, setName] = useState(session.guestName || '');
   const [phone, setPhone] = useState(session.phone || '');
   const [phoneError, setPhoneError] = useState('');
@@ -59,7 +61,8 @@ export function WelcomeTablePage() {
     navigate('/user/home');
   };
 
-  const activeCafeName = session.cafeName || RESTAURANT_CONFIG.NAME;
+  const activeCafeName = session.cafeName || config.brandName || RESTAURANT_CONFIG.NAME;
+  const activeTagline = session.cafeTagline || config.tagline || RESTAURANT_CONFIG.TAGLINE;
 
   return (
     <div className="min-h-screen bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start sm:p-4 md:p-6 transition-colors">
@@ -79,7 +82,7 @@ export function WelcomeTablePage() {
                 {activeCafeName}
               </h1>
               <p className="text-xs text-zinc-400 font-medium mt-0.5">
-                {session.cafeTagline || RESTAURANT_CONFIG.TAGLINE}
+                {activeTagline}
               </p>
             </div>
           </div>

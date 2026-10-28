@@ -7,6 +7,7 @@ import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
 import { userApiService } from '../services/userApiService';
 import { MENU_CATEGORIES } from '@/shared/constants';
+import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { useUserCart } from '../context/UserCartContext';
@@ -15,7 +16,14 @@ import { formatCurrency } from '@/shared/utils/formatters';
 export function MenuCategoriesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const initialCategory = searchParams.get('category') || 'burgers';
+  const { config } = useStorefrontConfig();
+
+  const categories =
+    config.categories && config.categories.length > 0
+      ? config.categories.filter((c) => c.isVisible !== false)
+      : MENU_CATEGORIES;
+
+  const initialCategory = searchParams.get('category') || (categories[0]?.id || 'burgers');
   const initialSearch = searchParams.get('search') || '';
 
   const [activeCategory, setActiveCategory] = useState(initialCategory);
@@ -41,7 +49,9 @@ export function MenuCategoriesPage() {
     setSearchParams({ category: categoryId });
   };
 
-  const currentCategoryObj = MENU_CATEGORIES.find((c) => c.id === activeCategory);
+  const currentCategoryObj =
+    categories.find((c) => c.id === activeCategory) ||
+    MENU_CATEGORIES.find((c) => c.id === activeCategory);
   const categoryTitle = currentCategoryObj ? currentCategoryObj.label : 'Menu';
 
   const displayedItems = items.filter((item) => {
@@ -91,47 +101,50 @@ export function MenuCategoriesPage() {
           <CategoryPills
             activeCategory={activeCategory}
             onSelectCategory={handleSelectCategory}
+            categories={categories}
           />
         </div>
 
         {/* 1-Click Dietary Filter: All | 🟢 Pure Veg | 🔴 Non-Veg */}
-        <div className="flex items-center gap-2 py-1 overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setVegFilter('all')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              vegFilter === 'all'
-                ? 'bg-zinc-900 text-white shadow-xs'
-                : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-            }`}
-          >
-            All Items
-          </button>
-          <button
-            type="button"
-            onClick={() => setVegFilter('veg')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-              vegFilter === 'veg'
-                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
-            <span>Pure Veg</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setVegFilter('non_veg')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-              vegFilter === 'non_veg'
-                ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                : 'bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100'
-            }`}
-          >
-            <span className="w-2 h-2 rounded-full bg-rose-400" />
-            <span>Non-Veg</span>
-          </button>
-        </div>
+        {config.sections?.showDietaryFilterBar !== false && (
+          <div className="flex items-center gap-2 py-1 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => setVegFilter('all')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                vegFilter === 'all'
+                  ? 'bg-zinc-900 text-white shadow-xs'
+                  : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
+              }`}
+            >
+              All Items
+            </button>
+            <button
+              type="button"
+              onClick={() => setVegFilter('veg')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                vegFilter === 'veg'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>Pure Veg</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setVegFilter('non_veg')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                vegFilter === 'non_veg'
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                  : 'bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-rose-400" />
+              <span>Non-Veg</span>
+            </button>
+          </div>
+        )}
 
         {/* Category Title Heading */}
         <div className="pt-2 pb-2 flex items-center justify-between">
