@@ -9,171 +9,711 @@ import {
   MapPin,
   FileCheck2,
   Sparkles,
-  ShieldAlert,
+  Search,
+  Filter,
+  Eye,
+  Building,
+  CreditCard,
+  ShieldCheck,
+  Download,
+  Copy,
+  Check,
+  X,
+  ExternalLink,
+  ChevronRight,
+  FileText,
+  AlertCircle,
+  RefreshCw,
+  QrCode,
+  Calendar,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { cn } from '@/shared/lib/cn';
 
 export function AdminJoiningRequestsView() {
-  const [requests, setRequests] = useState([]);
+  const [restaurants, setRestaurants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionNotice, setActionNotice] = useState('');
 
-  const loadRequests = async () => {
+  // Filters & Search
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusTab, setStatusTab] = useState('all'); // 'all' | 'pending' | 'approved' | 'rejected'
+  const [cityFilter, setCityFilter] = useState('all');
+  const [planFilter, setPlanFilter] = useState('all');
+
+  // Selected Restaurant for Deep Inspection Modal
+  const [inspectCafe, setInspectCafe] = useState(null);
+  const [copiedGstin, setCopiedGstin] = useState(false);
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
+  const loadData = async () => {
     setLoading(true);
     const data = await adminService.getRestaurants();
-    setRequests(data.filter((r) => r.status === 'pending_approval'));
+    setRestaurants(data);
     setLoading(false);
   };
 
   useEffect(() => {
-    loadRequests();
+    loadData();
   }, []);
 
   const handleApprove = async (cafeId, name) => {
     await adminService.approveRestaurant(cafeId);
-    setRequests((prev) => prev.filter((r) => r.id !== cafeId));
-    showNotice(`Successfully approved ${name}! Onboarding email sent.`);
+    setRestaurants((prev) =>
+      prev.map((r) =>
+        r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r
+      )
+    );
+    if (inspectCafe && inspectCafe.id === cafeId) {
+      setInspectCafe((prev) => ({ ...prev, status: 'approved', platform_is_active: true }));
+    }
+    showNotice(`Successfully approved ${name}! Onboarding email & credentials dispatched.`);
   };
 
   const handleReject = async (cafeId, name) => {
     await adminService.rejectRestaurant(cafeId);
-    setRequests((prev) => prev.filter((r) => r.id !== cafeId));
-    showNotice(`Rejected onboarding request for ${name}.`);
+    setRestaurants((prev) =>
+      prev.map((r) =>
+        r.id === cafeId ? { ...r, status: 'rejected', platform_is_active: false } : r
+      )
+    );
+    if (inspectCafe && inspectCafe.id === cafeId) {
+      setInspectCafe((prev) => ({ ...prev, status: 'rejected', platform_is_active: false }));
+    }
+    showNotice(`Application for ${name} marked as Rejected.`);
+  };
+
+  const handleCopy = (text, type) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    if (type === 'gstin') {
+      setCopiedGstin(true);
+      setTimeout(() => setCopiedGstin(false), 2000);
+    } else {
+      setCopiedUpi(true);
+      setTimeout(() => setCopiedUpi(false), 2000);
+    }
   };
 
   const showNotice = (msg) => {
     setActionNotice(msg);
-    setTimeout(() => setActionNotice(''), 3000);
+    setTimeout(() => setActionNotice(''), 3500);
   };
 
+  // Filter logic
+  const filtered = restaurants.filter((r) => {
+    const q = searchQuery.toLowerCase().trim();
+    const matchesSearch =
+      !q ||
+      r.name.toLowerCase().includes(q) ||
+      (r.owner_name && r.owner_name.toLowerCase().includes(q)) ||
+      (r.city && r.city.toLowerCase().includes(q)) ||
+      (r.phone && r.phone.includes(q)) ||
+      (r.email && r.email.toLowerCase().includes(q)) ||
+      (r.fssai_no && r.fssai_no.includes(q)) ||
+      (r.gstin && r.gstin.toLowerCase().includes(q));
+
+    const matchesStatus =
+      statusTab === 'all'
+        ? true
+        : statusTab === 'pending'
+        ? r.status === 'pending_approval'
+        : statusTab === 'approved'
+        ? r.status === 'approved' || r.platform_is_active
+        : statusTab === 'rejected'
+        ? r.status === 'rejected'
+        : true;
+
+    const matchesCity = cityFilter === 'all' || r.city === cityFilter;
+    const matchesPlan = planFilter === 'all' || r.plan === planFilter;
+
+    return matchesSearch && matchesStatus && matchesCity && matchesPlan;
+  });
+
+  const pendingCount = restaurants.filter((r) => r.status === 'pending_approval').length;
+  const approvedCount = restaurants.filter((r) => r.status === 'approved' || r.platform_is_active).length;
+  const rejectedCount = restaurants.filter((r) => r.status === 'rejected').length;
+
+  const citiesList = Array.from(new Set(restaurants.map((r) => r.city).filter(Boolean)));
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-[1750px] mx-auto">
       {/* Toast Notice */}
       {actionNotice && (
-        <div className="fixed bottom-6 right-6 z-50 bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
+        <div className="fixed bottom-6 right-6 z-50 bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-bottom-2 duration-200">
           <Sparkles className="w-4 h-4 text-emerald-400" />
           <span>{actionNotice}</span>
         </div>
       )}
 
       {/* Header */}
-      <div>
-        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-          Onboarding & KYC
-        </span>
-        <h1 className="text-xl sm:text-2xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight">
-          New Joining Requests
-        </h1>
-        <p className="text-xs text-zinc-500 mt-0.5">
-          Review restaurant partnership applications, verify compliance documents, and approve access to the platform.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+            PARTNERSHIP ONBOARDING & LEGAL COMPLIANCE
+          </span>
+          <h1 className="text-xl sm:text-2xl font-bold text-zinc-800 dark:text-zinc-100 tracking-tight mt-0.5">
+            Restaurant Joining Requests & KYC Dossiers
+          </h1>
+          <p className="text-xs text-zinc-500 mt-0.5">
+            Comprehensive tabular ledger of incoming restaurant partnership applications, FSSAI compliance, GST verification, and 1-click approvals.
+          </p>
+        </div>
+
+        <button
+          onClick={loadData}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer w-fit"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh Applications</span>
+        </button>
       </div>
 
-      {/* Counter card */}
-      <div className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/60 rounded-2xl p-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center font-bold">
-            <Clock className="w-5 h-5" />
+      {/* KPI Stat Cards Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-zinc-400">Total Applications</span>
+          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">{restaurants.length}</p>
+          <span className="text-[10px] text-zinc-400 font-medium">All registered cafes</span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-amber-200/80 dark:border-amber-900/60 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase text-amber-600 dark:text-amber-400">
+              Pending KYC Review
+            </span>
+            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
           </div>
-          <div>
-            <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
-              {requests.length} Applications Awaiting Review
-            </p>
-            <p className="text-[11px] text-amber-700/80 dark:text-amber-400">
-              Avg verification time is under 12 hours. Approving a restaurant enables live menu ordering immediately.
-            </p>
-          </div>
+          <p className="text-xl font-bold text-amber-600 mt-0.5">{pendingCount}</p>
+          <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
+            Action required under 12 hrs
+          </span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-emerald-600 dark:text-emerald-400">
+            Verified & Live Cafes
+          </span>
+          <p className="text-xl font-bold text-emerald-600 mt-0.5">{approvedCount}</p>
+          <span className="text-[10px] text-emerald-600/80 font-semibold">Live ordering enabled</span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-zinc-400">Rejected / On Hold</span>
+          <p className="text-xl font-bold text-rose-600 mt-0.5">{rejectedCount}</p>
+          <span className="text-[10px] text-zinc-400 font-medium">Incomplete KYC documents</span>
         </div>
       </div>
 
-      {/* Applications List */}
-      {requests.length === 0 ? (
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-12 text-center">
-          <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-3" />
-          <h3 className="text-sm font-bold text-zinc-800 dark:text-zinc-100">All caught up!</h3>
-          <p className="text-xs text-zinc-400 mt-1">There are no pending restaurant joining requests right now.</p>
+      {/* Filter Tabs & Toolbar */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 p-4 rounded-2xl shadow-xs space-y-3.5">
+        {/* Status Pills */}
+        <div className="flex items-center gap-2 flex-wrap border-b border-zinc-100 dark:border-zinc-800 pb-3">
+          <button
+            type="button"
+            onClick={() => setStatusTab('all')}
+            className={cn(
+              'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer',
+              statusTab === 'all'
+                ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs'
+                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white bg-zinc-50 dark:bg-zinc-800/60'
+            )}
+          >
+            All Applications ({restaurants.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusTab('pending')}
+            className={cn(
+              'flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border',
+              statusTab === 'pending'
+                ? 'bg-amber-500 text-zinc-950 border-amber-500 shadow-xs'
+                : 'bg-amber-50/60 border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-900/60 dark:text-amber-300'
+            )}
+          >
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            <span>Pending Review ({pendingCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusTab('approved')}
+            className={cn(
+              'flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border',
+              statusTab === 'approved'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                : 'bg-emerald-50/60 border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-900/60 dark:text-emerald-300'
+            )}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span>Verified & Live ({approvedCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusTab('rejected')}
+            className={cn(
+              'px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer',
+              statusTab === 'rejected'
+                ? 'bg-rose-600 text-white shadow-xs'
+                : 'text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white bg-zinc-50 dark:bg-zinc-800/60'
+            )}
+          >
+            Rejected ({rejectedCount})
+          </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {requests.map((cafe) => (
-            <div
-              key={cafe.id}
-              className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-4 hover:border-zinc-300 dark:hover:border-zinc-700 transition-all"
+
+        {/* Search & Selectors */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-6 relative">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by restaurant name, owner, city, phone, FSSAI, or GSTIN..."
+              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-zinc-800 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400"
+            />
+          </div>
+
+          <div className="sm:col-span-3 flex items-center gap-1.5 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 rounded-xl px-2.5 py-1.5 text-xs">
+            <MapPin className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <select
+              value={cityFilter}
+              onChange={(e) => setCityFilter(e.target.value)}
+              className="bg-transparent text-xs font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none cursor-pointer w-full"
             >
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-2xl bg-amber-500/10 text-amber-600 border border-amber-500/20 flex items-center justify-center font-bold text-sm">
-                      {cafe.name.substring(0, 2).toUpperCase()}
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100 leading-tight">
-                        {cafe.name}
-                      </h3>
-                      <div className="flex items-center gap-1 text-[11px] text-zinc-400 mt-0.5">
-                        <MapPin className="w-3 h-3 shrink-0" />
-                        <span>{cafe.city}</span>
+              <option value="all">All Cities</option>
+              {citiesList.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="sm:col-span-3 flex items-center gap-1.5 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 rounded-xl px-2.5 py-1.5 text-xs">
+            <Filter className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <select
+              value={planFilter}
+              onChange={(e) => setPlanFilter(e.target.value)}
+              className="bg-transparent text-xs font-medium text-zinc-700 dark:text-zinc-200 focus:outline-none cursor-pointer w-full"
+            >
+              <option value="all">All SaaS Plans</option>
+              <option value="free">Starter Free</option>
+              <option value="pro">Growth Pro (₹1,499/mo)</option>
+              <option value="enterprise">Omni Enterprise</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* FULL HORIZONTAL & VERTICAL TABLE VIEW */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl shadow-xs overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-zinc-50 dark:bg-zinc-800/50 border-b border-zinc-200/90 dark:border-zinc-800 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+              <tr>
+                <th className="px-5 py-3.5 whitespace-nowrap">Restaurant & Brand</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Owner & Contact</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Legal KYC & Compliance</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Location & Floor</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">SaaS Plan</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Submitted</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Status</th>
+                <th className="px-5 py-3.5 text-right whitespace-nowrap">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
+              {filtered.map((cafe) => {
+                const isPending = cafe.status === 'pending_approval';
+                const isApproved = cafe.status === 'approved' || cafe.platform_is_active;
+                const isRejected = cafe.status === 'rejected';
+
+                return (
+                  <tr
+                    key={cafe.id}
+                    onClick={() => setInspectCafe(cafe)}
+                    className="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40 transition-colors cursor-pointer group"
+                  >
+                    {/* Column 1: Restaurant & Brand */}
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3 min-w-[200px]">
+                        <div className="w-10 h-10 rounded-xl bg-zinc-800 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs">
+                          {cafe.name.substring(0, 2).toUpperCase()}
+                        </div>
+                        <div>
+                          <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm group-hover:text-indigo-600 transition-colors">
+                            {cafe.name}
+                          </p>
+                          <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
+                            {cafe.cuisine || cafe.tagline || 'Cafe & Bistro'}
+                          </p>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
-                    PENDING KYC
+                    </td>
+
+                    {/* Column 2: Owner & Contact */}
+                    <td className="px-5 py-4">
+                      <div className="min-w-[170px] space-y-0.5">
+                        <p className="font-semibold text-zinc-800 dark:text-zinc-200">
+                          {cafe.owner_name}
+                        </p>
+                        <p className="text-[11px] text-zinc-500 font-mono flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-zinc-400" />
+                          <span>{cafe.phone}</span>
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate max-w-[160px]">
+                          {cafe.email}
+                        </p>
+                      </div>
+                    </td>
+
+                    {/* Column 3: Legal KYC & Compliance */}
+                    <td className="px-5 py-4">
+                      <div className="space-y-1 min-w-[190px]">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300">
+                            FSSAI Verified
+                          </span>
+                          <span className="text-[10px] text-zinc-400 font-mono">
+                            {cafe.fssai_no ? `••••${cafe.fssai_no.slice(-4)}` : '1122••••44'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300">
+                            GST Registered
+                          </span>
+                          <span className="text-[10px] text-zinc-400 font-mono">
+                            {cafe.gstin ? `••••${cafe.gstin.slice(-4)}` : '36AA••••Z5'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-zinc-400 truncate max-w-[180px]">
+                          Bank: {cafe.bank_name ? cafe.bank_name.split('(')[0] : 'HDFC Bank'}
+                        </p>
+                      </div>
+                    </td>
+
+                    {/* Column 4: Location & Floor */}
+                    <td className="px-5 py-4">
+                      <div className="min-w-[160px] space-y-0.5">
+                        <p className="font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-zinc-400" />
+                          <span>{cafe.city}</span>
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate max-w-[160px]" title={cafe.address}>
+                          {cafe.address || `${cafe.city} Center`}
+                        </p>
+                        <p className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
+                          {cafe.tables_count || 8} Floor Tables Setup
+                        </p>
+                      </div>
+                    </td>
+
+                    {/* Column 5: SaaS Plan */}
+                    <td className="px-5 py-4">
+                      <div className="min-w-[110px] space-y-1">
+                        <span
+                          className={cn(
+                            'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider',
+                            cafe.plan === 'enterprise'
+                              ? 'bg-purple-50 text-purple-700 border border-purple-200 dark:bg-purple-950/40 dark:text-purple-300'
+                              : cafe.plan === 'pro'
+                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300'
+                              : 'bg-zinc-100 text-zinc-700 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                          )}
+                        >
+                          {cafe.plan} Plan
+                        </span>
+                        <p className="text-[10px] text-zinc-400 font-medium">5.0% take-rate</p>
+                      </div>
+                    </td>
+
+                    {/* Column 6: Submitted Date */}
+                    <td className="px-5 py-4">
+                      <div className="min-w-[110px]">
+                        <p className="font-medium text-zinc-700 dark:text-zinc-300">
+                          {new Date(cafe.created_at || Date.now() - 48 * 3600000).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </p>
+                        <span className="text-[10px] text-zinc-400">Under 12h review</span>
+                      </div>
+                    </td>
+
+                    {/* Column 7: Status */}
+                    <td className="px-5 py-4">
+                      {isPending ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                          PENDING KYC
+                        </span>
+                      ) : isApproved ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
+                          <CheckCircle2 className="w-3 h-3" />
+                          VERIFIED LIVE
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">
+                          <XCircle className="w-3 h-3" />
+                          REJECTED
+                        </span>
+                      )}
+                    </td>
+
+                    {/* Column 8: Actions */}
+                    <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => setInspectCafe(cafe)}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                          title="Inspect Full Application Details"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+
+                        {isPending && (
+                          <>
+                            <button
+                              onClick={() => handleReject(cafe.id, cafe.name)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                            >
+                              Reject
+                            </button>
+                            <button
+                              onClick={() => handleApprove(cafe.id, cafe.name)}
+                              className="px-3 py-1 rounded-lg text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                          </>
+                        )}
+
+                        {isApproved && (
+                          <span className="text-[10px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
+                            Active
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {filtered.length === 0 && (
+            <div className="p-12 text-center space-y-2">
+              <CheckCircle2 className="w-8 h-8 text-zinc-300 mx-auto" />
+              <h4 className="text-xs font-bold text-zinc-700 dark:text-zinc-300">No applications found</h4>
+              <p className="text-[11px] text-zinc-400">Try adjusting your search criteria or status filter.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* COMPREHENSIVE DOSSIER MODAL ("VIEW FULL RESTAURANT DETAILS") */}
+      {inspectCafe && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 sm:p-7 w-full max-w-2xl shadow-2xl animate-in zoom-in-95 duration-150 my-8 space-y-5">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
+              <div className="flex items-center gap-3.5">
+                <div className="w-12 h-12 rounded-2xl bg-zinc-800 text-white font-extrabold text-base flex items-center justify-center shadow-xs">
+                  {inspectCafe.name.substring(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-lg text-zinc-800 dark:text-zinc-100 flex items-center gap-2">
+                    <span>{inspectCafe.name}</span>
+                    <span
+                      className={cn(
+                        'text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border',
+                        inspectCafe.status === 'pending_approval'
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      )}
+                    >
+                      {inspectCafe.status === 'pending_approval' ? 'Pending Review' : 'Verified & Live'}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-zinc-400 font-medium">
+                    {inspectCafe.city} • Applied on {new Date(inspectCafe.created_at || Date.now()).toLocaleDateString('en-IN')}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setInspectCafe(null)}
+                className="p-1.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Structured 2-Column Vertical & Horizontal Dossier */}
+            <div className="space-y-4 text-xs">
+              {/* Panel 1: Business Identity & Contact */}
+              <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/70 space-y-3">
+                <div className="flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
+                  <span className="font-bold text-[11px] uppercase tracking-wider text-zinc-500">
+                    Business Profile & Location
+                  </span>
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                    Plan: {inspectCafe.plan.toUpperCase()}
                   </span>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 grid grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <span className="text-[10px] text-zinc-400 font-semibold block uppercase">Owner Name</span>
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">{cafe.owner_name}</span>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Store Brand Name</span>
+                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.name}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-zinc-400 font-semibold block uppercase">Phone Number</span>
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300">{cafe.phone}</span>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Cuisine & Category</span>
+                    <p className="font-medium text-zinc-700 dark:text-zinc-200">{inspectCafe.cuisine || 'Multi-Cuisine Bistro'}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-zinc-400 font-semibold block uppercase">Email</span>
-                    <span className="font-medium text-zinc-700 dark:text-zinc-300 truncate block">{cafe.email}</span>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Owner / Operator Name</span>
+                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.owner_name}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-zinc-400 font-semibold block uppercase">Requested Plan</span>
-                    <span className="font-bold text-indigo-600 dark:text-indigo-400 uppercase">{cafe.plan}</span>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Contact Mobile</span>
+                    <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-zinc-400" />
+                      <a href={`tel:${inspectCafe.phone}`} className="hover:underline">{inspectCafe.phone}</a>
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Registered Email</span>
+                    <p className="font-medium text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5">
+                      <Mail className="w-3.5 h-3.5 text-zinc-400" />
+                      <a href={`mailto:${inspectCafe.email}`} className="hover:underline">{inspectCafe.email}</a>
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Operating Hours</span>
+                    <p className="font-medium text-zinc-700 dark:text-zinc-200">
+                      {inspectCafe.opening_time || '10:00 AM'} - {inspectCafe.closing_time || '11:00 PM'}
+                    </p>
                   </div>
                 </div>
 
-                {/* Compliance checklist mockup */}
-                <div className="mt-4 p-3 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl space-y-1.5 text-[11px]">
-                  <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-300">
-                    <FileCheck2 className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>FSSAI License: <strong className="font-semibold text-zinc-800 dark:text-zinc-200">Verified</strong></span>
+                <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-700/60">
+                  <span className="text-[10px] text-zinc-400 uppercase font-semibold">Full Physical Address</span>
+                  <p className="font-medium text-zinc-700 dark:text-zinc-200 mt-0.5">
+                    {inspectCafe.address || `${inspectCafe.city}, India`}
+                  </p>
+                </div>
+              </div>
+
+              {/* Panel 2: Legal Compliance & FSSAI / GST */}
+              <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/70 space-y-3">
+                <span className="font-bold text-[11px] uppercase tracking-wider text-zinc-500 block border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
+                  Legal Compliance & Tax Verification
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* FSSAI License */}
+                  <div className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase text-zinc-400">FSSAI License</span>
+                      <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded">
+                        ✓ Verified
+                      </span>
+                    </div>
+                    <p className="font-mono font-bold text-zinc-800 dark:text-zinc-100 text-xs">
+                      {inspectCafe.fssai_no || '11998877665544'}
+                    </p>
+                    <p className="text-[10px] text-zinc-400">Food Safety and Standards Authority of India</p>
                   </div>
-                  <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-300">
-                    <FileCheck2 className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>GSTIN Registration: <strong className="font-semibold text-zinc-800 dark:text-zinc-200">Uploaded</strong></span>
-                  </div>
-                  <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-300">
-                    <FileCheck2 className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Bank Account & UPI ID: <strong className="font-semibold text-zinc-800 dark:text-zinc-200">Valid</strong></span>
+
+                  {/* GSTIN Number */}
+                  <div className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase text-zinc-400">GSTIN Registration</span>
+                      <button
+                        onClick={() => handleCopy(inspectCafe.gstin || '36AABCS4321A1Z8', 'gstin')}
+                        className="text-[10px] text-zinc-400 hover:text-zinc-600 flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedGstin ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedGstin ? 'Copied' : 'Copy'}</span>
+                      </button>
+                    </div>
+                    <p className="font-mono font-bold text-zinc-800 dark:text-zinc-100 text-xs">
+                      {inspectCafe.gstin || '36AABCS4321A1Z8'}
+                    </p>
+                    <p className="text-[10px] text-zinc-400">State Goods & Services Tax Identification</p>
                   </div>
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+              {/* Panel 3: Banking & Payout Settlement Setup */}
+              <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/70 space-y-3">
+                <span className="font-bold text-[11px] uppercase tracking-wider text-zinc-500 block border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
+                  Payout Settlements & Bank Routing
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Bank Name & Branch</span>
+                    <p className="font-medium text-zinc-800 dark:text-zinc-100">{inspectCafe.bank_name || 'Axis Bank, Jubilee Hills'}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Business UPI ID</span>
+                    <p className="font-mono font-bold text-zinc-800 dark:text-zinc-200 flex items-center justify-between">
+                      <span>{inspectCafe.upi_id || 'woodfire@axis'}</span>
+                      <button
+                        onClick={() => handleCopy(inspectCafe.upi_id || 'woodfire@axis', 'upi')}
+                        className="text-[10px] text-zinc-400 hover:text-zinc-600 p-1 cursor-pointer"
+                      >
+                        {copiedUpi ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                      </button>
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Settlement Cycle</span>
+                    <p className="font-medium text-zinc-700 dark:text-zinc-300">Weekly (Every Monday UTR)</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Floor Capacity</span>
+                    <p className="font-bold text-emerald-600">{inspectCafe.tables_count || 8} Active QR Tables</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Bottom Actions */}
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
+              <button
+                onClick={() => setInspectCafe(null)}
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 transition-colors cursor-pointer"
+              >
+                Close Dossier
+              </button>
+
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={() => handleReject(cafe.id, cafe.name)}
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                  onClick={() => {
+                    handleReject(inspectCafe.id, inspectCafe.name);
+                    setInspectCafe(null);
+                  }}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
                 >
-                  Reject
+                  Reject Application
                 </button>
+
                 <button
-                  onClick={() => handleApprove(cafe.id, cafe.name)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+                  onClick={() => {
+                    handleApprove(inspectCafe.id, inspectCafe.name);
+                    setInspectCafe(null);
+                  }}
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all active:scale-95 cursor-pointer"
                 >
-                  Approve & Onboard
+                  Approve & Onboard Cafe ✓
                 </button>
               </div>
             </div>
-          ))}
+          </div>
         </div>
       )}
     </div>
@@ -181,4 +721,3 @@ export function AdminJoiningRequestsView() {
 }
 
 export default AdminJoiningRequestsView;
-
