@@ -79,29 +79,29 @@ export function AdminAiWaiterView() {
         </button>
       </div>
 
-      {/* KPI Stats Strip */}
+      {/* KPI Stats Strip (Eatiefy Pastel Palette) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">AI Chats</span>
-          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">1,240</p>
-          <span className="text-[10px] text-zinc-400 font-medium">Table dining sessions</span>
+        <div className="p-4 rounded-2xl bg-[#F0F7FF] dark:bg-sky-950/25 border border-[#DCEAFC] dark:border-sky-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#1F5396] dark:text-sky-400">AI Chats</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">1,240</p>
+          <span className="text-[10px] text-zinc-500 font-medium">Table dining sessions</span>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">AI Upsell Revenue</span>
-          <p className="text-xl font-bold text-emerald-600 mt-0.5">₹18,450.00</p>
-          <span className="text-[10px] text-emerald-600/80 font-semibold">+14.2% higher ticket size</span>
+        <div className="p-4 rounded-2xl bg-[#EEFBF4] dark:bg-emerald-950/25 border border-[#D2F4E3] dark:border-emerald-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">AI Upsell Revenue</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">₹18,450.00</p>
+          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300 font-semibold">+14.2% higher ticket size</span>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Cart Conversion</span>
-          <p className="text-xl font-bold text-indigo-600 mt-0.5">68.4%</p>
-          <span className="text-[10px] text-zinc-400 font-medium">Recommendations ordered</span>
+        <div className="p-4 rounded-2xl bg-[#F7F4FE] dark:bg-purple-950/25 border border-[#E9DFFD] dark:border-purple-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#553894] dark:text-purple-400">Cart Conversion</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-purple-600 dark:text-purple-400 mt-0.5">68.4%</p>
+          <span className="text-[10px] text-purple-700/80 dark:text-purple-300 font-semibold">Recommendations ordered</span>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Avg AI Latency</span>
-          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5 flex items-center gap-1">
+        <div className="p-4 rounded-2xl bg-[#FEF9EE] dark:bg-amber-950/25 border border-[#FDE8C7] dark:border-amber-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">Avg AI Latency</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5 flex items-center gap-1">
             340ms <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
           </p>
-          <span className="text-[10px] text-zinc-400 font-medium">Gemini Live stream speed</span>
+          <span className="text-[10px] text-zinc-500 font-medium">Gemini Live stream speed</span>
         </div>
       </div>
 

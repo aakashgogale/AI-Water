@@ -118,22 +118,22 @@ export function AdminSettlementsView() {
         </div>
       </div>
 
-      {/* Stats Summary Strip */}
+      {/* Stats Summary Strip (Eatiefy Pastel Palette) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Pending Cafe Payouts</span>
-          <p className="text-xl font-bold text-amber-600 mt-0.5">₹{pendingAmount.toLocaleString('en-IN')}</p>
-          <span className="text-[10px] text-zinc-400 font-medium">Awaiting admin bank transfer</span>
+        <div className="p-4 rounded-2xl bg-[#FEF9EE] dark:bg-amber-950/25 border border-[#FDE8C7] dark:border-amber-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">Pending Cafe Payouts</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">₹{pendingAmount.toLocaleString('en-IN')}</p>
+          <span className="text-[10px] text-amber-700/80 dark:text-amber-300 font-medium">Awaiting admin bank transfer</span>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Disbursed This Month</span>
-          <p className="text-xl font-bold text-emerald-600 mt-0.5">₹{settledAmount.toLocaleString('en-IN')}</p>
-          <span className="text-[10px] text-emerald-600 font-semibold">Transferred to cafe accounts</span>
+        <div className="p-4 rounded-2xl bg-[#EEFBF4] dark:bg-emerald-950/25 border border-[#D2F4E3] dark:border-emerald-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">Disbursed This Month</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">₹{settledAmount.toLocaleString('en-IN')}</p>
+          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300 font-semibold">Transferred to cafe accounts</span>
         </div>
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Settlement Frequency</span>
-          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">T+3 Weekly</p>
-          <span className="text-[10px] text-zinc-400 font-medium">Automated bank schedule</span>
+        <div className="p-4 rounded-2xl bg-[#F0F7FF] dark:bg-sky-950/25 border border-[#DCEAFC] dark:border-sky-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#1F5396] dark:text-sky-400">Settlement Frequency</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">T+3 Weekly</p>
+          <span className="text-[10px] text-zinc-500 font-medium">Automated bank schedule</span>
         </div>
       </div>
 

@@ -169,39 +169,39 @@ export function AdminJoiningRequestsView() {
         </button>
       </div>
 
-      {/* KPI Stat Cards Strip */}
+      {/* KPI Stat Cards Strip (Eatiefy Pastel Palette) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Total Applications</span>
-          <p className="text-xl font-bold text-zinc-800 dark:text-zinc-100 mt-0.5">{restaurants.length}</p>
-          <span className="text-[10px] text-zinc-400 font-medium">All registered cafes</span>
+        <div className="p-4 rounded-2xl bg-[#F0F7FF] dark:bg-sky-950/25 border border-[#DCEAFC] dark:border-sky-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#1F5396] dark:text-sky-400">Total Applications</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">{restaurants.length}</p>
+          <span className="text-[10px] text-zinc-500 font-medium">All registered cafes</span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-amber-200/80 dark:border-amber-900/60 shadow-2xs">
+        <div className="p-4 rounded-2xl bg-[#FEF9EE] dark:bg-amber-950/25 border border-[#FDE8C7] dark:border-amber-800/40 shadow-2xs">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase text-amber-600 dark:text-amber-400">
+            <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">
               Pending KYC Review
             </span>
             <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
           </div>
-          <p className="text-xl font-bold text-amber-600 mt-0.5">{pendingCount}</p>
-          <span className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
+          <p className="text-xl sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">{pendingCount}</p>
+          <span className="text-[10px] text-amber-700/80 dark:text-amber-300 font-semibold">
             Action required under 12 hrs
           </span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-emerald-600 dark:text-emerald-400">
+        <div className="p-4 rounded-2xl bg-[#EEFBF4] dark:bg-emerald-950/25 border border-[#D2F4E3] dark:border-emerald-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">
             Verified & Live Cafes
           </span>
-          <p className="text-xl font-bold text-emerald-600 mt-0.5">{approvedCount}</p>
-          <span className="text-[10px] text-emerald-600/80 font-semibold">Live ordering enabled</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">{approvedCount}</p>
+          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300 font-semibold">Live ordering enabled</span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-zinc-400">Rejected / On Hold</span>
-          <p className="text-xl font-bold text-rose-600 mt-0.5">{rejectedCount}</p>
-          <span className="text-[10px] text-zinc-400 font-medium">Incomplete KYC documents</span>
+        <div className="p-4 rounded-2xl bg-[#FFF4F4] dark:bg-rose-950/25 border border-[#FEDADA] dark:border-rose-800/40 shadow-2xs">
+          <span className="text-[11px] font-bold uppercase text-[#872D2D] dark:text-rose-400">Rejected / On Hold</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-rose-600 dark:text-rose-400 mt-0.5">{rejectedCount}</p>
+          <span className="text-[10px] text-zinc-500 font-medium">Incomplete KYC documents</span>
         </div>
       </div>
 

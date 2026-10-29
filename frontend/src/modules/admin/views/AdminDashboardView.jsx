@@ -67,31 +67,31 @@ export function AdminDashboardView() {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Page Header (Eatiefy / Operations Command Style) */}
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-            PLATFORM OPERATIONS OVERVIEW
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-0.5">
-            Operations Command Hub
+          <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+            ADMIN OVERVIEW
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-zinc-900 dark:text-zinc-100 mt-0.5">
+            Operations Command
           </h1>
-          <p className="text-xs text-zinc-500 font-medium">
+          <p className="text-xs text-zinc-500 font-medium mt-0.5">
             Multi-Tenant Restaurant Dine-in QR, Kitchen KDS, and AI Waiter network intelligence.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <Link
             to="/admin/orders"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold shadow-xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-semibold shadow-xs transition-colors"
           >
             <Activity className="w-3.5 h-3.5" />
             <span>All Orders & Invoices</span>
           </Link>
           <Link
             to="/admin/restaurants"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold shadow-2xs transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold shadow-2xs transition-colors"
           >
             <Store className="w-3.5 h-3.5" />
             <span>Manage Cafes</span>
@@ -99,7 +99,7 @@ export function AdminDashboardView() {
         </div>
       </div>
 
-      {/* Grid of Soft Pastel Metric Cards - Specific to Dine-in & AI Waiter System */}
+      {/* Grid of Soft Pastel Metric Cards (Matching Eatiefy Pastel Palette) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Row 1: Core Financials & Orders */}
         <AdminStatCard
@@ -114,14 +114,14 @@ export function AdminDashboardView() {
           value={`₹${data.commission_earned.toLocaleString('en-IN')}`}
           subtitle="5% platform take-rate"
           icon={TrendingUp}
-          variant="sky"
+          variant="purple"
         />
         <AdminStatCard
           title="DINE-IN ORDERS"
           value={data.orders_processed}
           subtitle="Table orders processed overall"
           icon={Activity}
-          variant="orange"
+          variant="amber"
         />
         <AdminStatCard
           title="ACTIVE QR TABLES"
@@ -137,28 +137,28 @@ export function AdminDashboardView() {
           value="16 Cafes"
           subtitle="Pro & Enterprise subscriptions"
           icon={ShieldCheck}
-          variant="purple"
+          variant="sky"
         />
         <AdminStatCard
           title="PENDING PAYOUTS"
           value="₹42,500"
           subtitle="Weekly cafe settlements due"
           icon={DollarSign}
-          variant="amber"
+          variant="orange"
         />
         <AdminStatCard
           title="AI WAITER SESSIONS"
           value={data.ai_waiter_conversations.toLocaleString('en-IN')}
           subtitle="AI recommendations generated"
           icon={Bot}
-          variant="teal"
+          variant="emerald"
         />
         <AdminStatCard
           title="AI UPSELL REVENUE"
           value={`₹${data.ai_upsell_revenue.toLocaleString('en-IN')}`}
           subtitle="Generated via AI suggestions"
           icon={Sparkles}
-          variant="emerald"
+          variant="blue"
         />
 
         {/* Row 3: Tenant & Food Catalog */}
@@ -167,28 +167,28 @@ export function AdminDashboardView() {
           value={data.total_restaurants}
           subtitle="Approved active cafes & bistros"
           icon={Store}
-          variant="blue"
+          variant="orange"
         />
         <AdminStatCard
           title="NEW JOINING REQUESTS"
           value={data.restaurant_request_pending}
           subtitle="Awaiting onboarding approval"
           icon={UserPlus}
-          variant="orange"
+          variant="blue"
         />
         <AdminStatCard
           title="DIGITAL FOOD MENU"
           value={data.total_foods.toLocaleString('en-IN')}
           subtitle="Active catalog items across cafes"
           icon={UtensilsCrossed}
-          variant="purple"
+          variant="amber"
         />
         <AdminStatCard
           title="MENU CATEGORIES"
           value={data.total_categories}
           subtitle="Global taxonomy categories"
           icon={Layers}
-          variant="pink"
+          variant="purple"
         />
 
         {/* Row 4: Customers & Settlements */}
@@ -197,28 +197,28 @@ export function AdminDashboardView() {
           value={data.total_customers.toLocaleString('en-IN')}
           subtitle="Registered customer profiles"
           icon={Users}
-          variant="sky"
+          variant="pink"
         />
         <AdminStatCard
           title="COMPLETED ORDERS"
           value={data.completed_orders}
           subtitle="Successfully served to tables"
           icon={CheckCircle2}
-          variant="emerald"
+          variant="teal"
         />
         <AdminStatCard
           title="ONLINE UPI (QR)"
           value={data.total_online_orders}
           subtitle="Direct UPI scanner payments"
           icon={CreditCard}
-          variant="blue"
+          variant="slate"
         />
         <AdminStatCard
           title="CASH AT COUNTER"
           value={data.total_cash_orders}
           subtitle="Settled at restaurant billing counter"
           icon={IndianRupee}
-          variant="teal"
+          variant="rose"
         />
 
         {/* Row 5: Operational Performance */}
@@ -227,14 +227,14 @@ export function AdminDashboardView() {
           value={data.utr_verification_pending}
           subtitle="UPI receipts awaiting approval"
           icon={Clock}
-          variant="amber"
+          variant="emerald"
         />
         <AdminStatCard
           title="AVG KITCHEN PREP"
           value={`${data.avg_prep_time_mins}m`}
           subtitle="Average food cooking speed"
           icon={Timer}
-          variant="rose"
+          variant="teal"
         />
         <AdminStatCard
           title="AVG TABLE TURNOVER"
@@ -248,7 +248,7 @@ export function AdminDashboardView() {
           value={`₹${data.saas_subscription_revenue.toLocaleString('en-IN')}`}
           subtitle="Monthly Pro/Enterprise cafe fees"
           icon={DollarSign}
-          variant="purple"
+          variant="rose"
         />
 
         {/* Row 6: Platform Totals */}
@@ -257,28 +257,28 @@ export function AdminDashboardView() {
           value={`₹${data.restaurants_earning.toLocaleString('en-IN')}`}
           subtitle="Net payout to restaurant partners"
           icon={Store}
-          variant="emerald"
+          variant="purple"
         />
         <AdminStatCard
           title="QR SCANS TODAY"
           value={data.qr_scans_today}
           subtitle="Diner table menu QR page views"
           icon={QrCode}
-          variant="teal"
+          variant="emerald"
         />
         <AdminStatCard
           title="PLATFORM TOTAL NET"
           value={`₹${data.platform_total.toLocaleString('en-IN')}`}
           subtitle="Commission + SaaS subscriptions"
           icon={TrendingUp}
-          variant="sky"
+          variant="teal"
         />
         <AdminStatCard
           title="SYSTEM HEALTH"
           value={`${data.platform_uptime_pct}%`}
           subtitle="Platform uptime & latency 18ms"
           icon={ShieldCheck}
-          variant="emerald"
+          variant="sky"
         />
       </div>
 

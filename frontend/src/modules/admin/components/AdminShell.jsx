@@ -113,14 +113,14 @@ export function AdminShell({ children }) {
   return (
     <div
       className={cn(
-        'min-h-dvh bg-[#F8F9FA] dark:bg-zinc-950 transition-all text-zinc-900 dark:text-zinc-100',
+        'min-h-dvh bg-[#F6F7F9] dark:bg-zinc-950 transition-all text-zinc-900 dark:text-zinc-100',
         collapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]'
       )}
     >
-      {/* Desktop Sidebar (Cafe AI Platform Dark Theme) */}
+      {/* Desktop Sidebar (Eatiefy / FoodGo Clean Light Theme) */}
       <aside
         className={cn(
-          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200',
+          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 shadow-xs transition-[width] duration-200',
           collapsed ? 'w-[76px]' : 'w-[280px]'
         )}
       >
@@ -135,11 +135,11 @@ export function AdminShell({ children }) {
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 animate-in fade-in duration-200">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[88vw] bg-[#121316] text-zinc-200 flex flex-col shadow-2xl border-r border-[#202226]">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[88vw] bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 flex flex-col shadow-2xl border-r border-zinc-200 dark:border-zinc-800">
             <button
               onClick={() => setMobileOpen(false)}
-              className="absolute right-3.5 top-4 p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors z-10"
+              className="absolute right-3.5 top-4 p-2 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors z-10"
               aria-label="Close menu"
             >
               <X className="w-5 h-5" />
@@ -170,13 +170,13 @@ export function AdminShell({ children }) {
           </div>
         </div>
 
-        {/* Global Search Pill */}
-        <div className="hidden md:flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 px-3.5 py-1.5 rounded-full text-xs text-zinc-500 w-72 lg:w-80 transition-all focus-within:border-zinc-400">
-          <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-          <span className="flex-1 text-[11px] font-medium truncate select-none">
-            Search cafes, tables, menu, orders...
+        {/* Global Search Pill (Eatiefy Style) */}
+        <div className="hidden md:flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200/90 dark:border-zinc-700/80 px-4 py-2 rounded-full text-xs text-zinc-500 w-72 lg:w-84 transition-all focus-within:border-zinc-400 shadow-2xs">
+          <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+          <span className="flex-1 text-xs font-medium text-zinc-400 truncate select-none">
+            Search...
           </span>
-          <kbd className="px-1.5 py-0.2 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-mono font-bold text-zinc-400">
+          <kbd className="px-2 py-0.5 rounded-md bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-mono font-bold text-zinc-400 shadow-2xs">
             Ctrl+K
           </kbd>
         </div>
@@ -187,7 +187,7 @@ export function AdminShell({ children }) {
           <select
             value={cafeFilter}
             onChange={(e) => setCafeFilter(e.target.value)}
-            className="hidden sm:inline-block text-xs font-semibold bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
+            className="hidden sm:inline-block text-xs font-semibold bg-white dark:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-700 rounded-xl px-3 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none shadow-2xs"
           >
             <option>All Partner Cafes</option>
             <option>The Good Food House</option>
@@ -200,7 +200,7 @@ export function AdminShell({ children }) {
           <select
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
-            className="hidden sm:inline-block text-xs font-semibold bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 rounded-xl px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none"
+            className="hidden sm:inline-block text-xs font-semibold bg-white dark:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-700 rounded-xl px-3 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none shadow-2xs"
           >
             <option>Overall</option>
             <option>Today</option>
@@ -210,19 +210,32 @@ export function AdminShell({ children }) {
 
           <ThemeToggle />
 
-          {/* Quick link to The Good Food House Panel */}
+          {/* Notification Bell with Badge (Eatiefy Style) */}
+          <div className="relative">
+            <button
+              className="w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 transition-colors shadow-2xs"
+              title="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+            </button>
+            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-500 text-white font-bold text-[9px] shadow-xs">
+              9+
+            </span>
+          </div>
+
+          {/* Quick link to Live Cafe Floor */}
           <Link
             to="/restaurant/orders"
-            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium shadow-xs transition-all active:scale-95 border border-zinc-700/40"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium shadow-xs transition-all active:scale-95"
             title="Open Cafe Live Floor Panel"
           >
             <Store className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Good Food House Panel</span>
+            <span className="hidden xl:inline">Cafe Panel</span>
           </Link>
 
           {/* Profile Pill */}
           <div className="flex items-center gap-2 pl-2 border-l border-zinc-200 dark:border-zinc-800">
-            <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs">
+            <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shadow-2xs">
               CA
             </div>
             <div className="hidden lg:block leading-tight text-left">
@@ -249,7 +262,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
       {/* Brand Header */}
       <div
         className={cn(
-          'flex items-center h-16 border-b border-[#202226] shrink-0 px-4',
+          'flex items-center h-16 border-b border-zinc-200/90 dark:border-zinc-800 shrink-0 px-4',
           collapsed ? 'justify-center px-2' : 'gap-3 justify-between'
         )}
       >
@@ -259,10 +272,10 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
           </div>
           {!collapsed && (
             <div>
-              <span className="font-extrabold text-base text-white tracking-tight leading-none block">
+              <span className="font-extrabold text-base text-zinc-900 dark:text-white tracking-tight leading-none block">
                 Cafe AI
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mt-0.5 block">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 mt-0.5 block">
                 Platform Command Hub
               </span>
             </div>
@@ -272,7 +285,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
         {onToggleCollapse && !collapsed && (
           <button
             onClick={onToggleCollapse}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:text-white dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             title="Collapse sidebar"
           >
             <ChevronsLeft className="w-4 h-4" />
@@ -284,9 +297,9 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
         {/* Search Input Box */}
         {!collapsed && (
           <div className="px-3 pt-1 pb-2">
-            <div className="flex items-center gap-2 bg-[#1a1c20] border border-[#26282e] rounded-xl px-3 py-2 text-xs text-zinc-400">
-              <Search className="w-3.5 h-3.5 text-zinc-500" />
-              <span className="flex-1 text-[11px] font-medium">Search Command...</span>
+            <div className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/90 dark:border-zinc-700/60 rounded-xl px-3 py-2 text-xs text-zinc-500">
+              <Search className="w-3.5 h-3.5 text-zinc-400" />
+              <span className="flex-1 text-[11px] font-medium text-zinc-400">Search Command...</span>
             </div>
           </div>
         )}
@@ -296,11 +309,11 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
           {ADMIN_NAV.map((group) => (
             <div key={group.section} className="space-y-1">
               {!collapsed && (
-                <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 select-none">
+                <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 select-none">
                   {group.section}
                 </p>
               )}
-              {collapsed && <div className="mx-2 my-2 border-t border-[#202226] first:hidden" />}
+              {collapsed && <div className="mx-2 my-2 border-t border-zinc-200/70 dark:border-zinc-800 first:hidden" />}
 
               {group.items.map((item) => {
                 const active = item.exact
@@ -317,14 +330,14 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
                       'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-colors duration-100 group cursor-pointer pointer-events-auto',
                       collapsed ? 'justify-center h-10 w-10 mx-auto' : 'gap-3 px-3 py-2',
                       active
-                        ? 'bg-[#22252a] text-white shadow-xs font-bold border border-zinc-700/60'
-                        : 'text-zinc-400 hover:bg-[#1a1c20] hover:text-white'
+                        ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-2xs font-bold border border-zinc-200/90 dark:border-zinc-700'
+                        : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 hover:text-zinc-900 dark:hover:text-white'
                     )}
                   >
                     <Icon
                       className={cn(
                         'w-4 h-4 shrink-0 transition-colors duration-100',
-                        active ? 'text-emerald-400' : 'text-zinc-500 group-hover:text-white'
+                        active ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400 group-hover:text-zinc-700 dark:text-zinc-500 dark:group-hover:text-zinc-300'
                       )}
                     />
                     {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
@@ -348,15 +361,15 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
       </div>
 
       {/* Footer User Profile & Logout */}
-      <div className="border-t border-[#202226] p-3 bg-[#16181c]">
+      <div className="border-t border-zinc-200/90 dark:border-zinc-800 p-3 bg-zinc-50/60 dark:bg-zinc-900/60">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-zinc-800 text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0 border border-zinc-700">
+          <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center text-xs font-bold shrink-0">
             CA
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-zinc-200 truncate leading-tight">Platform Admin</p>
-              <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-emerald-400 mt-0.5 bg-[#18261e] border border-emerald-900/60 px-1.5 py-0.5 rounded-md">
+              <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 truncate leading-tight">Platform Admin</p>
+              <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 mt-0.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded-md">
                 SUPER ADMIN
               </span>
             </div>
@@ -364,7 +377,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
           <button
             onClick={onLogout}
             title="Log out"
-            className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>
