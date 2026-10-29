@@ -1,4 +1,5 @@
 from typing import Optional
+import certifi
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from app.config import settings
 from app.logging import logger
@@ -9,8 +10,12 @@ db: Optional[AsyncIOMotorDatabase] = None
 
 async def connect_to_mongodb() -> AsyncIOMotorDatabase:
     global client, db
-    logger.info(f"Connecting to MongoDB at {settings.MONGODB_URI} (db: {settings.MONGODB_DB_NAME})")
-    client = AsyncIOMotorClient(settings.MONGODB_URI)
+    masked_uri = settings.MONGODB_URI.split("@")[-1] if "@" in settings.MONGODB_URI else "local"
+    logger.info(f"Connecting to MongoDB Atlas cluster at {masked_uri} (db: {settings.MONGODB_DB_NAME})")
+    try:
+        client = AsyncIOMotorClient(settings.MONGODB_URI, tlsCAFile=certifi.where())
+    except Exception:
+        client = AsyncIOMotorClient(settings.MONGODB_URI)
     db = client[settings.MONGODB_DB_NAME]
     return db
 
