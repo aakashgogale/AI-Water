@@ -710,3 +710,4 @@ export function UniversalQrStandeeModal({
 }
 
 export default UniversalQrStandeeModal;
+
