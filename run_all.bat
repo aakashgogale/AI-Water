@@ -10,3 +10,4 @@ start "FoodGo Realtime Backend (Port 8000)" cmd /k "%~dp0run_backend.bat"
 timeout /t 3 /nobreak >nul
 start "FoodGo Frontend (Port 3000)" cmd /k "%~dp0run_frontend.bat"
 echo Both services are now running!
+

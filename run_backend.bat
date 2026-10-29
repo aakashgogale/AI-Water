@@ -12,3 +12,4 @@ if exist "venv\Scripts\python.exe" (
     "C:\Users\XIAOMI\AppData\Local\Programs\Python\Python3127\python.exe" -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 )
 pause
+

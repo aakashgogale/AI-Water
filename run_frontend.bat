@@ -6,3 +6,4 @@ echo   FoodGo Vite Frontend (Port 3000)
 echo =======================================================
 npm run dev
 pause
+
