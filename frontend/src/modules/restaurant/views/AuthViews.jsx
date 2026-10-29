@@ -268,19 +268,21 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
           </p>
         </div>
 
-        {/* Center 3D Waiter Character Illustration (Seamlessly blended, zero square border) */}
+        {/* Center 3D Waiter Character Illustration (True transparent cutout, zero box or border lines) */}
         <div className="relative z-10 my-auto py-2 flex items-center justify-center">
-          <div className="relative group flex items-center justify-center">
+          <div className="relative group flex flex-col items-center justify-center">
             <img
               src="/assets/waiter_3d_hero.png"
               alt="3D Restaurant Waiter Character"
-              className="w-full max-w-[280px] sm:max-w-[340px] lg:max-w-[390px] xl:max-w-[440px] h-auto object-contain drop-shadow-[0_25px_40px_rgba(25,35,80,0.35)] transition-transform duration-500 group-hover:scale-[1.03]"
+              className="w-full max-w-[260px] sm:max-w-[320px] lg:max-w-[380px] xl:max-w-[420px] h-auto object-contain drop-shadow-[0_20px_35px_rgba(20,25,65,0.30)] transition-transform duration-500 group-hover:scale-[1.03] select-none pointer-events-none"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
                 const fallback = e.currentTarget.nextElementSibling;
                 if (fallback) fallback.style.display = 'flex';
               }}
             />
+            {/* Soft ground contact shadow grounding character */}
+            <div className="w-36 sm:w-48 lg:w-56 h-3 bg-indigo-950/25 rounded-full blur-md -mt-1 pointer-events-none select-none" />
             {/* Fallback stylized avatar */}
             <div
               style={{ display: 'none' }}
