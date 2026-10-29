@@ -830,16 +830,24 @@ export const adminService = {
   async getOverview() {
     try {
       const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
-      const res = await fetch(`${rawBase}/v1/platform/analytics/overview`, {
-        headers: { 'ngrok-skip-browser-warning': 'true' },
-      });
+      const session = this.getSession();
+      const headers = {
+        'ngrok-skip-browser-warning': 'true',
+        'Content-Type': 'application/json',
+      };
+      if (session?.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+      const res = await fetch(`${rawBase}/v1/admin/overview`, { headers });
       if (res.ok) {
         const data = await res.json();
         return {
           ...mockOverviewState,
-          gross_revenue: (data.total_gmv_paise ?? 14850000) / 100,
+          gross_revenue: (data.total_revenue_all_time_paise ?? 14850000) / 100,
           total_restaurants: data.total_cafes ?? 18,
-          total_orders: data.total_orders ?? 348,
+          total_orders: data.total_orders_all_time ?? 348,
+          commission_earned: (data.platform_commission_paise ?? 742500) / 100,
+          restaurant_request_pending: data.pending_approvals ?? 0,
         };
       }
     } catch {
@@ -850,6 +858,23 @@ export const adminService = {
 
   // Restaurants Directory & Actions
   async getRestaurants() {
+    try {
+      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
+      const session = this.getSession();
+      const headers = { 'ngrok-skip-browser-warning': 'true' };
+      if (session?.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+      const res = await fetch(`${rawBase}/v1/admin/cafes`, { headers });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          return data;
+        }
+      }
+    } catch {
+      // Fallback
+    }
     return [...mockRestaurantsState];
   },
 
