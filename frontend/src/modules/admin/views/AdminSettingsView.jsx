@@ -14,16 +14,7 @@ import {
 import { adminService } from '../services/adminService';
 
 export function AdminSettingsView() {
-  const [settings, setSettings] = useState({
-    platform_name: 'Cafe AI Platform Hub',
-    default_commission_rate: 5.0,
-    platform_fee_paise: 0,
-    gst_percentage: 5.0,
-    auto_expire_unpaid_mins: 20,
-    ai_waiter_enabled: true,
-    ai_upsell_enabled: true,
-    emergency_pause_orders: false,
-  });
+  const [settings, setSettings] = useState(() => adminService.getSettings());
   const [actionNotice, setActionNotice] = useState('');
   const [saving, setSaving] = useState(false);
 

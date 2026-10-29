@@ -16,25 +16,25 @@ import {
 import { adminService } from '../services/adminService';
 
 export function AdminPlansView() {
-  const [plans, setPlans] = useState([]);
-  const [restaurants, setRestaurants] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [plans, setPlans] = useState(() => adminService.getPlansSync());
+  const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
+  const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
   const [editingPlan, setEditingPlan] = useState(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (manual = false) => {
+    if (manual) setLoading(true);
     const [pData, rData] = await Promise.all([
       adminService.getPlans(),
       adminService.getRestaurants(),
     ]);
     setPlans(pData);
     setRestaurants(rData);
-    setLoading(false);
+    if (manual) setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, []);
 
   const handleUpdatePlan = (e) => {
@@ -80,7 +80,7 @@ export function AdminPlansView() {
         </div>
 
         <button
-          onClick={loadData}
+          onClick={() => loadData(true)}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer w-fit"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

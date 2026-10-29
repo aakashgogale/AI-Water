@@ -16,8 +16,8 @@ import {
 import { adminService } from '../services/adminService';
 
 export function AdminAiWaiterView() {
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [logs, setLogs] = useState(() => adminService.getAiLogsSync());
+  const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
 
   // AI Prompt config
@@ -25,15 +25,15 @@ export function AdminAiWaiterView() {
   const [upsellAggression, setUpsellAggression] = useState('Balanced');
   const [savedSettings, setSavedSettings] = useState(false);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (manual = false) => {
+    if (manual) setLoading(true);
     const data = await adminService.getAiLogs();
     setLogs(data);
-    setLoading(false);
+    if (manual) setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, []);
 
   const handleSaveAiConfig = (e) => {
@@ -71,7 +71,7 @@ export function AdminAiWaiterView() {
         </div>
 
         <button
-          onClick={loadData}
+          onClick={() => loadData(true)}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer w-fit"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

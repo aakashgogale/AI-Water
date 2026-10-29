@@ -31,11 +31,11 @@ import { adminService, initialAdminOverview } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
 
 export function AdminDashboardView() {
-  const [data, setData] = useState(initialAdminOverview);
-  const [restaurants, setRestaurants] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [settlements, setSettlements] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => adminService.getOverviewSync());
+  const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
+  const [orders, setOrders] = useState(() => adminService.getOrdersSync());
+  const [settlements, setSettlements] = useState(() => adminService.getSettlementsSync());
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -50,7 +50,6 @@ export function AdminDashboardView() {
       setRestaurants(rest);
       setOrders(ords);
       setSettlements(stls);
-      setLoading(false);
     });
     return () => {
       mounted = false;

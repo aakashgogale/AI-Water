@@ -19,10 +19,10 @@ import { adminService } from '../services/adminService';
 import { AdminStatCard } from '../components/AdminStatCard';
 
 export function AdminReportsView() {
-  const [overview, setOverview] = useState(null);
-  const [restaurants, setRestaurants] = useState([]);
-  const [settlements, setSettlements] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [overview, setOverview] = useState(() => adminService.getOverviewSync());
+  const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
+  const [settlements, setSettlements] = useState(() => adminService.getSettlementsSync());
+  const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
 
   // Settle modal state
@@ -30,18 +30,22 @@ export function AdminReportsView() {
   const [settleUtr, setSettleUtr] = useState('');
 
   useEffect(() => {
+    let mounted = true;
     async function init() {
       const [ovData, restData, stlData] = await Promise.all([
         adminService.getOverview(),
         adminService.getRestaurants(),
         adminService.getSettlements(),
       ]);
+      if (!mounted) return;
       setOverview(ovData);
       setRestaurants(restData);
       setSettlements(stlData);
-      setLoading(false);
     }
     init();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const handleProcessSettlement = async (e) => {

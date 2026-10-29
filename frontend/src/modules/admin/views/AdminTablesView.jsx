@@ -15,9 +15,9 @@ import {
 import { adminService } from '../services/adminService';
 
 export function AdminTablesView() {
-  const [restaurants, setRestaurants] = useState([]);
-  const [selectedCafeId, setSelectedCafeId] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
+  const [selectedCafeId, setSelectedCafeId] = useState(() => adminService.getRestaurantsSync()[0]?.id || '');
+  const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
 
   // Add Table Modal state
@@ -30,15 +30,19 @@ export function AdminTablesView() {
   const [previewTable, setPreviewTable] = useState(null);
 
   useEffect(() => {
+    let mounted = true;
     async function init() {
       const data = await adminService.getRestaurants();
+      if (!mounted) return;
       setRestaurants(data);
-      if (data.length > 0) {
+      if (data.length > 0 && !selectedCafeId) {
         setSelectedCafeId(data[0].id);
       }
-      setLoading(false);
     }
     init();
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const currentCafe = restaurants.find((r) => r.id === selectedCafeId) || restaurants[0];

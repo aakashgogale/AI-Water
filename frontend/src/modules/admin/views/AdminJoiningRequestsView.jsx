@@ -31,8 +31,8 @@ import { adminService } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
 
 export function AdminJoiningRequestsView() {
-  const [restaurants, setRestaurants] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
+  const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
 
   // Filters & Search
@@ -46,15 +46,15 @@ export function AdminJoiningRequestsView() {
   const [copiedGstin, setCopiedGstin] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (manual = false) => {
+    if (manual) setLoading(true);
     const data = await adminService.getRestaurants();
     setRestaurants(data);
-    setLoading(false);
+    if (manual) setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, []);
 
   const handleApprove = async (cafeId, name) => {
@@ -161,7 +161,7 @@ export function AdminJoiningRequestsView() {
         </div>
 
         <button
-          onClick={loadData}
+          onClick={() => loadData(true)}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer w-fit"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

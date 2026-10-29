@@ -23,16 +23,7 @@ import { AdminSettingsView } from '../views/AdminSettingsView';
 function AdminPanelLayout() {
   return (
     <AdminShell>
-      <Suspense
-        fallback={
-          <div className="py-20 flex flex-col items-center justify-center text-center">
-            <div className="w-8 h-8 rounded-full border-2 border-zinc-300 border-t-zinc-900 dark:border-zinc-700 dark:border-t-white animate-spin mb-3" />
-            <p className="text-xs font-semibold text-zinc-400">Loading command console…</p>
-          </div>
-        }
-      >
-        <Outlet />
-      </Suspense>
+      <Outlet />
     </AdminShell>
   );
 }

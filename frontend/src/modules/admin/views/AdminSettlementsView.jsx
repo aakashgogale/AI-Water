@@ -13,21 +13,21 @@ import {
 import { adminService } from '../services/adminService';
 
 export function AdminSettlementsView() {
-  const [settlements, setSettlements] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [settlements, setSettlements] = useState(() => adminService.getSettlementsSync());
+  const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
   const [selectedSettlement, setSelectedSettlement] = useState(null);
   const [settleUtr, setSettleUtr] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (manual = false) => {
+    if (manual) setLoading(true);
     const data = await adminService.getSettlements();
     setSettlements(data);
-    setLoading(false);
+    if (manual) setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, []);
 
   const handleProcessSettlement = async (e) => {
@@ -109,7 +109,7 @@ export function AdminSettlementsView() {
             Export Payouts CSV
           </button>
           <button
-            onClick={loadData}
+            onClick={() => loadData(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

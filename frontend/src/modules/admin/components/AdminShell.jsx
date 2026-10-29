@@ -120,7 +120,7 @@ export function AdminShell({ children }) {
       {/* Desktop Sidebar (Cafe AI Platform Dark Theme) */}
       <aside
         className={cn(
-          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200 select-none',
+          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200',
           collapsed ? 'w-[76px]' : 'w-[280px]'
         )}
       >
@@ -236,7 +236,7 @@ export function AdminShell({ children }) {
       </header>
 
       {/* Main Content View Container */}
-      <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-6 max-w-[1700px] mx-auto animate-in fade-in-50 duration-200">
+      <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-6 max-w-[1700px] mx-auto">
         {children}
       </main>
     </div>
@@ -314,7 +314,7 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
                     to={item.href}
                     title={collapsed ? item.label : undefined}
                     className={cn(
-                      'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 group select-none',
+                      'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-colors duration-100 group cursor-pointer pointer-events-auto',
                       collapsed ? 'justify-center h-10 w-10 mx-auto' : 'gap-3 px-3 py-2',
                       active
                         ? 'bg-[#22252a] text-white shadow-xs font-bold border border-zinc-700/60'
@@ -323,8 +323,8 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
                   >
                     <Icon
                       className={cn(
-                        'w-4 h-4 shrink-0 transition-transform duration-150',
-                        active ? 'text-emerald-400 scale-105' : 'text-zinc-500 group-hover:text-white'
+                        'w-4 h-4 shrink-0 transition-colors duration-100',
+                        active ? 'text-emerald-400' : 'text-zinc-500 group-hover:text-white'
                       )}
                     />
                     {!collapsed && <span className="flex-1 truncate">{item.label}</span>}

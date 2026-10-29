@@ -19,21 +19,21 @@ import {
 import { adminService } from '../services/adminService';
 
 export function AdminCustomersView() {
-  const [customers, setCustomers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [customers, setCustomers] = useState(() => adminService.getCustomersSync());
+  const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [selectedCust, setSelectedCust] = useState(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (manual = false) => {
+    if (manual) setLoading(true);
     const data = await adminService.getCustomers();
     setCustomers(data);
-    setLoading(false);
+    if (manual) setLoading(false);
   };
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, []);
 
   const handleToggleStatus = async (custId) => {
@@ -86,7 +86,7 @@ export function AdminCustomersView() {
         </div>
 
         <button
-          onClick={loadData}
+          onClick={() => loadData(true)}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer w-fit"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

@@ -788,6 +788,44 @@ export const adminService = {
     }
   },
 
+  // Synchronous Immediate Accessors for instant zero-latency UI rendering
+  getRestaurantsSync() {
+    return [...mockRestaurantsState];
+  },
+  getRestaurantByIdSync(cafeId) {
+    return mockRestaurantsState.find((r) => r.id === cafeId) || null;
+  },
+  getOverviewSync() {
+    return { ...mockOverviewState };
+  },
+  getOrdersSync() {
+    return [...mockOrdersState];
+  },
+  getSettlementsSync() {
+    return [...mockSettlementsState];
+  },
+  getPlansSync() {
+    return [...mockPlansState];
+  },
+  getAiLogsSync() {
+    return [...mockAiLogsState];
+  },
+  getCustomersSync() {
+    return [...mockCustomersState];
+  },
+  getTableCallsSync() {
+    return [...mockTableCallsState];
+  },
+  getFoodsSync() {
+    return [...mockFoodsState];
+  },
+  getCategoriesSync() {
+    return [...mockCategoriesState];
+  },
+  getAddonsSync() {
+    return [...mockAddonsState];
+  },
+
   // Overview / Operations Command
   async getOverview() {
     try {
