@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import QRCode from 'qrcode';
-import { Download, ExternalLink, Plus, Printer, RefreshCw, Users, QrCode, AlertCircle, CheckCircle2, Clock } from 'lucide-react';
+import { Download, ExternalLink, Plus, Printer, RefreshCw, Users, QrCode, AlertCircle, CheckCircle2, Clock, Sparkles } from 'lucide-react';
 import { Button } from '@/shared/ui/button';
 import { Skeleton } from '@/shared/ui/skeleton';
 import { cn } from '@/shared/lib/cn';
@@ -13,6 +13,7 @@ import { useCafe, useCreateTable, useLiveTables, useRegenerateQr, useUpdateTable
 import { CALL_REASON_LABEL } from '../lib/order-flow';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { Drawer, PageHeader, TextField, Toggle } from '../components/ui';
+import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
 /** The link a table QR encodes: the customer app's check-in screen with the signed table token. */
 export function tableOrderUrl(qrToken) {
@@ -52,6 +53,7 @@ export function TablesView() {
   const [selectedId, setSelectedId] = React.useState(null);
   const [adding, setAdding] = React.useState(false);
   const [filterState, setFilterState] = React.useState('all');
+  const [showUniversalQrModal, setShowUniversalQrModal] = React.useState(false);
 
   const tables = React.useMemo(() => {
     return (rawTables ?? []).map((t) => {
@@ -102,7 +104,14 @@ export function TablesView() {
         title="Tables & Digital QR Floor"
         subtitle="Manage seating layout, live occupancy, and print high-resolution customer table QR codes."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              size="sm"
+              onClick={() => setShowUniversalQrModal(true)}
+              className="rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+            >
+              <QrCode className="w-4 h-4 mr-1.5" /> Universal Standee Studio
+            </Button>
             <Button variant="secondary" size="sm" onClick={printAll} disabled={!tables?.length} className="rounded-xl font-bold shadow-2xs">
               <Printer className="w-4 h-4 mr-1.5" /> Print All QRs
             </Button>
@@ -112,6 +121,31 @@ export function TablesView() {
           </div>
         }
       />
+
+      {/* Universal 1-QR Multi-Print Standee Callout */}
+      <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+            <Sparkles className="w-5 h-5 text-emerald-200" />
+          </div>
+          <div>
+            <h4 className="font-extrabold text-sm sm:text-base tracking-tight">
+              1 Universal Standee for All Tables
+            </h4>
+            <p className="text-xs text-emerald-100 mt-0.5 max-w-xl">
+              Print a single acrylic standee for 20, 50, or 100 tables! Diners scan, your live customized web menu opens, and they pick their table number on-screen.
+            </p>
+          </div>
+        </div>
+
+        <Button
+          onClick={() => setShowUniversalQrModal(true)}
+          className="bg-white hover:bg-emerald-50 text-emerald-950 font-black text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 cursor-pointer"
+        >
+          <QrCode className="w-4 h-4 mr-1.5 text-emerald-600" />
+          Generate & Print Standee
+        </Button>
+      </div>
 
       {/* Filter and Occupancy Metrics Pill Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-alt/50 border border-border/80 p-2.5 rounded-2xl">
@@ -250,6 +284,21 @@ export function TablesView() {
       )}
 
       <AddTableDrawer open={adding} onClose={() => setAdding(false)} existing={tables ?? []} />
+
+      {/* Universal QR Standee Studio Modal */}
+      <UniversalQrStandeeModal
+        isOpen={showUniversalQrModal}
+        onClose={() => setShowUniversalQrModal(false)}
+        cafe={{
+          name: cafe?.name || 'The Good Food House',
+          tagline: cafe?.tagline || 'Scan to view Digital Menu & Order with AI Waiter',
+          slug: cafe?.slug || 'the-good-food-house',
+          city: cafe?.city || 'Bengaluru',
+          tables_count: tables?.length || 8,
+          email: cafe?.email || 'contact@goodfoodhouse.com',
+        }}
+        isAdmin={false}
+      />
     </div>
   );
 }

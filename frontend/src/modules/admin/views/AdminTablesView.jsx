@@ -13,12 +13,14 @@ import {
   Layers,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
 export function AdminTablesView() {
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [selectedCafeId, setSelectedCafeId] = useState(() => adminService.getRestaurantsSync()[0]?.id || '');
   const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
+  const [showUniversalModal, setShowUniversalModal] = useState(false);
 
   // Add Table Modal state
   const [showAddTableModal, setShowAddTableModal] = useState(false);
@@ -111,7 +113,14 @@ export function AdminTablesView() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            onClick={() => setShowUniversalModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" />
+            Generate Standee QR
+          </button>
           <button
             onClick={() => setShowAddTableModal(true)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs transition-colors cursor-pointer"
@@ -205,14 +214,14 @@ export function AdminTablesView() {
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 shrink-0 w-full md:w-auto">
           <button
-            onClick={() => showNotice(`Downloading Master Acrylic Standee PDF for ${currentCafe?.name}...`)}
+            onClick={() => setShowUniversalModal(true)}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-white text-zinc-950 hover:bg-zinc-100 shadow-md transition-all active:scale-95 cursor-pointer"
           >
-            <Download className="w-4 h-4" />
-            <span>Download Master Standee (PDF)</span>
+            <Sparkles className="w-4 h-4 text-emerald-600" />
+            <span>Customize & Generate Standee</span>
           </button>
           <a
-            href={`/user/welcome?cafe=${currentCafe?.slug || 'cafe_01'}`}
+            href={`/user/welcome?cafe=${currentCafe?.slug || 'the-good-food-house'}`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 shadow-xs transition-colors cursor-pointer"
@@ -418,6 +427,14 @@ export function AdminTablesView() {
           </div>
         </div>
       )}
+
+      {/* Admin Universal QR Standee Studio Modal */}
+      <UniversalQrStandeeModal
+        isOpen={showUniversalModal}
+        onClose={() => setShowUniversalModal(false)}
+        cafe={currentCafe}
+        isAdmin={true}
+      />
     </div>
   );
 }

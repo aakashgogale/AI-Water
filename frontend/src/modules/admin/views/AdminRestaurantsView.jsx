@@ -29,6 +29,7 @@ import {
   Star,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
 export function AdminRestaurantsView() {
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
@@ -42,6 +43,7 @@ export function AdminRestaurantsView() {
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [selectedCafe, setSelectedCafe] = useState(null);
   const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'kyc' | 'staff'
+  const [qrModalCafe, setQrModalCafe] = useState(null);
 
   // New Restaurant Registration Form State
   const [newCafe, setNewCafe] = useState({
@@ -412,6 +414,15 @@ export function AdminRestaurantsView() {
                     {/* Actions */}
                     <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {/* Generate QR Standee Modal */}
+                        <button
+                          onClick={() => setQrModalCafe(cafe)}
+                          className="p-1.5 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors cursor-pointer"
+                          title="Generate & Dispatch QR Standee"
+                        >
+                          <QrCode className="w-4 h-4" />
+                        </button>
+
                         {/* View Details Drawer */}
                         <button
                           onClick={() => {
@@ -760,6 +771,27 @@ export function AdminRestaurantsView() {
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {activeTab === 'tables' && (
                 <div className="space-y-4">
+                  {/* Universal Standee Callout */}
+                  <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <QrCode className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <div>
+                        <h4 className="text-xs font-bold text-emerald-950 dark:text-emerald-100">
+                          Universal QR Standee Kit
+                        </h4>
+                        <p className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                          1 QR code for all tables or custom table standees.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setQrModalCafe(selectedCafe)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer shrink-0"
+                    >
+                      Generate Standee
+                    </button>
+                  </div>
+
                   <div className="flex items-center justify-between">
                     <p className="text-xs text-zinc-500">
                       Each dining table is assigned a unique dine-in ordering QR code.
@@ -858,7 +890,15 @@ export function AdminRestaurantsView() {
             </div>
 
             {/* Drawer Footer */}
-            <div className="p-4 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
+            <div className="p-4 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setQrModalCafe(selectedCafe)}
+                className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                <QrCode className="w-4 h-4" />
+                Generate & Dispatch QR Standee
+              </button>
               <Link
                 to="/restaurant/orders"
                 className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-bold transition-colors"
@@ -870,6 +910,14 @@ export function AdminRestaurantsView() {
           </div>
         </div>
       )}
+
+      {/* Universal QR Standee Modal for Admin */}
+      <UniversalQrStandeeModal
+        isOpen={!!qrModalCafe}
+        onClose={() => setQrModalCafe(null)}
+        cafe={qrModalCafe}
+        isAdmin={true}
+      />
     </div>
   );
 }

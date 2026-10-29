@@ -50,6 +50,9 @@ export const restaurantRoutes = (
       <Route path="tables" element={<TablesView />} />
       <Route path="menu" element={<MenuView />} />
       <Route path="web-design" element={<StorefrontDesignerView />} />
+      <Route path="designer" element={<Navigate to="/restaurant/web-design" replace />} />
+      <Route path="storefront" element={<Navigate to="/restaurant/web-design" replace />} />
+      <Route path="qr" element={<Navigate to="/restaurant/tables" replace />} />
       <Route path="calls" element={<CallsView />} />
       <Route path="payments" element={<PaymentsView />} />
       <Route path="history" element={<HistoryView />} />

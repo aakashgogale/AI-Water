@@ -31,6 +31,7 @@ import {
   Search,
   Star,
   Info,
+  QrCode,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import {
@@ -38,6 +39,7 @@ import {
   DEFAULT_STOREFRONT_CONFIG,
 } from '@/shared/services/storefrontConfig';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
+import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
 const PRESET_THEMES = [
   {
@@ -110,6 +112,7 @@ export function StorefrontDesignerView() {
   const [activeTab, setActiveTab] = useState('branding'); // 'branding' | 'banners' | 'sections' | 'categories' | 'combos' | 'presets'
   const [previewScreen, setPreviewScreen] = useState('home'); // 'home' | 'menu' | 'welcome'
   const [saveToast, setSaveToast] = useState('');
+  const [showQrModal, setShowQrModal] = useState(false);
 
   // Banner editing state
   const [editingBannerId, setEditingBannerId] = useState(null);
@@ -318,6 +321,15 @@ export function StorefrontDesignerView() {
             <span>Reset Defaults</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setShowQrModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition active:scale-95 cursor-pointer"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Generate Live QR Standee</span>
+          </button>
+
           <a
             href="/user/home"
             target="_blank"
@@ -418,6 +430,15 @@ export function StorefrontDesignerView() {
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
               <span>1-Click Presets</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowQrModal(true)}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition whitespace-nowrap cursor-pointer border border-emerald-200 dark:border-emerald-800/60"
+            >
+              <QrCode className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>QR Standee Generator</span>
             </button>
           </div>
 
@@ -1473,12 +1494,41 @@ export function StorefrontDesignerView() {
               </div>
             </div>
 
-            <p className="text-center text-[11px] text-zinc-400 pt-1">
-              Changes update immediately in both simulator & live diner sessions.
-            </p>
+            <div className="pt-2 flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQrModal(true)}
+                className="w-full py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+              >
+                <QrCode className="w-4 h-4" />
+                <span>Generate Acrylic QR Standee</span>
+              </button>
+              <p className="text-center text-[11px] text-zinc-400">
+                Changes update immediately in both simulator & live diner sessions.
+              </p>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Universal QR Standee Modal for Restaurant */}
+      <UniversalQrStandeeModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        cafe={{
+          name: config.brandName || 'The Good Food House',
+          tagline: config.tagline || 'Scan to view Digital Menu & Order with AI Waiter',
+          slug: (config.brandName || 'The Good Food House')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/(^-|-$)+/g, ''),
+          city: 'Bengaluru',
+          tables_count: 8,
+          email: 'contact@goodfoodhouse.com',
+        }}
+        storefrontConfig={config}
+        isAdmin={false}
+      />
     </div>
   );
 }
