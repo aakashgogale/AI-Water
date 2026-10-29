@@ -35,7 +35,12 @@ import {
   Phone,
   Mail,
   Lock,
+  Printer,
+  Download,
+  ExternalLink,
+  Layers,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { Button } from '@/shared/ui/button';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
 import { cn } from '@/shared/lib/cn';
@@ -43,6 +48,7 @@ import { usePanelAuth, errorMessage } from '../api/client';
 import { registerOwnerRequest } from '../api/hooks';
 import { adminService } from '@/modules/admin/services/adminService';
 import { storefrontConfigService } from '@/shared/services/storefrontConfig';
+import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
 const CUISINE_OPTIONS = [
   { id: 'Cafe & Beverages', label: 'Cafe & Beverages', icon: Coffee },
@@ -130,6 +136,9 @@ export function RestaurantRegisterView() {
   const [showPassword, setShowPassword] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
+  const [showStandeeModal, setShowStandeeModal] = useState(false);
+  const [step5QrUrl, setStep5QrUrl] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Form State
   const [form, setForm] = useState({
@@ -317,6 +326,96 @@ export function RestaurantRegisterView() {
 
   const brandInitials = form.cafe_name ? form.cafe_name.substring(0, 2).toUpperCase() : 'CA';
 
+  const cafeSlug = (form.cafe_name || 'crsuh-coffe')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)+/g, '');
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://caffeai.com';
+  const liveDinerUrl = `${origin}/user/welcome?cafe=${encodeURIComponent(cafeSlug)}`;
+
+  React.useEffect(() => {
+    let active = true;
+    const targetUrl = `${origin}/user/welcome?cafe=${encodeURIComponent(cafeSlug)}&table=1`;
+    QRCode.toDataURL(targetUrl, {
+      width: 400,
+      margin: 1.5,
+      color: { dark: '#111827', light: '#FFFFFF' },
+      errorCorrectionLevel: 'H',
+    })
+      .then((url) => {
+        if (active) setStep5QrUrl(url);
+      })
+      .catch(() => {
+        if (active) {
+          setStep5QrUrl(
+            `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(targetUrl)}`
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [step, form.cafe_name, cafeSlug, origin]);
+
+  const handleCopyDinerLink = async () => {
+    try {
+      await navigator.clipboard.writeText(liveDinerUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePrintStandees = () => {
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const tableCount = Math.min(Number(form.tables_count) || 8, 20);
+    const cards = Array.from({ length: tableCount }, (_, i) => {
+      const tblNum = i + 1;
+      const url = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+        `${origin}/user/welcome?cafe=${cafeSlug}&table=${tblNum}`
+      )}`;
+      return `
+        <div class="card">
+          <div class="brand">${form.cafe_name || 'Restaurant'}</div>
+          <div class="tagline">${form.tagline || 'Scan to view Digital Menu & Order'}</div>
+          <img src="${url}" class="qr" />
+          <div class="table">TABLE ${tblNum}</div>
+          <div class="guide">1. Point Camera • 2. Pick Dishes • 3. Instant UPI</div>
+        </div>
+      `;
+    }).join('');
+
+    win.document.write(`
+      <!doctype html>
+      <html>
+        <head>
+          <title>${form.cafe_name || 'FoodGo'} - Standees</title>
+          <style>
+            body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #fff; }
+            .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+            .card {
+              border: 2px solid #111827; border-radius: 20px; padding: 28px 20px;
+              text-align: center; break-inside: avoid;
+            }
+            .brand { font-size: 22px; font-weight: 900; color: #111827; }
+            .tagline { font-size: 11px; color: #6b7280; margin: 6px 0 16px; }
+            .qr { width: 190px; height: 190px; margin: 0 auto; display: block; border-radius: 12px; }
+            .table { font-size: 20px; font-weight: 900; color: #d97706; margin-top: 14px; letter-spacing: 1px; }
+            .guide { font-size: 10px; color: #9ca3af; margin-top: 6px; font-weight: 600; }
+            @media print { body { padding: 0; } }
+          </style>
+        </head>
+        <body>
+          <div class="grid">${cards}</div>
+          <script>window.onload = () => window.print();<\/script>
+        </body>
+      </html>
+    `);
+    win.document.close();
+  };
+
   return (
     <div className="min-h-screen bg-[#f8f9fa] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 flex flex-col justify-between selection:bg-amber-500 selection:text-zinc-950 font-sans">
       {/* Top Navbar matching Reference UI */}
@@ -380,63 +479,329 @@ export function RestaurantRegisterView() {
           </div>
         )}
 
-        {/* STEP 5: CELEBRATORY SUCCESS SCREEN */}
+        {/* STEP 5: CELEBRATORY SUCCESS & PARTNER LAUNCHPAD */}
         {step === 5 ? (
-          <div className="max-w-xl mx-auto my-8 bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-3xl p-8 sm:p-10 shadow-xl text-center space-y-6 animate-in zoom-in-95">
-            <div className="w-20 h-20 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center mx-auto shadow-inner">
-              <CheckCircle className="w-10 h-10 stroke-[2.5]" />
+          <div className="space-y-7 animate-in fade-in duration-300 max-w-6xl mx-auto">
+            {/* Top Celebration Banner */}
+            <div className="bg-gradient-to-r from-amber-50 via-white to-emerald-50 dark:from-zinc-900 dark:via-zinc-900 dark:to-zinc-800 border border-amber-200/80 dark:border-zinc-800 rounded-3xl p-6 sm:p-8 shadow-xs relative overflow-hidden flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
+              <div className="space-y-2 max-w-2xl">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 font-extrabold text-[10px] uppercase tracking-wider">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                    PARTNER APPLICATION APPROVED & LIVE
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100/80 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300 font-black text-[10px] uppercase tracking-wider">
+                    <Crown className="w-3 h-3 text-amber-600" />
+                    {(form.plan || 'pro').toUpperCase()} PLAN
+                  </span>
+                </div>
+
+                <h1 className="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-zinc-100 tracking-tight">
+                  Welcome to FoodGo, {form.cafe_name || 'Your Restaurant'}! 🎉
+                </h1>
+                <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
+                  Your restaurant is now provisioned with {form.tables_count || 8} Smart QR Dining Tables, live digital storefront, and AI Waiter engine. Diners can immediately scan and order.
+                </p>
+
+                {/* Diner Live URL pill */}
+                <div className="pt-1 flex items-center gap-2 flex-wrap text-xs">
+                  <span className="text-[11px] font-bold text-zinc-500">Live Diner Web:</span>
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-mono text-[11px] text-zinc-800 dark:text-zinc-200">
+                    <span className="truncate max-w-[260px]">{liveDinerUrl}</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyDinerLink}
+                      className="text-amber-600 hover:text-amber-700 font-bold text-[10px] uppercase cursor-pointer"
+                    >
+                      {copiedLink ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                  <a
+                    href={liveDinerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 hover:underline"
+                  >
+                    <span>Test Scan</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Top Quick Actions */}
+              <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 w-full md:w-auto shrink-0">
+                <Button
+                  onClick={() => navigate('/restaurant/orders', { replace: true })}
+                  className="py-3 px-5 font-extrabold text-xs bg-[#111827] text-white hover:bg-black shadow-md cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <span>Launch Live Orders KDS</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Button>
+                <button
+                  type="button"
+                  onClick={() => setShowStandeeModal(true)}
+                  className="py-2.5 px-4 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer flex items-center justify-center gap-2"
+                >
+                  <QrCode className="w-4 h-4" />
+                  <span>Customize Standees</span>
+                </button>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                APPLICATION SUBMITTED & LIVE
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-zinc-100 tracking-tight">
-                Welcome, {form.cafe_name}!
-              </h2>
-              <p className="text-xs sm:text-sm text-zinc-500 max-w-md mx-auto">
-                Your restaurant is now provisioned on the FoodGo platform with {form.tables_count} QR Dining Tables and AI Waiter engine.
-              </p>
-            </div>
+            {/* 2-Column Main Presentation */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+              {/* Left Column (7 cols): Storefront Brand & Credentials */}
+              <div className="lg:col-span-7 space-y-6">
+                {/* Real Restaurant Hero Card */}
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-3xl p-5 shadow-xs space-y-4">
+                  {/* Photo Banner with Real Cafe Interior */}
+                  <div className="relative w-full h-52 sm:h-60 rounded-2xl overflow-hidden bg-zinc-950 select-none shadow-md">
+                    <img
+                      src="/assets/restaurant_hero_banner.jpg"
+                      alt={form.cafe_name}
+                      className="w-full h-full object-cover object-center"
+                      onError={(e) => {
+                        e.target.src = 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&auto=format&fit=crop&q=80';
+                      }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20 pointer-events-none" />
 
-            {/* Quick Credentials & Overview Box */}
-            <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/60 text-left text-xs space-y-2.5">
-              <div className="flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
-                <span className="font-bold text-zinc-700 dark:text-zinc-300">Registered Owner</span>
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">{form.name}</span>
-              </div>
-              <div className="flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
-                <span className="font-bold text-zinc-700 dark:text-zinc-300">Owner Login Email</span>
-                <span className="font-mono text-zinc-900 dark:text-zinc-100">{form.email}</span>
-              </div>
-              <div className="flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
-                <span className="font-bold text-zinc-700 dark:text-zinc-300">SaaS Plan Tier</span>
-                <span className="font-bold uppercase text-amber-600">{form.plan} Plan</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-zinc-700 dark:text-zinc-300">Master QR & Table 1 Standee</span>
-                <span className="text-emerald-600 font-bold flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" /> Generated Ready
-                </span>
-              </div>
-            </div>
+                    {/* Top floating badges */}
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between z-10">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 backdrop-blur-md text-[10px] font-black uppercase tracking-wider text-zinc-900 shadow-xs">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        LIVE STOREFRONT ACTIVE
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-400 text-zinc-950 font-black text-[10px] uppercase tracking-wider shadow-xs">
+                        <Crown className="w-3 h-3" />
+                        VERIFIED PARTNER
+                      </span>
+                    </div>
 
-            <div className="pt-2 flex flex-col sm:flex-row gap-3">
-              <Button
-                fullWidth
-                onClick={() => navigate('/restaurant/orders', { replace: true })}
-                className="py-3 font-extrabold text-sm bg-[#111827] text-white hover:bg-black shadow-md cursor-pointer"
-              >
-                Launch Live Orders Dashboard ➔
-              </Button>
-              <Button
-                variant="secondary"
-                fullWidth
-                onClick={() => navigate('/restaurant/web-design', { replace: true })}
-                className="py-3 font-bold text-sm cursor-pointer"
-              >
-                Open User Web Customizer
-              </Button>
+                    {/* In-Image Restaurant Identity */}
+                    <div className="absolute bottom-4 left-4 right-4 flex items-center gap-3.5 z-10">
+                      <div className="w-14 h-14 rounded-2xl bg-amber-400 text-zinc-950 font-black text-2xl flex items-center justify-center shadow-lg border-2 border-white shrink-0">
+                        {brandInitials}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <h2 className="font-black text-xl text-white tracking-tight leading-tight truncate drop-shadow-sm">
+                          {form.cafe_name || 'Crsuh Coffe'}
+                        </h2>
+                        <p className="text-xs text-zinc-200 line-clamp-1 mt-0.5 drop-shadow-xs">
+                          {form.tagline || 'Artisan Bistro & Handcrafted Dining'}
+                        </p>
+                        <span className="text-[11px] text-amber-300 font-semibold flex items-center gap-1 mt-1 drop-shadow-xs">
+                          <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <span>{form.area || 'Indiranagar'}, {form.city || 'Bengaluru'}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Selected Cuisines Chips */}
+                  <div className="flex items-center gap-2 flex-wrap pt-1">
+                    {(form.cuisine || ['Cafe & Beverages', 'Artisan Burgers & Wraps']).map((c) => (
+                      <span
+                        key={c}
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60"
+                      >
+                        <Coffee className="w-3.5 h-3.5 text-amber-600" />
+                        <span>{c}</span>
+                      </span>
+                    ))}
+                  </div>
+
+                  {/* 4 Metric Stats Tiles */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <span className="text-[10px] font-bold text-zinc-400 uppercase block">Tables</span>
+                      <span className="text-xs font-black text-zinc-900 dark:text-zinc-100 block mt-0.5">
+                        {form.tables_count || 8} QR Tables
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <span className="text-[10px] font-bold text-zinc-400 uppercase block">Operating</span>
+                      <span className="text-xs font-black text-zinc-900 dark:text-zinc-100 block mt-0.5">
+                        {form.opening_time} - {form.closing_time}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <span className="text-[10px] font-bold text-zinc-400 uppercase block">Plan</span>
+                      <span className="text-xs font-black text-amber-600 uppercase block mt-0.5">
+                        {form.plan} Plan
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <span className="text-[10px] font-bold text-zinc-400 uppercase block">Payouts</span>
+                      <span className="text-xs font-black text-emerald-600 block mt-0.5 truncate" title={form.upi_id}>
+                        {form.upi_id ? 'UPI Configured' : 'Direct UPI'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Account Credentials Box */}
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-3xl p-6 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-3">
+                    <div>
+                      <h3 className="font-extrabold text-sm text-zinc-900 dark:text-zinc-100">
+                        Owner Login & Store Credentials
+                      </h3>
+                      <p className="text-xs text-zinc-400 mt-0.5">
+                        Use these credentials to manage your live dining floor and staff.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      ACTIVE
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <span className="text-[10px] font-bold text-zinc-400 block uppercase">Registered Owner</span>
+                      <span className="font-bold text-zinc-900 dark:text-zinc-100 block mt-0.5">{form.name}</span>
+                    </div>
+                    <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/60">
+                      <span className="text-[10px] font-bold text-zinc-400 block uppercase">Owner Login Email</span>
+                      <span className="font-mono font-bold text-zinc-900 dark:text-zinc-100 block mt-0.5 truncate">{form.email}</span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 flex flex-col sm:flex-row gap-3">
+                    <Button
+                      fullWidth
+                      onClick={() => navigate('/restaurant/orders', { replace: true })}
+                      className="py-3 font-extrabold text-xs bg-[#111827] text-white hover:bg-black shadow-md cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span>Go to Live Orders KDS</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      fullWidth
+                      onClick={() => navigate('/restaurant/web-design', { replace: true })}
+                      className="py-3 font-bold text-xs cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span>Customize User Web</span>
+                      <Layers className="w-3.5 h-3.5 text-amber-500" />
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column (5 cols): Live Standee Mockup & Launch Guide */}
+              <div className="lg:col-span-5 space-y-6">
+                {/* Physical Acrylic Standee Card */}
+                <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-3xl p-5 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <QrCode className="w-4 h-4 text-emerald-600" />
+                      <h3 className="font-extrabold text-sm text-zinc-900 dark:text-zinc-100">
+                        Table 1 Smart Standee Preview
+                      </h3>
+                    </div>
+                    <span className="text-[10px] font-extrabold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                      READY TO PRINT
+                    </span>
+                  </div>
+
+                  {/* Realistic Acrylic Standee Mockup */}
+                  <div className="p-5 rounded-2xl bg-gradient-to-b from-zinc-50 via-white to-zinc-50 dark:from-zinc-800/80 dark:to-zinc-800/40 border-2 border-zinc-300 dark:border-zinc-700 shadow-md text-center space-y-3 relative overflow-hidden max-w-[280px] mx-auto">
+                    {/* Top Standee Header */}
+                    <div className="space-y-1">
+                      <div className="w-10 h-10 rounded-xl bg-amber-400 text-zinc-950 font-black text-sm flex items-center justify-center mx-auto shadow-xs border border-white">
+                        {brandInitials}
+                      </div>
+                      <h4 className="font-black text-sm text-zinc-900 dark:text-zinc-100 tracking-tight">
+                        {form.cafe_name || 'Crsuh Coffe'}
+                      </h4>
+                      <p className="text-[10px] text-zinc-400 font-medium line-clamp-1">
+                        {form.tagline || 'Scan to view Digital Menu & Order'}
+                      </p>
+                    </div>
+
+                    {/* QR Code Container */}
+                    <div className="p-3 bg-white rounded-xl border border-zinc-200/90 shadow-sm w-44 h-44 mx-auto flex items-center justify-center">
+                      {step5QrUrl ? (
+                        <img src={step5QrUrl} alt="Table QR Code" className="w-full h-full object-contain" />
+                      ) : (
+                        <div className="w-full h-full bg-zinc-100 flex items-center justify-center text-zinc-400 text-xs">
+                          Generating QR...
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Table Badge */}
+                    <div className="inline-block px-3 py-1 rounded-lg bg-zinc-900 text-white dark:bg-white dark:text-zinc-950 text-xs font-black tracking-widest uppercase">
+                      TABLE 1 • GROUND FLOOR
+                    </div>
+
+                    {/* Diner 3 Steps */}
+                    <div className="grid grid-cols-3 gap-1 pt-1 text-[9px] text-zinc-500 font-medium border-t border-zinc-100 dark:border-zinc-700/60">
+                      <div>1. Scan</div>
+                      <div>2. Order</div>
+                      <div>3. Instant Pay</div>
+                    </div>
+                  </div>
+
+                  {/* Standee Action Buttons */}
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowStandeeModal(true)}
+                      className="py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Standee Studio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePrintStandees}
+                      className="py-2.5 px-3 rounded-xl font-bold text-xs bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 shadow-2xs transition cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Printer className="w-3.5 h-3.5 text-zinc-500" />
+                      <span>Print Standees</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Partner Launch Roadmap */}
+                <div className="bg-[#f0fdf4]/60 dark:bg-zinc-900 border border-emerald-200/80 dark:border-emerald-950/60 rounded-3xl p-5 shadow-xs space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <h4 className="font-extrabold text-xs text-zinc-900 dark:text-zinc-100 tracking-tight">
+                      3-Step Floor Launch Checklist:
+                    </h4>
+                  </div>
+
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-zinc-600 dark:text-zinc-400">
+                        <strong className="text-zinc-900 dark:text-zinc-200">1. Print Standees:</strong> Print acrylic standees for tables 1 to {form.tables_count || 8} using Standee Studio.
+                      </p>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-zinc-600 dark:text-zinc-400">
+                        <strong className="text-zinc-900 dark:text-zinc-200">2. Add Menu Specials:</strong> Upload dishes and customize photos in Menu Catalog.
+                      </p>
+                    </div>
+
+                    <div className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <p className="text-zinc-600 dark:text-zinc-400">
+                        <strong className="text-zinc-900 dark:text-zinc-200">3. Kitchen Tablet Ready:</strong> Keep Live Orders KDS screen open for incoming table chimes.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         ) : (
@@ -1225,6 +1590,22 @@ export function RestaurantRegisterView() {
           </div>
         )}
       </main>
+
+      {/* Standee Studio Customizer Modal */}
+      <UniversalQrStandeeModal
+        isOpen={showStandeeModal}
+        onClose={() => setShowStandeeModal(false)}
+        cafe={{
+          name: form.cafe_name || 'Restaurant',
+          slug: cafeSlug,
+          tagline: form.tagline || 'Scan to view Digital Menu & Order',
+          tables_count: Number(form.tables_count) || 8,
+        }}
+        storefrontConfig={{
+          brandName: form.cafe_name,
+          tagline: form.tagline,
+        }}
+      />
 
       {/* Footer matching reference UI */}
       <footer className="border-t border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 mt-10">
