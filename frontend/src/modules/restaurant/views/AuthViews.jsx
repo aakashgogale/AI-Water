@@ -40,18 +40,17 @@ function useCompleteLogin() {
 }
 
 /**
- * 3D Waiter Auth & Onboarding Layout Shell
- * Faithfully matches the modern pastel card reference:
- * - Left Panel: Soft pastel lavender/periwinkle (#8b9af3) with editorial serif heading,
- *   subtle subtitle, 3D clay restaurant waiter character, and bottom social links.
- * - Right Panel: Crisp white curved card (rounded-l-[44px]) with editorial serif title,
- *   subtitle, clean 2-column input fields, and matching pastel primary button.
+ * Full-Screen 3D Waiter Auth & Onboarding Experience
+ * - Edge-to-edge full viewport (w-full min-h-screen lg:h-screen lg:overflow-hidden)
+ * - Left Panel (50%): Full-bleed pastel lavender/periwinkle gradient (#96a0f5 -> #6973da)
+ *   with large serif typography, generous negative space, and seamless 3D Waiter character.
+ * - Right Panel (50%): Full-bleed crisp white container with gentle organic curved left boundary
+ *   (rounded-l-[48px]), vertically centered editorial form, and smooth in-place toggle between Sign In and Sign Up.
  */
 export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
   const complete = useCompleteLogin();
   const { session, hydrated, hydrate, login } = usePanelAuth();
   const navigate = useNavigate();
-  const location = useLocation();
 
   const isSignUp = mode === 'register';
 
@@ -59,7 +58,7 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
   const [loginEmail, setLoginEmail] = React.useState('');
   const [loginPassword, setLoginPassword] = React.useState('');
 
-  // Sign up state matching reference fields
+  // Sign up state
   const [regForm, setRegForm] = React.useState({
     cafeName: '',
     ownerName: '',
@@ -240,440 +239,437 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#eceff8] dark:bg-[#0c0e17] flex items-center justify-center p-3 sm:p-6 lg:p-10 font-sans selection:bg-[#8596f5] selection:text-white">
-      {/* Main Elevated Card matching the exact reference UI */}
-      <div className="w-full max-w-[1080px] bg-white dark:bg-zinc-900 rounded-[38px] shadow-2xl shadow-indigo-950/10 border border-white/80 dark:border-zinc-800/80 overflow-hidden flex flex-col lg:flex-row relative transition-all">
-        {/* ===================== LEFT PANEL: 3D WAITER HERO ===================== */}
-        <aside className="lg:w-[48%] bg-gradient-to-b from-[#8f9df7] via-[#8596f5] to-[#7889eb] text-white p-8 sm:p-10 lg:p-12 flex flex-col justify-between relative overflow-hidden select-none min-h-[460px] lg:min-h-[640px]">
-          {/* Subtle soft lighting glows */}
-          <div className="absolute top-0 right-0 w-80 h-80 bg-white/15 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute bottom-0 left-0 w-72 h-72 bg-indigo-900/10 rounded-full blur-2xl pointer-events-none" />
+    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#96a0f5] dark:bg-zinc-950 font-sans selection:bg-[#8594ef] selection:text-white lg:h-screen lg:overflow-hidden">
+      {/* ===================== LEFT FULL-BLEED PANEL: 3D WAITER HERO ===================== */}
+      <aside className="lg:w-[48%] xl:w-[46%] h-full min-h-[480px] lg:min-h-screen bg-gradient-to-b from-[#96a0f5] via-[#8594ef] to-[#6973da] text-white p-8 sm:p-12 lg:p-16 xl:p-20 flex flex-col justify-between relative overflow-hidden select-none shrink-0">
+        {/* Soft background ambient lighting */}
+        <div className="absolute top-0 right-0 w-[460px] h-[460px] bg-white/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-indigo-950/15 rounded-full blur-3xl pointer-events-none" />
 
-          {/* Top Brand Name */}
-          <div className="relative z-10 flex items-center justify-between">
-            <Link to="/" className="flex items-center gap-2 group">
-              <span className="font-serif text-2xl tracking-wide font-normal text-white drop-shadow-xs">
-                FoodGo
-              </span>
-            </Link>
-            <span className="text-[11px] font-semibold text-white/90 px-3 py-1 rounded-full bg-white/20 backdrop-blur-md">
-              Restaurant OS
+        {/* Top Brand Name */}
+        <div className="relative z-10 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-2 group">
+            <span className="font-serif text-3xl sm:text-4xl tracking-wide font-normal text-white drop-shadow-xs">
+              FoodGo
             </span>
-          </div>
+          </Link>
+          <span className="text-xs font-semibold text-white/95 px-3.5 py-1.5 rounded-full bg-white/20 backdrop-blur-md shadow-xs">
+            Restaurant OS
+          </span>
+        </div>
 
-          {/* Hero Headline & Subtitle matching 'Design Academy' style */}
-          <div className="relative z-10 my-2 lg:my-0 pt-4">
-            <h2 className="font-serif text-3xl sm:text-4xl lg:text-[42px] text-white font-normal leading-[1.15] tracking-tight drop-shadow-xs">
-              Smart Dining<br />Academy
-            </h2>
-            <p className="mt-2.5 text-xs sm:text-[13px] text-indigo-100/90 leading-relaxed max-w-sm font-light">
-              AI Table Waiter, Realtime Kitchen KDS chimes, and One-Tap QR Standees built for modern cafes and restaurants.
-            </p>
-          </div>
+        {/* Hero Headline & Subtitle matching 'Design Academy' style */}
+        <div className="relative z-10 my-3 lg:my-0 pt-4">
+          <h2 className="font-serif text-4xl sm:text-5xl lg:text-[52px] xl:text-[58px] text-white font-normal leading-[1.12] tracking-tight drop-shadow-xs">
+            Smart Dining<br />Academy
+          </h2>
+          <p className="mt-3.5 text-xs sm:text-sm lg:text-[15px] text-indigo-100/90 leading-relaxed max-w-md font-light">
+            AI Table Waiter, Realtime Kitchen KDS chimes, and One-Tap QR Standees built for modern cafes and restaurants.
+          </p>
+        </div>
 
-          {/* Center 3D Waiter Character Illustration */}
-          <div className="relative z-10 my-auto py-2 flex items-center justify-center">
-            <div className="relative group">
-              <img
-                src="/assets/waiter_3d_hero.png"
-                alt="3D Restaurant Waiter Character"
-                className="w-full max-w-[270px] sm:max-w-[310px] lg:max-w-[340px] h-auto object-contain drop-shadow-[0_20px_35px_rgba(30,41,89,0.35)] transition-transform duration-500 group-hover:scale-[1.03]"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fallback = e.currentTarget.nextElementSibling;
-                  if (fallback) fallback.style.display = 'flex';
-                }}
-              />
-              {/* Fallback stylized 3D avatar */}
-              <div
-                style={{ display: 'none' }}
-                className="w-56 h-56 rounded-full bg-white/20 backdrop-blur-md flex-col items-center justify-center p-6 text-center text-white"
-              >
-                <ChefHat className="w-16 h-16 stroke-[1.5] mb-2" />
-                <span className="font-serif text-lg">FoodGo Waiter</span>
-              </div>
+        {/* Center 3D Waiter Character Illustration (Seamlessly blended, zero square border) */}
+        <div className="relative z-10 my-auto py-2 flex items-center justify-center">
+          <div className="relative group flex items-center justify-center">
+            <img
+              src="/assets/waiter_3d_hero.png"
+              alt="3D Restaurant Waiter Character"
+              className="w-full max-w-[280px] sm:max-w-[340px] lg:max-w-[390px] xl:max-w-[440px] h-auto object-contain drop-shadow-[0_25px_40px_rgba(25,35,80,0.35)] transition-transform duration-500 group-hover:scale-[1.03]"
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+                const fallback = e.currentTarget.nextElementSibling;
+                if (fallback) fallback.style.display = 'flex';
+              }}
+            />
+            {/* Fallback stylized avatar */}
+            <div
+              style={{ display: 'none' }}
+              className="w-64 h-64 rounded-full bg-white/20 backdrop-blur-md flex-col items-center justify-center p-6 text-center text-white"
+            >
+              <ChefHat className="w-20 h-20 stroke-[1.5] mb-2" />
+              <span className="font-serif text-xl">FoodGo Waiter</span>
             </div>
           </div>
+        </div>
 
-          {/* Bottom subtle footer */}
-          <div className="relative z-10 pt-4 flex items-center justify-between text-[11px] text-indigo-100/80 font-light tracking-wide">
-            <span>Instagram/Facebook</span>
-            <span>FoodGo Partner Network</span>
-          </div>
-        </aside>
+        {/* Bottom subtle footer */}
+        <div className="relative z-10 pt-4 flex items-center justify-between text-xs sm:text-sm text-indigo-100/80 font-light tracking-wide">
+          <span>Instagram/Facebook</span>
+          <span>FoodGo Partner Network</span>
+        </div>
+      </aside>
 
-        {/* ===================== RIGHT PANEL: CRISP CURVED FORM ===================== */}
-        <main className="lg:w-[52%] bg-white dark:bg-zinc-900 p-8 sm:p-10 lg:p-12 flex flex-col justify-center relative lg:rounded-l-[44px] shadow-[-14px_0_35px_rgba(0,0,0,0.03)]">
-          <ThemeToggle className="absolute top-6 right-6" />
+      {/* ===================== RIGHT FULL-BLEED PANEL: CRISP CURVED FORM ===================== */}
+      <main className="lg:w-[52%] xl:w-[54%] h-full min-h-screen bg-white dark:bg-zinc-950 p-6 sm:p-12 lg:p-16 xl:p-24 flex flex-col justify-center relative lg:rounded-l-[48px] shadow-[-20px_0_50px_rgba(0,0,0,0.06)] overflow-y-auto">
+        <ThemeToggle className="absolute top-6 right-6 sm:top-8 sm:right-8" />
 
-          {/* If Onboarding Succeeded: Show Celebratory Standee Preview */}
-          {onboardSuccess ? (
-            <div className="w-full max-w-md mx-auto space-y-5 animate-in fade-in duration-300">
-              <div className="text-center space-y-1.5">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-xs">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
-                <h2 className="font-serif text-2xl text-zinc-900 dark:text-zinc-100">
-                  Welcome, {onboardSuccess.cafe_name}!
-                </h2>
-                <p className="text-xs text-zinc-500">
-                  Your restaurant is live with {onboardSuccess.tables_count || 8} tables and AI Waiter engine.
-                </p>
+        {/* If Onboarding Succeeded: Show Celebratory Standee Preview */}
+        {onboardSuccess ? (
+          <div className="w-full max-w-lg mx-auto space-y-6 animate-in fade-in duration-300">
+            <div className="text-center space-y-2">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-xs">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <h2 className="font-serif text-3xl text-zinc-900 dark:text-zinc-100">
+                Welcome, {onboardSuccess.cafe_name}!
+              </h2>
+              <p className="text-xs sm:text-sm text-zinc-500">
+                Your restaurant is live on MongoDB Atlas with {onboardSuccess.tables_count || 8} tables and AI Waiter engine.
+              </p>
+            </div>
+
+            {/* Standee Preview Box */}
+            <div className="p-5 rounded-3xl bg-[#fafafa] dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-center space-y-3.5 shadow-xs">
+              <span className="text-[11px] font-bold text-zinc-400 uppercase tracking-widest block">
+                Table 1 Smart Standee Preview
+              </span>
+              <div className="w-44 h-44 bg-white p-3 rounded-2xl border border-zinc-200 mx-auto shadow-xs flex items-center justify-center">
+                {step5QrUrl ? (
+                  <img src={step5QrUrl} alt="Table 1 QR" className="w-full h-full object-contain" />
+                ) : (
+                  <span className="text-xs text-zinc-400">Loading QR…</span>
+                )}
+              </div>
+              <div className="inline-block px-3.5 py-1.5 rounded-xl bg-zinc-900 text-white text-xs font-black uppercase tracking-wider">
+                TABLE 1 • GROUND FLOOR
               </div>
 
-              {/* Standee Preview Box */}
-              <div className="p-4 rounded-2xl bg-[#fafafa] dark:bg-zinc-800/50 border border-zinc-200/90 dark:border-zinc-700/80 text-center space-y-3">
-                <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">
-                  Table 1 Standee Preview
-                </span>
-                <div className="w-40 h-40 bg-white p-2.5 rounded-xl border border-zinc-200 mx-auto shadow-2xs flex items-center justify-center">
-                  {step5QrUrl ? (
-                    <img src={step5QrUrl} alt="Table 1 QR" className="w-full h-full object-contain" />
-                  ) : (
-                    <span className="text-xs text-zinc-400">Loading QR…</span>
-                  )}
-                </div>
-                <div className="inline-block px-3 py-1 rounded-lg bg-zinc-900 text-white text-[11px] font-black uppercase tracking-wider">
-                  TABLE 1 • GROUND FLOOR
-                </div>
-
-                <div className="pt-2 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowStandeeModal(true)}
-                    className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                    <span>Standee Studio</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePrintStandees}
-                    className="py-2 px-3 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 text-xs font-bold shadow-2xs transition cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Printer className="w-3.5 h-3.5 text-zinc-500" />
-                    <span>Print Standees</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Live Link & Launch Actions */}
-              <div className="space-y-3 pt-2">
-                <div className="p-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-200/80 dark:border-zinc-700/60 flex items-center justify-between text-xs">
-                  <span className="font-mono text-[11px] text-zinc-700 dark:text-zinc-300 truncate max-w-[220px]">
-                    {liveDinerUrl}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopyDinerLink}
-                    className="text-[#7c8df6] font-bold text-[11px] uppercase cursor-pointer"
-                  >
-                    {copiedLink ? 'Copied!' : 'Copy'}
-                  </button>
-                </div>
-
+              <div className="pt-2 flex items-center justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => navigate('/restaurant/orders', { replace: true })}
-                  className="w-full py-3.5 px-6 rounded-2xl bg-[#111827] text-white hover:bg-black font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => setShowStandeeModal(true)}
+                  className="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs transition cursor-pointer flex items-center gap-1.5"
                 >
-                  <span>Launch Live Orders KDS</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Standee Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintStandees}
+                  className="py-2.5 px-4 rounded-xl bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 text-xs font-bold shadow-2xs transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>Print Standees</span>
                 </button>
               </div>
             </div>
-          ) : (
-            <div className="w-full max-w-md mx-auto">
-              {/* Header: Serif Welcome Title + Subtitle */}
-              <header className="mb-6">
-                <h1 className="font-serif text-[28px] sm:text-[34px] text-zinc-900 dark:text-zinc-50 font-normal tracking-tight">
-                  Welcome to FoodGo.
-                </h1>
-                <p className="text-zinc-400 text-xs sm:text-sm mt-1 font-light">
-                  {isSignUp ? "Let's help you get started." : 'Sign in to your restaurant dashboard & KDS.'}
-                </p>
 
-                {/* Mode Switcher Link */}
-                <div className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
-                  {isSignUp ? (
-                    <>
-                      Already have an account?{' '}
-                      <button
-                        type="button"
-                        onClick={() => (onToggleMode ? onToggleMode('login') : navigate('/restaurant/login'))}
-                        className="text-[#7c8df6] font-semibold hover:underline cursor-pointer"
-                      >
-                        Log in
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      Don&apos;t have an account?{' '}
-                      <button
-                        type="button"
-                        onClick={() => (onToggleMode ? onToggleMode('register') : navigate('/restaurant/register'))}
-                        className="text-[#7c8df6] font-semibold hover:underline cursor-pointer"
-                      >
-                        Sign Up
-                      </button>
-                    </>
-                  )}
-                </div>
-              </header>
+            {/* Live Link & Launch Actions */}
+            <div className="space-y-3 pt-2">
+              <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 flex items-center justify-between text-xs">
+                <span className="font-mono text-xs text-zinc-700 dark:text-zinc-300 truncate max-w-[280px]">
+                  {liveDinerUrl}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyDinerLink}
+                  className="text-[#8594ef] font-bold text-xs uppercase cursor-pointer"
+                >
+                  {copiedLink ? 'Copied!' : 'Copy'}
+                </button>
+              </div>
 
-              {/* Error Message */}
-              {error && (
-                <div className="mb-5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs font-semibold text-rose-700 dark:text-rose-300 animate-in fade-in">
-                  {error}
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => navigate('/restaurant/orders', { replace: true })}
+                className="w-full py-4 px-6 rounded-2xl bg-[#111827] text-white hover:bg-black font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>Launch Live Orders KDS</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="w-full max-w-lg mx-auto">
+            {/* Header: Serif Welcome Title + Subtitle */}
+            <header className="mb-7">
+              <h1 className="font-serif text-3xl sm:text-4xl lg:text-[42px] text-zinc-900 dark:text-zinc-50 font-normal tracking-tight leading-tight">
+                Welcome to FoodGo.
+              </h1>
+              <p className="text-zinc-400 text-sm sm:text-base mt-1.5 font-light">
+                {isSignUp ? "Let's help you get started." : 'Sign in to your restaurant dashboard & KDS.'}
+              </p>
 
-              {/* Form */}
-              {isSignUp ? (
-                /* ================= SIGN UP / ONBOARDING FORM ================= */
-                <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
-                  {/* Row 1: Restaurant Name & Owner Name */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Restaurant Name"
-                        value={regForm.cafeName}
-                        onChange={(e) => setRegForm({ ...regForm, cafeName: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                    </div>
-                    <div>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Owner Name"
-                        value={regForm.ownerName}
-                        onChange={(e) => setRegForm({ ...regForm, ownerName: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Row 2: Phone & Email */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <input
-                        type="tel"
-                        required
-                        maxLength={10}
-                        placeholder="Phone"
-                        value={regForm.phone}
-                        onChange={(e) => setRegForm({ ...regForm, phone: e.target.value.replace(/\D/g, '') })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium font-mono"
-                      />
-                    </div>
-                    <div>
-                      <input
-                        type="email"
-                        required
-                        placeholder="Email"
-                        value={regForm.email}
-                        onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Row 3: Password & Confirm Password */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={6}
-                        placeholder="Password"
-                        value={regForm.password}
-                        onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                    </div>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={6}
-                        placeholder="Confirm Password"
-                        value={regForm.confirmPassword}
-                        onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                      >
-                        {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 4: Tables Count & Cuisines */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <select
-                        value={regForm.tablesCount}
-                        onChange={(e) => setRegForm({ ...regForm, tablesCount: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium cursor-pointer"
-                      >
-                        <option value={4}>4 Dining Tables</option>
-                        <option value={8}>8 Dining Tables (Standard)</option>
-                        <option value={12}>12 Dining Tables</option>
-                        <option value={20}>20 Dining Tables</option>
-                      </select>
-                    </div>
-                    <div>
-                      <select
-                        value={regForm.cuisine}
-                        onChange={(e) => setRegForm({ ...regForm, cuisine: e.target.value })}
-                        className="w-full px-3.5 py-2.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium cursor-pointer"
-                      >
-                        <option value="Cafe & Beverages">Cafe & Beverages</option>
-                        <option value="Fast Food & Burgers">Fast Food & Burgers</option>
-                        <option value="Fine Dining & Bistro">Fine Dining & Bistro</option>
-                        <option value="Bakery & Desserts">Bakery & Desserts</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Checkboxes matching reference */}
-                  <div className="pt-2 space-y-2 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={regForm.receiveNews}
-                        onChange={(e) => setRegForm({ ...regForm, receiveNews: e.target.checked })}
-                        className="mt-0.5 rounded text-[#8596f5] focus:ring-[#8596f5]"
-                      />
-                      <span>I want to receive latest order alerts and live sales analytics from FoodGo.</span>
-                    </label>
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        required
-                        checked={regForm.agreeTerms}
-                        onChange={(e) => setRegForm({ ...regForm, agreeTerms: e.target.checked })}
-                        className="mt-0.5 rounded text-[#8596f5] focus:ring-[#8596f5]"
-                      />
-                      <span>
-                        I agree to the{' '}
-                        <span className="text-[#7c8df6] hover:underline">Terms & Privacy Policy</span>.
-                      </span>
-                    </label>
-                  </div>
-
-                  {/* Primary Button */}
-                  <div className="pt-3">
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-3.5 px-6 rounded-2xl bg-[#8596f5] hover:bg-[#7486ed] active:scale-[0.99] text-white font-semibold text-sm shadow-md shadow-indigo-300/40 dark:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      {loading ? (
-                        <span>Provisioning Restaurant…</span>
-                      ) : (
-                        <>
-                          <span>Sign Up</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              ) : (
-                /* ================= LOGIN / SIGN IN FORM ================= */
-                <form onSubmit={handleLoginSubmit} className="space-y-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-                      Staff or Owner Email
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="email"
-                        autoComplete="username"
-                        required
-                        placeholder="Email"
-                        value={loginEmail}
-                        onChange={(e) => setLoginEmail(e.target.value)}
-                        className="w-full px-3.5 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        required
-                        placeholder="Password"
-                        value={loginPassword}
-                        onChange={(e) => setLoginPassword(e.target.value)}
-                        className="w-full px-3.5 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8596f5]/20 focus:border-[#8596f5] transition font-medium"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
-                      >
-                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Primary Button */}
-                  <div className="pt-2">
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="w-full py-3.5 px-6 rounded-2xl bg-[#8596f5] hover:bg-[#7486ed] active:scale-[0.99] text-white font-semibold text-sm shadow-md shadow-indigo-300/40 dark:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2"
-                    >
-                      {loading ? (
-                        <span>Signing in…</span>
-                      ) : (
-                        <>
-                          <span>Sign In</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  {/* 1-Click Quick Demo Pill */}
-                  <div className="pt-2">
+              {/* Mode Switcher Link */}
+              <div className="mt-4 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
+                {isSignUp ? (
+                  <>
+                    Already have an account?{' '}
                     <button
                       type="button"
-                      onClick={handleQuickDemo}
-                      className="w-full py-2.5 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 text-xs font-semibold text-zinc-700 dark:text-zinc-300 transition flex items-center justify-center gap-2 cursor-pointer"
+                      onClick={() => (onToggleMode ? onToggleMode('login') : navigate('/restaurant/login'))}
+                      className="text-[#8594ef] font-semibold hover:underline cursor-pointer"
                     >
-                      <Sparkles className="w-3.5 h-3.5 text-[#7c8df6]" />
-                      <span>Quick Demo: The Good Food House (Owner)</span>
+                      Log in
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    Don&apos;t have an account?{' '}
+                    <button
+                      type="button"
+                      onClick={() => (onToggleMode ? onToggleMode('register') : navigate('/restaurant/register'))}
+                      className="text-[#8594ef] font-semibold hover:underline cursor-pointer"
+                    >
+                      Sign Up
+                    </button>
+                  </>
+                )}
+              </div>
+            </header>
+
+            {/* Error Message */}
+            {error && (
+              <div className="mb-5 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs sm:text-sm font-semibold text-rose-700 dark:text-rose-300 animate-in fade-in">
+                {error}
+              </div>
+            )}
+
+            {/* Form */}
+            {isSignUp ? (
+              /* ================= SIGN UP / ONBOARDING FORM ================= */
+              <form onSubmit={handleRegisterSubmit} className="space-y-4">
+                {/* Row 1: Restaurant Name & Owner Name */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Restaurant Name"
+                      value={regForm.cafeName}
+                      onChange={(e) => setRegForm({ ...regForm, cafeName: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                  </div>
+                  <div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Owner Name"
+                      value={regForm.ownerName}
+                      onChange={(e) => setRegForm({ ...regForm, ownerName: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                  </div>
+                </div>
+
+                {/* Row 2: Phone & Email */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <input
+                      type="tel"
+                      required
+                      maxLength={10}
+                      placeholder="Phone"
+                      value={regForm.phone}
+                      onChange={(e) => setRegForm({ ...regForm, phone: e.target.value.replace(/\D/g, '') })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium font-mono"
+                    />
+                  </div>
+                  <div>
+                    <input
+                      type="email"
+                      required
+                      placeholder="Email"
+                      value={regForm.email}
+                      onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                  </div>
+                </div>
+
+                {/* Row 3: Password & Confirm Password */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Password"
+                      value={regForm.password}
+                      onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Confirm Password"
+                      value={regForm.confirmPassword}
+                      onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                </form>
-              )}
+                </div>
 
-              {/* Bottom Security Footer */}
-              <footer className="mt-8 pt-5 border-t border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between text-[11px] text-zinc-400 font-light">
-                <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  256-bit Encrypted
-                </span>
-                <span>FoodGo Cloud v2.1</span>
-              </footer>
-            </div>
-          )}
-        </main>
-      </div>
+                {/* Row 4: Tables Count & Cuisines */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <select
+                      value={regForm.tablesCount}
+                      onChange={(e) => setRegForm({ ...regForm, tablesCount: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium cursor-pointer"
+                    >
+                      <option value={4}>4 Dining Tables</option>
+                      <option value={8}>8 Dining Tables (Standard)</option>
+                      <option value={12}>12 Dining Tables</option>
+                      <option value={20}>20 Dining Tables</option>
+                    </select>
+                  </div>
+                  <div>
+                    <select
+                      value={regForm.cuisine}
+                      onChange={(e) => setRegForm({ ...regForm, cuisine: e.target.value })}
+                      className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium cursor-pointer"
+                    >
+                      <option value="Cafe & Beverages">Cafe & Beverages</option>
+                      <option value="Fast Food & Burgers">Fast Food & Burgers</option>
+                      <option value="Fine Dining & Bistro">Fine Dining & Bistro</option>
+                      <option value="Bakery & Desserts">Bakery & Desserts</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Checkboxes matching reference */}
+                <div className="pt-2 space-y-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={regForm.receiveNews}
+                      onChange={(e) => setRegForm({ ...regForm, receiveNews: e.target.checked })}
+                      className="mt-0.5 rounded text-[#8594ef] focus:ring-[#8594ef]"
+                    />
+                    <span>I want to receive latest order alerts and live sales analytics from FoodGo.</span>
+                  </label>
+                  <label className="flex items-start gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={regForm.agreeTerms}
+                      onChange={(e) => setRegForm({ ...regForm, agreeTerms: e.target.checked })}
+                      className="mt-0.5 rounded text-[#8594ef] focus:ring-[#8594ef]"
+                    />
+                    <span>
+                      I agree to the{' '}
+                      <span className="text-[#8594ef] hover:underline">Terms & Privacy Policy</span>.
+                    </span>
+                  </label>
+                </div>
+
+                {/* Primary Button */}
+                <div className="pt-3">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-4 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-lg shadow-indigo-300/30 dark:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {loading ? (
+                      <span>Provisioning Restaurant…</span>
+                    ) : (
+                      <>
+                        <span>Sign Up</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              /* ================= LOGIN / SIGN IN FORM ================= */
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    Staff or Owner Email
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="email"
+                      autoComplete="username"
+                      required
+                      placeholder="Email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      className="w-full px-4 py-3.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      required
+                      placeholder="Password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      className="w-full px-4 py-3.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Primary Button */}
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-4 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-lg shadow-indigo-300/30 dark:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    {loading ? (
+                      <span>Signing in…</span>
+                    ) : (
+                      <>
+                        <span>Sign In</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {/* 1-Click Quick Demo Pill */}
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={handleQuickDemo}
+                    className="w-full py-3 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 text-xs sm:text-sm font-semibold text-zinc-700 dark:text-zinc-300 transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4 text-[#8594ef]" />
+                    <span>Quick Demo: The Good Food House (Owner)</span>
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Bottom Security Footer */}
+            <footer className="mt-10 pt-6 border-t border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between text-xs text-zinc-400 font-light">
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-500" />
+                256-bit Encrypted
+              </span>
+              <span>FoodGo Cloud v2.1</span>
+            </footer>
+          </div>
+        )}
+      </main>
 
       {/* Standee Studio Modal */}
       <UniversalQrStandeeModal
@@ -695,7 +691,7 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
 }
 
 /**
- * LoginView: renders the 3D Waiter card in 'login' mode.
+ * LoginView: renders the full-screen 3D Waiter card in 'login' mode.
  */
 export function LoginView() {
   const [mode, setMode] = React.useState('login');
@@ -703,7 +699,7 @@ export function LoginView() {
 }
 
 /**
- * RegisterView: renders the 3D Waiter card in 'register' mode.
+ * RegisterView: renders the full-screen 3D Waiter card in 'register' mode.
  */
 export function RegisterView() {
   const [mode, setMode] = React.useState('register');
