@@ -42,6 +42,8 @@ export function CartPage() {
         totalAmount: cartTotal,
         paymentMethod,
         paymentStatus: paymentMethod === 'counter' ? 'Pending at Counter' : 'Paid Online',
+        cafeSlug: session.cafeId,
+        cafeName: session.cafeName,
       };
 
       const placed = await userApiService.placeOrder(orderPayload);

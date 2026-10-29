@@ -1,4 +1,8 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+from datetime import datetime, timezone
+import uuid
+from bson import ObjectId
+from pydantic import BaseModel
 from fastapi import APIRouter, Depends, HTTPException, status
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_current_user, get_customer_session, require_roles
@@ -18,6 +22,27 @@ from app.modules.orders.service import OrderService
 from app.modules.realtime.event_bus import EventBus
 
 router = APIRouter(prefix="/v1", tags=["Orders & Kanban"])
+
+
+class PublicOrderItem(BaseModel):
+    id: Optional[str] = None
+    name: str
+    price: float = 0.0
+    quantity: int = 1
+    specialInstructions: Optional[str] = None
+
+
+class PublicOrderCreate(BaseModel):
+    cafe_slug: Optional[str] = None
+    cafe_id: Optional[str] = None
+    table_number: str = "1"
+    guest_name: Optional[str] = "Guest"
+    phone: Optional[str] = None
+    items: List[PublicOrderItem] = []
+    total_amount: float = 0.0
+    payment_method: Optional[str] = "counter"
+    payment_status: Optional[str] = "Pending at Counter"
+    special_instructions: Optional[str] = None
 
 
 def get_order_service(db=Depends(get_database)) -> OrderService:
@@ -221,4 +246,186 @@ async def get_kanban_board(
     return {
         "as_of_seq": as_of_seq,
         "orders": orders,
+    }
+
+
+@router.post("/public/orders")
+async def create_public_table_order(
+    data: PublicOrderCreate,
+    db=Depends(get_database),
+):
+    """
+    Public table ordering endpoint invoked by Diner QR scan.
+    Creates authoritative MongoDB order, persists snapshots, and broadcasts
+    order.created event over WebSockets to KDS in real-time.
+    """
+    cafe = None
+    if data.cafe_slug:
+        cafe = await db.cafes.find_one({"slug": data.cafe_slug.lower().strip()})
+    if not cafe and data.cafe_id:
+        try:
+            oid = ObjectId(data.cafe_id) if ObjectId.is_valid(data.cafe_id) else None
+            if oid:
+                cafe = await db.cafes.find_one({"_id": oid})
+        except Exception:
+            pass
+    if not cafe:
+        # Fallback to demo cafe or latest active cafe
+        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
+        if not cafe:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cafe found")
+
+    cafe_id = str(cafe["_id"])
+    now = datetime.now(timezone.utc)
+    total_paise = int(round(data.total_amount * 100)) if data.total_amount else 0
+
+    item_snapshots = []
+    calc_subtotal = 0
+    for it in data.items:
+        u_paise = int(round(it.price * 100))
+        l_paise = u_paise * max(1, it.quantity)
+        calc_subtotal += l_paise
+        item_snapshots.append({
+            "item_id": it.id or str(uuid.uuid4()),
+            "name": it.name,
+            "quantity": max(1, it.quantity),
+            "unit_price_paise": u_paise,
+            "line_total_paise": l_paise,
+            "special_instructions": it.specialInstructions,
+            "selected_add_ons": [],
+        })
+
+    if not total_paise:
+        total_paise = calc_subtotal
+
+    is_paid = "paid" in (data.payment_status or "").lower() or data.payment_method == "online_upi"
+    order_doc = {
+        "cafe_id": cafe_id,
+        "table_id": f"tbl_{data.table_number}",
+        "table_number": str(data.table_number),
+        "session_id": str(uuid.uuid4()),
+        "order_status": "new",
+        "payment_status": "paid" if is_paid else "unpaid",
+        "items": item_snapshots,
+        "subtotal_paise": total_paise,
+        "discount_paise": 0,
+        "tax_paise": 0,
+        "service_charge_paise": 0,
+        "total_paise": total_paise,
+        "special_instructions": data.special_instructions,
+        "customer_name": data.guest_name or "Guest",
+        "customer_phone": data.phone or "",
+        "staff_called": False,
+        "payments": [],
+        "status_history": [
+            {
+                "status": "order:new",
+                "actor_type": "customer",
+                "actor_name": data.guest_name or "Table Guest",
+                "timestamp": now,
+                "notes": f"Table {data.table_number} QR instant order",
+            }
+        ],
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    res = await db.orders.insert_one(order_doc)
+    order_id = str(res.inserted_id)
+
+    # Broadcast realtime event to Kitchen KDS
+    event_bus = EventBus(db)
+    await event_bus.publish(
+        cafe_id=cafe_id,
+        event_type="order.created",
+        data={
+            "order_id": order_id,
+            "table_number": str(data.table_number),
+            "total_paise": total_paise,
+            "order_status": "new",
+            "payment_status": order_doc["payment_status"],
+            "customer_name": data.guest_name or "Guest",
+        },
+    )
+
+    return {
+        "orderId": f"ORD-{order_id[-6:].upper()}",
+        "id": order_id,
+        "status": "Preparing",
+        "totalAmount": data.total_amount,
+        "tableNumber": data.table_number,
+        "createdAt": now.isoformat(),
+        "cafeName": cafe.get("name"),
+    }
+
+
+class PublicStaffCallRequest(BaseModel):
+    cafe_slug: Optional[str] = None
+    cafe_id: Optional[str] = None
+    table_number: str = "1"
+    reason: Optional[str] = "water"
+    notes: Optional[str] = None
+
+
+@router.post("/public/staff-calls")
+async def create_public_staff_call_alias(
+    data: PublicStaffCallRequest,
+    db=Depends(get_database),
+):
+    from app.modules.admin.repository import StaffCallRepository
+    cafe = None
+    if data.cafe_slug:
+        cafe = await db.cafes.find_one({"slug": data.cafe_slug.lower().strip()})
+    if not cafe and data.cafe_id:
+        try:
+            oid = ObjectId(data.cafe_id) if ObjectId.is_valid(data.cafe_id) else None
+            if oid:
+                cafe = await db.cafes.find_one({"_id": oid})
+        except Exception:
+            pass
+    if not cafe:
+        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
+        if not cafe:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cafe found")
+
+    cafe_id = str(cafe["_id"])
+    repo = StaffCallRepository(db)
+    reason = data.reason or "other"
+
+    call_id = await repo.create_call(
+        cafe_id=cafe_id,
+        data={
+            "table_number": str(data.table_number),
+            "reason": reason,
+            "session_id": f"pub_{data.table_number}",
+            "notes": data.notes,
+        },
+    )
+
+    event_bus = EventBus(db)
+    await event_bus.publish(
+        cafe_id=cafe_id,
+        event_type="staff.called",
+        data={
+            "call_id": call_id,
+            "table_number": str(data.table_number),
+            "reason": reason,
+        },
+    )
+    await event_bus.publish(
+        cafe_id=cafe_id,
+        event_type="staff.call_created",
+        data={
+            "call_id": call_id,
+            "table_number": str(data.table_number),
+            "reason": reason,
+        },
+    )
+
+    return {
+        "id": call_id,
+        "table_number": str(data.table_number),
+        "reason": reason,
+        "status": "open",
+        "cafe_name": cafe.get("name"),
     }

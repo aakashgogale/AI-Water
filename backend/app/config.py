@@ -1,5 +1,5 @@
-from typing import Optional
-from pydantic import Field
+from typing import Optional, Any
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,6 +15,29 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     PORT: int = 8000
     HOST: str = "0.0.0.0"
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug_bool(cls, v: Any) -> bool:
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            val = v.strip().lower()
+            if val in ("true", "1", "yes", "debug", "dev", "development"):
+                return True
+            if val in ("false", "0", "no", "release", "prod", "production"):
+                return False
+        return False
+
+    @field_validator("REDIS_ENABLED", mode="before")
+    @classmethod
+    def parse_redis_bool(cls, v: Any) -> bool:
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            val = v.strip().lower()
+            return val in ("true", "1", "yes")
+        return False
 
     # Security & Tokens
     SECRET_KEY: str = Field(default="dev-secret-key-change-in-production-cafe-ai-waiter-32chars-min", description="JWT & session secret key")

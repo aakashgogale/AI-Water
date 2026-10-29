@@ -1,4 +1,6 @@
-from typing import List
+from typing import List, Optional
+from pydantic import BaseModel
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.database import get_database
@@ -9,6 +11,82 @@ from app.modules.realtime.event_bus import EventBus
 from app.modules.staff_calls.models import StaffCallCreate, StaffCallResponse
 
 router = APIRouter(prefix="/v1/staff-calls", tags=["Staff Calls"])
+
+
+class PublicStaffCallCreate(BaseModel):
+    cafe_slug: Optional[str] = None
+    cafe_id: Optional[str] = None
+    table_number: str = "1"
+    reason: Optional[str] = "water"
+    notes: Optional[str] = None
+
+
+@router.post("/public")
+async def create_public_staff_call(
+    data: PublicStaffCallCreate,
+    db=Depends(get_database),
+):
+    """
+    Public table assistance call triggered by diner.
+    Broadcasts staff.called domain event over WebSockets to ring staff buzzers.
+    """
+    cafe = None
+    if data.cafe_slug:
+        cafe = await db.cafes.find_one({"slug": data.cafe_slug.lower().strip()})
+    if not cafe and data.cafe_id:
+        try:
+            oid = ObjectId(data.cafe_id) if ObjectId.is_valid(data.cafe_id) else None
+            if oid:
+                cafe = await db.cafes.find_one({"_id": oid})
+        except Exception:
+            pass
+    if not cafe:
+        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
+        if not cafe:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cafe found")
+
+    cafe_id = str(cafe["_id"])
+    repo = StaffCallRepository(db)
+    reason = data.reason or "other"
+
+    call_id = await repo.create_call(
+        cafe_id=cafe_id,
+        data={
+            "table_number": str(data.table_number),
+            "reason": reason,
+            "session_id": f"pub_{data.table_number}",
+            "notes": data.notes,
+        },
+    )
+
+    event_bus = EventBus(db)
+    # Publish both event types for maximum listener compatibility
+    await event_bus.publish(
+        cafe_id=cafe_id,
+        event_type="staff.called",
+        data={
+            "call_id": call_id,
+            "table_number": str(data.table_number),
+            "reason": reason,
+        },
+    )
+    await event_bus.publish(
+        cafe_id=cafe_id,
+        event_type="staff.call_created",
+        data={
+            "call_id": call_id,
+            "table_number": str(data.table_number),
+            "reason": reason,
+        },
+    )
+
+    return {
+        "id": call_id,
+        "table_number": str(data.table_number),
+        "reason": reason,
+        "status": "open",
+        "cafe_name": cafe.get("name"),
+    }
 
 
 @router.post("", response_model=StaffCallResponse, status_code=status.HTTP_201_CREATED)

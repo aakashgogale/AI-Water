@@ -70,9 +70,11 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         counter += 1
 
     now = datetime.now(timezone.utc)
+    tables_count = max(1, min(data.tables_count or 8, 50))
     cafe_doc = {
         "name": data.cafe_name.strip(),
         "slug": slug,
+        "tagline": data.tagline or "Artisan Bistro & Handcrafted Dining",
         "upi_id": (data.upi_id or "cafe@upi").strip(),
         "payment_mode": "pay_now",
         "upsell_level": "normal",
@@ -86,18 +88,98 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         "phone": data.phone,
         "address": data.address,
         "currency": "INR",
+        "plan": data.plan or "free",
+        "tables_count": tables_count,
+        "opening_time": data.opening_time or "09:00 AM",
+        "closing_time": data.closing_time or "11:00 PM",
+        "platform_status": "approved",
+        "platform_is_active": True,
         "created_at": now,
         "updated_at": now,
     }
     cafe_id = await cafe_repo.create(cafe_doc)
 
-    # Create Table 1 with pre-signed QR token
-    await table_repo.create_table(cafe_id, {
-        "number": "1",
-        "name": "Table 1",
-        "capacity": 4,
-        "is_active": True,
-    })
+    # Provision all tables with pre-signed QR tokens
+    for i in range(1, tables_count + 1):
+        await table_repo.create_table(cafe_id, {
+            "number": str(i),
+            "name": f"Table {i}",
+            "capacity": 4 if i <= 4 else 6,
+            "is_active": True,
+        })
+
+    # Seed initial starter menu categories & items for immediate live ordering
+    starter_categories = [
+        {"name": "Beverages & Brews", "sort_order": 1},
+        {"name": "Burgers & Wraps", "sort_order": 2},
+        {"name": "Quick Bites & Snacks", "sort_order": 3},
+    ]
+    cat_map = {}
+    for c in starter_categories:
+        cat_id = str(uuid.uuid4())
+        await db.menu_categories.insert_one({
+            "cafe_id": cafe_id,
+            "name": c["name"],
+            "sort_order": c["sort_order"],
+            "is_active": True,
+            "created_at": now,
+        })
+        cat_map[c["name"]] = cat_id
+
+    starter_items = [
+        {
+            "name": "Classic Cold Coffee",
+            "category": "Beverages & Brews",
+            "description": "Chilled slow-drip espresso blended with whole milk and vanilla ice cream.",
+            "price_paise": 12000,
+            "dietary": "veg",
+            "is_available": True,
+            "status": "published",
+            "image_url": "/assets/categories/coffee.jpg",
+            "sort_order": 1,
+        },
+        {
+            "name": "Signature Crispy Burger",
+            "category": "Burgers & Wraps",
+            "description": "Herb seasoned patty with crisp lettuce, pickled gherkins and secret sauce.",
+            "price_paise": 15900,
+            "dietary": "veg",
+            "is_available": True,
+            "status": "published",
+            "image_url": "/assets/categories/burger.jpg",
+            "sort_order": 2,
+        },
+        {
+            "name": "Paneer Tikka Roll",
+            "category": "Burgers & Wraps",
+            "description": "Char-grilled tandoori paneer wrapped in flaky lachha paratha with mint spread.",
+            "price_paise": 18900,
+            "dietary": "veg",
+            "is_available": True,
+            "status": "published",
+            "image_url": "/assets/categories/chaap.jpg",
+            "sort_order": 3,
+        },
+        {
+            "name": "Masala French Fries",
+            "category": "Quick Bites & Snacks",
+            "description": "Crispy golden cut fries tossed in peri-peri peri and zesty chat seasoning.",
+            "price_paise": 9900,
+            "dietary": "veg",
+            "is_available": True,
+            "status": "published",
+            "image_url": "/assets/categories/chaat.jpg",
+            "sort_order": 4,
+        },
+    ]
+    for item in starter_items:
+        await db.menu_items.insert_one({
+            "cafe_id": cafe_id,
+            "category_id": cat_map.get(item["category"]),
+            **item,
+            "created_at": now,
+            "updated_at": now,
+        })
 
     # Create Owner in staff_users collection
     owner_user = {

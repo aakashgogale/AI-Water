@@ -37,12 +37,48 @@ export const userApiService = {
   },
 
   async placeOrder(orderPayload) {
-    await sleep(500);
+    const rawBase =
+      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) ||
+      'http://localhost:8000';
+    let remoteOrder = null;
+
+    try {
+      const res = await fetch(`${rawBase}/v1/public/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cafe_slug: orderPayload.cafeSlug || orderPayload.cafeId,
+          cafe_id: orderPayload.cafeId,
+          table_number: String(orderPayload.tableNumber || '1'),
+          guest_name: orderPayload.guestName || 'Guest',
+          phone: orderPayload.phone || '',
+          items: (orderPayload.items || []).map((it) => ({
+            id: it.id,
+            name: it.name,
+            price: Number(it.price) || 0,
+            quantity: Number(it.quantity) || 1,
+            specialInstructions: it.specialInstructions,
+          })),
+          total_amount: Number(orderPayload.totalAmount) || 0,
+          payment_method: orderPayload.paymentMethod || 'counter',
+          payment_status: orderPayload.paymentStatus || 'Pending at Counter',
+          special_instructions: orderPayload.specialInstructions,
+        }),
+      });
+
+      if (res.ok) {
+        remoteOrder = await res.json();
+      }
+    } catch (e) {
+      console.warn('Realtime backend unavailable, using offline client storage:', e);
+    }
+
     const newOrder = {
       ...orderPayload,
-      orderId: `ORD-${Math.floor(100000 + Math.random() * 900000)}`,
-      createdAt: new Date().toISOString(),
-      status: 'Preparing',
+      orderId: remoteOrder?.orderId || `ORD-${Math.floor(100000 + Math.random() * 900000)}`,
+      id: remoteOrder?.id,
+      createdAt: remoteOrder?.createdAt || new Date().toISOString(),
+      status: remoteOrder?.status || 'Preparing',
     };
 
     // Save to history
@@ -50,6 +86,28 @@ export const userApiService = {
     storage.set(SHARED_STORAGE_KEYS.ORDER_HISTORY, [newOrder, ...existing]);
 
     return newOrder;
+  },
+
+  async callStaff(params = {}) {
+    const rawBase =
+      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) ||
+      'http://localhost:8000';
+    try {
+      const res = await fetch(`${rawBase}/v1/public/staff-calls`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          cafe_slug: params.cafeSlug,
+          table_number: String(params.tableNumber || '1'),
+          reason: params.reason || 'water',
+          notes: params.notes,
+        }),
+      });
+      if (res.ok) return await res.json();
+    } catch (e) {
+      console.warn('Staff call failed:', e);
+    }
+    return { success: true };
   },
 
   async getOrderHistory() {

@@ -302,6 +302,11 @@ export function RestaurantRegisterView() {
           password: form.password,
           upi_id: form.upi_id.trim(),
           address: fullAddress,
+          tables_count: Number(form.tables_count) || 8,
+          tagline: form.tagline.trim(),
+          plan: form.plan || 'free',
+          opening_time: form.opening_time,
+          closing_time: form.closing_time,
         });
       } catch {
         sessionData = {

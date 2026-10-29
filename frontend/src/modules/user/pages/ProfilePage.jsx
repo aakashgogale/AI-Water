@@ -49,7 +49,13 @@ export function ProfilePage() {
     0
   );
 
-  const handleServiceRequest = (title, message) => {
+  const handleServiceRequest = (title, message, reason = 'call') => {
+    userApiService.callStaff({
+      cafeSlug: session.cafeId,
+      tableNumber: session.tableNumber || '1',
+      reason,
+      notes: title,
+    });
     setServiceAlert({ title, message });
     setTimeout(() => {
       setServiceAlert(null);
@@ -199,7 +205,7 @@ export function ProfilePage() {
               {/* Call Waiter */}
               <button
                 type="button"
-                onClick={() => handleServiceRequest('Call Waiter Sent', 'Staff has been notified for Table 5.')}
+                onClick={() => handleServiceRequest('Call Waiter Sent', `Staff has been notified for Table ${session.tableNumber || '1'}.`, 'call')}
                 className="flex items-center gap-2.5 p-3 rounded-xl border border-zinc-200/90 hover:border-zinc-900 bg-zinc-50 hover:bg-white text-zinc-900 text-xs font-bold transition-all shadow-2xs active:scale-[0.98] cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
@@ -214,7 +220,7 @@ export function ProfilePage() {
               {/* Request Water */}
               <button
                 type="button"
-                onClick={() => handleServiceRequest('Water Requested', 'Drinking water is being brought to your table.')}
+                onClick={() => handleServiceRequest('Water Requested', 'Drinking water is being brought to your table.', 'water')}
                 className="flex items-center gap-2.5 p-3 rounded-xl border border-zinc-200/90 hover:border-zinc-900 bg-zinc-50 hover:bg-white text-zinc-900 text-xs font-bold transition-all shadow-2xs active:scale-[0.98] cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-800 flex items-center justify-center shrink-0">
@@ -229,7 +235,7 @@ export function ProfilePage() {
               {/* Extra Cutlery */}
               <button
                 type="button"
-                onClick={() => handleServiceRequest('Cutlery Requested', 'Plates, spoons & napkins are on the way.')}
+                onClick={() => handleServiceRequest('Cutlery Requested', 'Plates, spoons & napkins are on the way.', 'cutlery')}
                 className="flex items-center gap-2.5 p-3 rounded-xl border border-zinc-200/90 hover:border-zinc-900 bg-zinc-50 hover:bg-white text-zinc-900 text-xs font-bold transition-all shadow-2xs active:scale-[0.98] cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-lg bg-purple-100 text-purple-800 flex items-center justify-center shrink-0">
@@ -244,7 +250,7 @@ export function ProfilePage() {
               {/* Request Final Bill */}
               <button
                 type="button"
-                onClick={() => handleServiceRequest('Bill Requested', 'Captain is bringing final invoice to Table 5.')}
+                onClick={() => handleServiceRequest('Bill Requested', `Captain is bringing final invoice to Table ${session.tableNumber || '1'}.`, 'bill')}
                 className="flex items-center gap-2.5 p-3 rounded-xl border border-zinc-200/90 hover:border-zinc-900 bg-zinc-50 hover:bg-white text-zinc-900 text-xs font-bold transition-all shadow-2xs active:scale-[0.98] cursor-pointer"
               >
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">

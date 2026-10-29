@@ -35,6 +35,11 @@ class OwnerRegisterRequest(BaseModel):
     cafe_slug: Optional[str] = None
     upi_id: Optional[str] = Field(default="cafe@upi", description="Cafe UPI ID for manual payments")
     address: Optional[str] = None
+    tables_count: Optional[int] = Field(default=8, description="Number of dining tables to provision")
+    tagline: Optional[str] = None
+    plan: Optional[str] = "free"
+    opening_time: Optional[str] = None
+    closing_time: Optional[str] = None
 
 
 
