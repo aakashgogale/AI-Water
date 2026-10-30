@@ -27,20 +27,33 @@ class TaxConfig(BaseModel):
 class CafeBase(BaseModel):
     name: str
     slug: str
+    business_type: str = "restaurant"
+    cuisine: Optional[str] = "Multi-Cuisine"
+    tagline: Optional[str] = None
+    owner_name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    city: Optional[str] = "Bengaluru"
+    address: Optional[str] = None
+    pincode: Optional[str] = None
+    fssai_no: Optional[str] = None
+    gstin: Optional[str] = None
     upi_id: str = "cafe@upi"
+    bank_name: Optional[str] = None
+    account_number: Optional[str] = None
+    ifsc_code: Optional[str] = None
     payment_mode: PaymentMode = PaymentMode.PAY_NOW
     upsell_level: UpsellLevel = UpsellLevel.NORMAL
     tax_config: TaxConfig = Field(default_factory=TaxConfig)
     auto_expire_unpaid_minutes: int = 15
     start_kitchen_before_payment: bool = False  # [Open] configurable setting
     currency: str = "INR"
-    phone: Optional[str] = None
-    address: Optional[str] = None
-    tagline: Optional[str] = None
     plan: Optional[str] = "free"
     tables_count: Optional[int] = 8
-    opening_time: Optional[str] = None
-    closing_time: Optional[str] = None
+    opening_time: Optional[str] = "10:00 AM"
+    closing_time: Optional[str] = "11:00 PM"
+    status: Optional[str] = "approved"
+    platform_is_active: Optional[bool] = True
 
 
 class CafeCreate(CafeBase):

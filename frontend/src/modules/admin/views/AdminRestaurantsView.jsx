@@ -316,6 +316,9 @@ export function AdminRestaurantsView() {
                             <p className="font-bold text-zinc-800 dark:text-zinc-100 leading-tight">
                               {cafe.name}
                             </p>
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
+                              {cafe.business_type || 'Restaurant'}
+                            </span>
                             {cafe.rating && (
                               <span className="text-[10px] font-semibold text-amber-500 flex items-center">
                                 ★{cafe.rating}

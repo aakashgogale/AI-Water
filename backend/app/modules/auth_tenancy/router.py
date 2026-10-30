@@ -71,29 +71,47 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         counter += 1
 
     now = datetime.now(timezone.utc)
-    tables_count = max(1, min(data.tables_count or 8, 50))
+    # Default 8 tables provisioned automatically without asking user during onboarding
+    tables_count = 8
+    business_type = (data.business_type or "restaurant").strip().lower()
+    cuisine = (data.cuisine or "Multi-Cuisine").strip()
+    tagline = (data.tagline or f"Artisan {business_type.capitalize()} & Handcrafted Dining").strip()
+
     cafe_doc = {
         "name": data.cafe_name.strip(),
         "slug": slug,
-        "tagline": data.tagline or "Artisan Bistro & Handcrafted Dining",
+        "business_type": business_type,
+        "cuisine": cuisine,
+        "tagline": tagline,
+        "owner_name": data.name.strip(),
+        "email": clean_email,
+        "phone": data.phone,
+        "city": (data.city or "Bengaluru").strip(),
+        "address": data.address,
+        "pincode": data.pincode,
+        "fssai_no": data.fssai_no,
+        "gstin": data.gstin,
         "upi_id": (data.upi_id or "cafe@upi").strip(),
+        "bank_name": data.bank_name,
+        "account_number": data.account_number,
+        "ifsc_code": data.ifsc_code,
         "payment_mode": "pay_now",
         "upsell_level": "normal",
         "tax_config": {
-            "gst_enabled": False,
+            "gst_enabled": bool(data.gstin),
             "gst_rate_percent": 5.0,
             "service_charge_percent": 0.0,
             "is_composition_scheme": False,
+            "gstin": data.gstin,
         },
         "auto_expire_unpaid_minutes": 15,
-        "phone": data.phone,
-        "address": data.address,
         "currency": "INR",
         "plan": data.plan or "free",
         "tables_count": tables_count,
-        "opening_time": data.opening_time or "09:00 AM",
+        "opening_time": data.opening_time or "10:00 AM",
         "closing_time": data.closing_time or "11:00 PM",
         "platform_status": "approved",
+        "status": "approved",
         "platform_is_active": True,
         "created_at": now,
         "updated_at": now,
@@ -225,6 +243,7 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         name=data.name.strip(),
         cafe_name=data.cafe_name.strip(),
         cafe_slug=slug,
+        business_type=business_type,
     )
 
 
@@ -261,6 +280,7 @@ async def login(data: LoginRequest, db=Depends(get_database)):
         name=user.get("name", ""),
         cafe_name=cafe.get("name") if cafe else None,
         cafe_slug=cafe.get("slug") if cafe else None,
+        business_type=cafe.get("business_type", "restaurant") if cafe else "restaurant",
     )
 
 
@@ -291,6 +311,7 @@ async def demo_login(db=Depends(get_database)):
         name=name,
         cafe_name=cafe.get("name", "The Good Food House") if cafe else "The Good Food House",
         cafe_slug=cafe.get("slug", "the-good-food-house") if cafe else "the-good-food-house",
+        business_type="cafe",
     )
 
 

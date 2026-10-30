@@ -344,8 +344,8 @@ export function AdminJoiningRequestsView() {
                           <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm group-hover:text-indigo-600 transition-colors">
                             {cafe.name}
                           </p>
-                          <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
-                            {cafe.cuisine || cafe.tagline || 'Cafe & Bistro'}
+                          <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5 capitalize">
+                            {cafe.business_type ? `${cafe.business_type} • ` : ''}{cafe.cuisine || cafe.tagline || 'Cafe & Bistro'}
                           </p>
                         </div>
                       </div>
@@ -565,8 +565,13 @@ export function AdminJoiningRequestsView() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Store Brand Name</span>
-                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.name}</p>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Store Brand & Type</span>
+                    <p className="font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5">
+                      <span>{inspectCafe.name}</span>
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
+                        {inspectCafe.business_type || 'Restaurant'}
+                      </span>
+                    </p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Cuisine & Category</span>

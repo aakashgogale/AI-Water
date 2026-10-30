@@ -36,6 +36,9 @@ class AdminCafeResponse(BaseModel):
     id: str
     name: str
     slug: str
+    business_type: Optional[str] = "restaurant"
+    cuisine: Optional[str] = "Multi-Cuisine"
+    tagline: Optional[str] = None
     owner_name: Optional[str] = None
     owner_email: Optional[str] = None
     owner_phone: Optional[str] = None
@@ -45,6 +48,12 @@ class AdminCafeResponse(BaseModel):
     commission_rate: float = 5.0
     city: Optional[str] = None
     address: Optional[str] = None
+    fssai_no: Optional[str] = None
+    gstin: Optional[str] = None
+    upi_id: Optional[str] = None
+    bank_name: Optional[str] = None
+    opening_time: Optional[str] = None
+    closing_time: Optional[str] = None
     tables_count: int = 0
     total_orders: int = 0
     total_revenue_paise: int = 0

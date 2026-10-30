@@ -31,16 +31,24 @@ class OwnerRegisterRequest(BaseModel):
     password: str = Field(min_length=6, description="Password (at least 6 characters)")
     name: str = Field(description="Owner full name")
     phone: Optional[str] = None
-    cafe_name: str = Field(description="Name of the cafe")
+    cafe_name: str = Field(description="Name of the restaurant or cafe")
     cafe_slug: Optional[str] = None
-    upi_id: Optional[str] = Field(default="cafe@upi", description="Cafe UPI ID for manual payments")
-    address: Optional[str] = None
-    tables_count: Optional[int] = Field(default=8, description="Number of dining tables to provision")
+    business_type: Optional[str] = Field(default="restaurant", description="Type: restaurant, cafe, qsr, bakery, bar, cloud_kitchen")
+    cuisine: Optional[str] = Field(default="Multi-Cuisine", description="Cuisine specialty")
     tagline: Optional[str] = None
+    city: Optional[str] = Field(default="Bengaluru", description="Operating city")
+    address: Optional[str] = None
+    pincode: Optional[str] = None
+    opening_time: Optional[str] = Field(default="10:00 AM", description="Opening time")
+    closing_time: Optional[str] = Field(default="11:00 PM", description="Closing time")
+    upi_id: Optional[str] = Field(default="cafe@upi", description="Cafe UPI ID for manual payments")
+    fssai_no: Optional[str] = Field(default=None, description="14-digit FSSAI license")
+    gstin: Optional[str] = Field(default=None, description="15-character GSTIN number")
+    bank_name: Optional[str] = None
+    account_number: Optional[str] = None
+    ifsc_code: Optional[str] = None
+    tables_count: Optional[int] = Field(default=8, description="Number of dining tables to provision")
     plan: Optional[str] = "free"
-    opening_time: Optional[str] = None
-    closing_time: Optional[str] = None
-
 
 
 class StaffUserResponse(BaseModel):
@@ -60,6 +68,7 @@ class TokenResponse(BaseModel):
     name: str
     cafe_name: Optional[str] = None
     cafe_slug: Optional[str] = None
+    business_type: Optional[str] = None
 
 
 class CustomerSessionInfo(BaseModel):
