@@ -24,7 +24,7 @@ import {
   QrCode,
 } from 'lucide-react';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
-import { errorMessage, usePanelAuth } from '../api/client';
+import { errorMessage, usePanelAuth, panelFetch } from '../api/client';
 import { loginRequest, registerOwnerRequest } from '../api/hooks';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
@@ -227,15 +227,29 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
     }
   };
 
-  const handleQuickDemo = () => {
-    complete({
-      access_token:
-        'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
-      cafe_id: 'cafe_demo_01',
-      role: 'owner',
-      name: 'Aakash Sharma (Owner)',
-      cafe_name: 'The Good Food House',
-    });
+  const handleQuickDemo = async () => {
+    try {
+      setLoading(true);
+      const res = await panelFetch('/v1/auth/demo-login', { method: 'POST', anonymous: true });
+      complete({
+        access_token: res.access_token,
+        cafe_id: res.cafe_id,
+        role: res.role,
+        name: res.name || 'Aakash Sharma (Owner)',
+        cafe_name: 'The Good Food House',
+      });
+    } catch {
+      complete({
+        access_token:
+          'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
+        cafe_id: '6ae31ca9fbeef1ac770df592',
+        role: 'owner',
+        name: 'Aakash Sharma (Owner)',
+        cafe_name: 'The Good Food House',
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

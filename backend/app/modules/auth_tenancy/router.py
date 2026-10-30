@@ -241,6 +241,34 @@ async def login(data: LoginRequest, db=Depends(get_database)):
     )
 
 
+@router.post("/auth/demo-login", response_model=TokenResponse)
+async def demo_login(db=Depends(get_database)):
+    """Logs in as the authoritative demo cafe owner with a live signed JWT token."""
+    cafe = await db.cafes.find_one({"slug": "the-good-food-house"})
+    if not cafe:
+        cafe = await db.cafes.find_one(sort=[("created_at", 1)])
+    cafe_id = str(cafe["_id"]) if cafe else "6ae31ca9fbeef1ac770df592"
+    
+    owner = await db.staff_users.find_one({"cafe_id": cafe_id, "role": "owner"})
+    user_id = str(owner["_id"]) if owner else "demo_owner"
+    email = owner.get("email", "owner@goodfoodhouse.com") if owner else "owner@goodfoodhouse.com"
+    name = owner.get("name", "The Good Food House Owner") if owner else "Demo Owner"
+
+    token = create_access_token({
+        "sub": user_id,
+        "email": email,
+        "name": name,
+        "role": UserRole.OWNER.value,
+        "cafe_id": cafe_id,
+    })
+    return TokenResponse(
+        access_token=token,
+        role=UserRole.OWNER,
+        cafe_id=cafe_id,
+        name=name,
+    )
+
+
 @router.post("/auth/staff", response_model=StaffUserResponse)
 async def create_staff(
     data: StaffUserCreate,
