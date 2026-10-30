@@ -6,6 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 class CafeStatus(str, Enum):
     PENDING = "pending"
+    PENDING_APPROVAL = "pending_approval"
     APPROVED = "approved"
     SUSPENDED = "suspended"
     REJECTED = "rejected"

@@ -110,7 +110,7 @@ function getMockFallback(path) {
   if (path.includes('/ws-ticket')) {
     return { ticket: 'demo_ticket' };
   }
-  if (path.includes('/auth/login') || path.includes('/auth/register-owner') || path.includes('/auth/demo-login')) {
+  if (path.includes('/auth/demo-login')) {
     return {
       access_token: 'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
       cafe_id: '6ae31ca9fbeef1ac770df592',
@@ -173,8 +173,6 @@ export async function panelFetch(path, opts = {}) {
   }
 
   if (!res.ok) {
-    const fallback = getMockFallback(path);
-    if (fallback !== undefined) return fallback;
     const body = await res.json().catch(() => null);
     throw new PanelApiError(res.status, detailMessage(body, `Request failed (${res.status})`));
   }

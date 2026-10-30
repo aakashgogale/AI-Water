@@ -61,7 +61,7 @@ class StaffUserResponse(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str
+    access_token: Optional[str] = ""
     token_type: str = "bearer"
     role: UserRole
     cafe_id: str
@@ -69,6 +69,8 @@ class TokenResponse(BaseModel):
     cafe_name: Optional[str] = None
     cafe_slug: Optional[str] = None
     business_type: Optional[str] = None
+    status: Optional[str] = "approved"
+    message: Optional[str] = None
 
 
 class CustomerSessionInfo(BaseModel):

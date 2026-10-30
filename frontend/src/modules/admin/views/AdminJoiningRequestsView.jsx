@@ -117,9 +117,9 @@ export function AdminJoiningRequestsView() {
       statusTab === 'all'
         ? true
         : statusTab === 'pending'
-        ? r.status === 'pending_approval'
+        ? (r.status === 'pending_approval' || r.status === 'pending')
         : statusTab === 'approved'
-        ? r.status === 'approved' || r.platform_is_active
+        ? (r.status === 'approved' || (r.platform_is_active && r.status !== 'rejected'))
         : statusTab === 'rejected'
         ? r.status === 'rejected'
         : true;
@@ -130,8 +130,8 @@ export function AdminJoiningRequestsView() {
     return matchesSearch && matchesStatus && matchesCity && matchesPlan;
   });
 
-  const pendingCount = restaurants.filter((r) => r.status === 'pending_approval').length;
-  const approvedCount = restaurants.filter((r) => r.status === 'approved' || r.platform_is_active).length;
+  const pendingCount = restaurants.filter((r) => r.status === 'pending_approval' || r.status === 'pending').length;
+  const approvedCount = restaurants.filter((r) => r.status === 'approved' || (r.platform_is_active && r.status !== 'rejected')).length;
   const rejectedCount = restaurants.filter((r) => r.status === 'rejected').length;
 
   const citiesList = Array.from(new Set(restaurants.map((r) => r.city).filter(Boolean)));

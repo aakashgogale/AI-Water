@@ -28,6 +28,7 @@ import {
   Wine,
   Building2,
   Building,
+  AlertCircle,
 } from 'lucide-react';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
 import { errorMessage, usePanelAuth, panelFetch } from '../api/client';
@@ -250,9 +251,10 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
         opening_time: regForm.openingTime,
         closing_time: regForm.closingTime,
         role: 'owner',
+        status: 'pending_approval',
       };
 
-      login(sessionData);
+      // Real production approval: Do NOT auto-login. Restaurant stays pending until Platform Admin approves.
       setOnboardSuccess(sessionData);
     } catch (err) {
       setError(errorMessage(err) || 'Registration failed. Please check your details.');
@@ -353,21 +355,32 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
       <main className="lg:w-[54%] xl:w-[56%] h-full min-h-screen bg-white dark:bg-zinc-950 p-6 sm:p-10 lg:p-12 xl:p-16 flex flex-col justify-center relative lg:rounded-l-[48px] shadow-[-20px_0_50px_rgba(0,0,0,0.06)] overflow-y-auto">
         <ThemeToggle className="absolute top-6 right-6 sm:top-8 sm:right-8" />
 
-        {/* ==================== ONBOARDING SUCCESS DOSSIER (NO QR CODE AT ONBOARDING) ==================== */}
+        {/* ==================== ONBOARDING SUBMITTED (PENDING ADMIN APPROVAL) ==================== */}
         {onboardSuccess ? (
-          <div className="w-full max-w-lg mx-auto space-y-6 animate-in fade-in zoom-in-95 duration-300">
+          <div className="w-full max-w-lg mx-auto space-y-5 animate-in fade-in zoom-in-95 duration-300">
             <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle2 className="w-9 h-9" />
+              <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 flex items-center justify-center mx-auto shadow-sm">
+                <Clock className="w-9 h-9" />
               </div>
-              <span className="inline-block px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                {onboardSuccess.business_type === 'cafe' ? 'Cafe' : 'Restaurant'} Registered & Live
+              <span className="inline-block px-3.5 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                Application Submitted • Under Admin Review
               </span>
               <h2 className="font-serif text-3xl sm:text-4xl text-zinc-900 dark:text-zinc-100">
-                Welcome, {onboardSuccess.cafe_name}!
+                Application Received!
               </h2>
-              <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
-                Your establishment profile, tables, and AI Waiter engine have been securely provisioned on MongoDB Atlas.
+              <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
+                Thank you, <strong className="text-zinc-800 dark:text-zinc-200">{onboardSuccess.owner_name}</strong>. Your onboarding request for <strong className="text-zinc-800 dark:text-zinc-200">{onboardSuccess.cafe_name}</strong> has been safely recorded in MongoDB Atlas.
+              </p>
+            </div>
+
+            {/* Prominent Verification Notice Banner */}
+            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 text-amber-900 dark:text-amber-200 text-xs space-y-1.5 shadow-xs">
+              <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
+                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Admin Approval Required Before Login</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-300/80 font-normal">
+                Platform Admin aapki request aur verification documents review karenge. Admin dwara approval milte hi aap apne registered email (<span className="font-semibold underline">{onboardSuccess.email}</span>) aur password se dashboard login kar sakenge.
               </p>
             </div>
 
@@ -400,8 +413,11 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
                   <p className="text-[11px] text-zinc-500 font-mono truncate">{onboardSuccess.phone || onboardSuccess.email}</p>
                 </div>
                 <div>
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Settlement UPI</span>
-                  <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200">{onboardSuccess.upi_id || 'cafe@upi'}</p>
+                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Platform Status</span>
+                  <p className="font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider text-[11px] flex items-center gap-1.5 mt-0.5">
+                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                    Pending Approval
+                  </p>
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Operating Hours</span>
@@ -412,14 +428,18 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
               </div>
             </div>
 
-            {/* Launch Dashboard Action */}
+            {/* Back to Sign In Action */}
             <div className="pt-2">
               <button
                 type="button"
-                onClick={() => complete(onboardSuccess)}
+                onClick={() => {
+                  setOnboardSuccess(null);
+                  if (onToggleMode) onToggleMode('login');
+                  navigate('/restaurant/login');
+                }}
                 className="w-full py-4 px-6 rounded-2xl bg-[#111827] text-white hover:bg-black font-bold text-sm shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span>Launch Restaurant Dashboard</span>
+                <span>Back to Restaurant Sign In</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -465,8 +485,20 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
 
             {/* Error Banner */}
             {error && (
-              <div className="mb-4 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs font-semibold text-rose-700 dark:text-rose-300 animate-in fade-in">
-                {error}
+              <div className={`mb-4 p-3.5 rounded-2xl border text-xs font-semibold animate-in fade-in flex items-start gap-2.5 ${
+                error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval') || error.toLowerCase().includes('verification')
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200'
+                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
+              }`}>
+                {error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval') ? (
+                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                )}
+                <div className="flex-1 leading-relaxed">
+                  <p className="font-bold">{error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval') ? 'Application Under Admin Review' : 'Authentication Notice'}</p>
+                  <p className="mt-0.5 font-normal">{error}</p>
+                </div>
               </div>
             )}
 

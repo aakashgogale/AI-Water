@@ -939,6 +939,34 @@ export const adminService = {
   },
 
   async approveRestaurant(cafeId) {
+    try {
+      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
+      const session = this.getSession();
+      const headers = {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+      };
+      if (session?.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+      const res = await fetch(`${rawBase}/v1/admin/cafes/${cafeId}/approve`, {
+        method: 'POST',
+        headers,
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        mockRestaurantsState = mockRestaurantsState.map((r) =>
+          r.id === cafeId ? { ...r, ...updated, status: 'approved', platform_is_active: true } : r
+        );
+        mockOverviewState.restaurant_request_pending = Math.max(
+          0,
+          mockOverviewState.restaurant_request_pending - 1
+        );
+        return updated;
+      }
+    } catch (err) {
+      console.warn('Backend approve failed, updating mock:', err);
+    }
     mockRestaurantsState = mockRestaurantsState.map((r) =>
       r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r
     );
@@ -950,6 +978,34 @@ export const adminService = {
   },
 
   async rejectRestaurant(cafeId) {
+    try {
+      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
+      const session = this.getSession();
+      const headers = {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+      };
+      if (session?.token) {
+        headers['Authorization'] = `Bearer ${session.token}`;
+      }
+      const res = await fetch(`${rawBase}/v1/admin/cafes/${cafeId}/reject`, {
+        method: 'POST',
+        headers,
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        mockRestaurantsState = mockRestaurantsState.map((r) =>
+          r.id === cafeId ? { ...r, ...updated, status: 'rejected', platform_is_active: false } : r
+        );
+        mockOverviewState.restaurant_request_pending = Math.max(
+          0,
+          mockOverviewState.restaurant_request_pending - 1
+        );
+        return updated;
+      }
+    } catch (err) {
+      console.warn('Backend reject failed, updating mock:', err);
+    }
     mockRestaurantsState = mockRestaurantsState.map((r) =>
       r.id === cafeId ? { ...r, status: 'rejected', platform_is_active: false } : r
     );

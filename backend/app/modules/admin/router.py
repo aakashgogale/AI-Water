@@ -44,11 +44,11 @@ def _build_cafe_response(
 ) -> AdminCafeResponse:
     cid = str(cafe["_id"])
     m = metrics or {}
-    status_str = cafe.get("platform_status") or ("approved" if cafe.get("platform_is_active", True) else "suspended")
+    status_str = cafe.get("platform_status") or cafe.get("status") or ("approved" if cafe.get("platform_is_active", False) else "pending_approval")
     try:
         c_status = CafeStatus(status_str.lower())
     except ValueError:
-        c_status = CafeStatus.PENDING
+        c_status = CafeStatus.PENDING_APPROVAL
 
     return AdminCafeResponse(
         id=cid,
@@ -331,24 +331,69 @@ async def approve_cafe(
     current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """Approve cafe onboarding (sets platform_status=approved, platform_is_active=True)."""
+    """Approve cafe onboarding (sets platform_status=approved, platform_is_active=True and activates owner account)."""
     admin_repo = AdminCafeRepository(db)
     cafe = await admin_repo.get_cafe_by_id(cafe_id)
     if not cafe:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
 
+    cid = str(cafe["_id"])
     await admin_repo.update_cafe(
-        cafe_id,
-        {"platform_status": CafeStatus.APPROVED.value, "platform_is_active": True},
+        cid,
+        {
+            "platform_status": CafeStatus.APPROVED.value,
+            "status": CafeStatus.APPROVED.value,
+            "platform_is_active": True,
+            "is_active": True,
+        },
     )
-    updated_cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    cid = str(updated_cafe["_id"])
+    # Activate owner & staff in MongoDB so they can log in
+    await db.staff_users.update_many(
+        {"cafe_id": cid},
+        {"$set": {"is_active": True, "status": "approved"}},
+    )
+
+    updated_cafe = await admin_repo.get_cafe_by_id(cid)
     owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
     metrics = await admin_repo.get_cafe_metrics(cid)
     return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
 
 
-# 7. Suspend cafe
+# 7. Reject cafe onboarding
+@router.post("/cafes/{cafe_id}/reject", response_model=AdminCafeResponse)
+async def reject_cafe(
+    cafe_id: str,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    db=Depends(get_database),
+):
+    """Reject cafe onboarding application."""
+    admin_repo = AdminCafeRepository(db)
+    cafe = await admin_repo.get_cafe_by_id(cafe_id)
+    if not cafe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
+
+    cid = str(cafe["_id"])
+    await admin_repo.update_cafe(
+        cid,
+        {
+            "platform_status": CafeStatus.REJECTED.value,
+            "status": CafeStatus.REJECTED.value,
+            "platform_is_active": False,
+            "is_active": False,
+        },
+    )
+    await db.staff_users.update_many(
+        {"cafe_id": cid},
+        {"$set": {"is_active": False, "status": "rejected"}},
+    )
+
+    updated_cafe = await admin_repo.get_cafe_by_id(cid)
+    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
+    metrics = await admin_repo.get_cafe_metrics(cid)
+    return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
+
+
+# 8. Suspend cafe
 @router.post("/cafes/{cafe_id}/suspend", response_model=AdminCafeResponse)
 async def suspend_cafe(
     cafe_id: str,
@@ -361,12 +406,22 @@ async def suspend_cafe(
     if not cafe:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
 
+    cid = str(cafe["_id"])
     await admin_repo.update_cafe(
-        cafe_id,
-        {"platform_status": CafeStatus.SUSPENDED.value, "platform_is_active": False},
+        cid,
+        {
+            "platform_status": CafeStatus.SUSPENDED.value,
+            "status": CafeStatus.SUSPENDED.value,
+            "platform_is_active": False,
+            "is_active": False,
+        },
     )
-    updated_cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    cid = str(updated_cafe["_id"])
+    await db.staff_users.update_many(
+        {"cafe_id": cid},
+        {"$set": {"is_active": False, "status": "suspended"}},
+    )
+
+    updated_cafe = await admin_repo.get_cafe_by_id(cid)
     owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
     metrics = await admin_repo.get_cafe_metrics(cid)
     return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)

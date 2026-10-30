@@ -156,7 +156,7 @@ export function AdminRestaurantsView() {
         : statusFilter === 'suspended'
         ? !r.platform_is_active
         : statusFilter === 'pending'
-        ? r.status === 'pending_approval'
+        ? (r.status === 'pending_approval' || r.status === 'pending')
         : true;
 
     const matchesPlan = planFilter === 'all' ? true : r.plan === planFilter;

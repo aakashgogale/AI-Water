@@ -110,9 +110,9 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         "tables_count": tables_count,
         "opening_time": data.opening_time or "10:00 AM",
         "closing_time": data.closing_time or "11:00 PM",
-        "platform_status": "approved",
-        "status": "approved",
-        "platform_is_active": True,
+        "platform_status": "pending_approval",
+        "status": "pending_approval",
+        "platform_is_active": False,
         "created_at": now,
         "updated_at": now,
     }
@@ -214,7 +214,7 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         "updated_at": now,
     })
 
-    # Create Owner in staff_users collection
+    # Create Owner in staff_users collection with is_active=False until platform admin approves
     owner_user = {
         "email": clean_email,
         "name": data.name.strip(),
@@ -222,28 +222,23 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         "role": UserRole.OWNER.value,
         "cafe_id": cafe_id,
         "phone": data.phone,
-        "is_active": True,
+        "is_active": False,
+        "status": "pending_approval",
         "created_at": now,
     }
     result = await db.staff_users.insert_one(owner_user)
-    owner_id = str(result.inserted_id)
 
-    token = create_access_token({
-        "sub": owner_id,
-        "email": clean_email,
-        "name": data.name.strip(),
-        "role": UserRole.OWNER.value,
-        "cafe_id": cafe_id,
-    })
-
+    # Note: Access token is withheld until platform admin explicitly reviews and approves the restaurant
     return TokenResponse(
-        access_token=token,
+        access_token="",
         role=UserRole.OWNER,
         cafe_id=cafe_id,
         name=data.name.strip(),
         cafe_name=data.cafe_name.strip(),
         cafe_slug=slug,
         business_type=business_type,
+        status="pending_approval",
+        message="Aapka restaurant registration safaltapurvak submit ho gaya hai. Platform Admin ke verification aur approval ke baad hi aap login kar payenge.",
     )
 
 
@@ -255,10 +250,33 @@ async def login(data: LoginRequest, db=Depends(get_database)):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
         )
-    if not user.get("is_active", True):
+
+    # Check cafe status and verification approval
+    cafe = None
+    if user.get("cafe_id") and user["cafe_id"] != "platform_admin":
+        cafe = await db.cafes.find_one({"_id": ObjectId(user["cafe_id"]) if ObjectId.is_valid(user["cafe_id"]) else user["cafe_id"]})
+        if cafe:
+            platform_status = (cafe.get("platform_status") or cafe.get("status") or "pending_approval").lower()
+            if platform_status in ["pending", "pending_approval"]:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Aapka restaurant registration verification ke liye pending hai. Platform Admin ke approval ke baad hi aap login kar payenge.",
+                )
+            if platform_status == "rejected":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Aapka restaurant registration Platform Admin dwara reject kar diya gaya hai. Kripya support se sampark karein.",
+                )
+            if platform_status in ["suspended", "inactive"] or not cafe.get("platform_is_active", True):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Aapka restaurant account inactive ya suspended hai. Admin se sampark karein.",
+                )
+
+    if not user.get("is_active", True) or user.get("status") in ["pending", "pending_approval"]:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is deactivated",
+            detail="Aapka restaurant registration verification ke liye pending hai. Platform Admin ke approval ke baad hi aap login kar payenge.",
         )
 
     token = create_access_token({
@@ -269,10 +287,6 @@ async def login(data: LoginRequest, db=Depends(get_database)):
         "cafe_id": user["cafe_id"],
     })
 
-    cafe = None
-    if user.get("cafe_id") and user["cafe_id"] != "platform_admin":
-        cafe = await db.cafes.find_one({"_id": ObjectId(user["cafe_id"]) if ObjectId.is_valid(user["cafe_id"]) else user["cafe_id"]})
-
     return TokenResponse(
         access_token=token,
         role=UserRole(user["role"]),
@@ -281,6 +295,7 @@ async def login(data: LoginRequest, db=Depends(get_database)):
         cafe_name=cafe.get("name") if cafe else None,
         cafe_slug=cafe.get("slug") if cafe else None,
         business_type=cafe.get("business_type", "restaurant") if cafe else "restaurant",
+        status="approved",
     )
 
 
