@@ -161,12 +161,15 @@ export function AdminFoodsView() {
     setTimeout(() => setActionNotice(''), 3000);
   };
 
-  const filtered = foods.filter((f) => {
+  const filtered = (foods || []).filter((f) => {
+    if (!f) return false;
+    const q = (searchQuery || '').toLowerCase().trim();
     const matchesSearch =
-      f.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (f.cafe_name && f.cafe_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (f.description && f.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      f.category.toLowerCase().includes(searchQuery.toLowerCase());
+      !q ||
+      (f.name && f.name.toLowerCase().includes(q)) ||
+      (f.cafe_name && f.cafe_name.toLowerCase().includes(q)) ||
+      (f.description && f.description.toLowerCase().includes(q)) ||
+      (f.category && f.category.toLowerCase().includes(q));
 
     const matchesCafe = cafeFilter === 'all' || f.cafe_id === cafeFilter;
     const matchesCategory = categoryFilter === 'all' || f.category === categoryFilter;

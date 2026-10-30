@@ -100,18 +100,27 @@ export function AdminJoiningRequestsView() {
     setTimeout(() => setActionNotice(''), 3500);
   };
 
-  // Filter logic
-  const filtered = restaurants.filter((r) => {
-    const q = searchQuery.toLowerCase().trim();
+  // Filter logic (100% null-safe)
+  const filtered = (restaurants || []).filter((r) => {
+    if (!r) return false;
+    const q = (searchQuery || '').toLowerCase().trim();
+    const name = (r.name || '').toLowerCase();
+    const owner = (r.owner_name || '').toLowerCase();
+    const city = (r.city || '').toLowerCase();
+    const phone = r.phone || '';
+    const email = (r.email || '').toLowerCase();
+    const fssai = r.fssai_no || '';
+    const gstin = (r.gstin || '').toLowerCase();
+
     const matchesSearch =
       !q ||
-      r.name.toLowerCase().includes(q) ||
-      (r.owner_name && r.owner_name.toLowerCase().includes(q)) ||
-      (r.city && r.city.toLowerCase().includes(q)) ||
-      (r.phone && r.phone.includes(q)) ||
-      (r.email && r.email.toLowerCase().includes(q)) ||
-      (r.fssai_no && r.fssai_no.includes(q)) ||
-      (r.gstin && r.gstin.toLowerCase().includes(q));
+      name.includes(q) ||
+      owner.includes(q) ||
+      city.includes(q) ||
+      phone.includes(q) ||
+      email.includes(q) ||
+      fssai.includes(q) ||
+      gstin.includes(q);
 
     const matchesStatus =
       statusTab === 'all'
@@ -130,11 +139,11 @@ export function AdminJoiningRequestsView() {
     return matchesSearch && matchesStatus && matchesCity && matchesPlan;
   });
 
-  const pendingCount = restaurants.filter((r) => r.status === 'pending_approval' || r.status === 'pending').length;
-  const approvedCount = restaurants.filter((r) => r.status === 'approved' || (r.platform_is_active && r.status !== 'rejected')).length;
-  const rejectedCount = restaurants.filter((r) => r.status === 'rejected').length;
+  const pendingCount = (restaurants || []).filter((r) => r && (r.status === 'pending_approval' || r.status === 'pending')).length;
+  const approvedCount = (restaurants || []).filter((r) => r && (r.status === 'approved' || (r.platform_is_active && r.status !== 'rejected'))).length;
+  const rejectedCount = (restaurants || []).filter((r) => r && r.status === 'rejected').length;
 
-  const citiesList = Array.from(new Set(restaurants.map((r) => r.city).filter(Boolean)));
+  const citiesList = Array.from(new Set((restaurants || []).map((r) => r?.city).filter(Boolean)));
 
   return (
     <div className="space-y-6 max-w-[1750px] mx-auto">
@@ -338,11 +347,11 @@ export function AdminJoiningRequestsView() {
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3 min-w-[200px]">
                         <div className="w-10 h-10 rounded-xl bg-zinc-800 text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                          {cafe.name.substring(0, 2).toUpperCase()}
+                          {(cafe.name || 'CR').substring(0, 2).toUpperCase()}
                         </div>
                         <div>
                           <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm group-hover:text-indigo-600 transition-colors">
-                            {cafe.name}
+                            {cafe.name || 'Unnamed Establishment'}
                           </p>
                           <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5 capitalize">
                             {cafe.business_type ? `${cafe.business_type} • ` : ''}{cafe.cuisine || cafe.tagline || 'Cafe & Bistro'}
@@ -355,14 +364,14 @@ export function AdminJoiningRequestsView() {
                     <td className="px-5 py-4">
                       <div className="min-w-[170px] space-y-0.5">
                         <p className="font-semibold text-zinc-800 dark:text-zinc-200">
-                          {cafe.owner_name}
+                          {cafe.owner_name || 'Owner'}
                         </p>
                         <p className="text-[11px] text-zinc-500 font-mono flex items-center gap-1">
                           <Phone className="w-3 h-3 text-zinc-400" />
-                          <span>{cafe.phone}</span>
+                          <span>{cafe.phone || 'N/A'}</span>
                         </p>
                         <p className="text-[11px] text-zinc-400 truncate max-w-[160px]">
-                          {cafe.email}
+                          {cafe.email || 'N/A'}
                         </p>
                       </div>
                     </td>
@@ -375,7 +384,7 @@ export function AdminJoiningRequestsView() {
                             FSSAI Verified
                           </span>
                           <span className="text-[10px] text-zinc-400 font-mono">
-                            {cafe.fssai_no ? `••••${cafe.fssai_no.slice(-4)}` : '1122••••44'}
+                            {cafe.fssai_no ? `••••${String(cafe.fssai_no).slice(-4)}` : 'N/A'}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -383,11 +392,11 @@ export function AdminJoiningRequestsView() {
                             GST Registered
                           </span>
                           <span className="text-[10px] text-zinc-400 font-mono">
-                            {cafe.gstin ? `••••${cafe.gstin.slice(-4)}` : '36AA••••Z5'}
+                            {cafe.gstin ? `••••${String(cafe.gstin).slice(-4)}` : 'N/A'}
                           </span>
                         </div>
                         <p className="text-[10px] text-zinc-400 truncate max-w-[180px]">
-                          Bank: {cafe.bank_name ? cafe.bank_name.split('(')[0] : 'HDFC Bank'}
+                          Bank: {cafe.bank_name ? String(cafe.bank_name).split('(')[0] : 'Not specified'}
                         </p>
                       </div>
                     </td>
@@ -397,10 +406,10 @@ export function AdminJoiningRequestsView() {
                       <div className="min-w-[160px] space-y-0.5">
                         <p className="font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-zinc-400" />
-                          <span>{cafe.city}</span>
+                          <span>{cafe.city || 'Bengaluru'}</span>
                         </p>
                         <p className="text-[11px] text-zinc-400 truncate max-w-[160px]" title={cafe.address}>
-                          {cafe.address || `${cafe.city} Center`}
+                          {cafe.address || `${cafe.city || 'Commercial'} Center`}
                         </p>
                         <p className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
                           {cafe.tables_count || 8} Floor Tables Setup
@@ -421,7 +430,7 @@ export function AdminJoiningRequestsView() {
                               : 'bg-zinc-100 text-zinc-700 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
                           )}
                         >
-                          {cafe.plan} Plan
+                          {cafe.plan || 'free'} Plan
                         </span>
                         <p className="text-[10px] text-zinc-400 font-medium">5.0% take-rate</p>
                       </div>
@@ -431,11 +440,11 @@ export function AdminJoiningRequestsView() {
                     <td className="px-5 py-4">
                       <div className="min-w-[110px]">
                         <p className="font-medium text-zinc-700 dark:text-zinc-300">
-                          {new Date(cafe.created_at || Date.now() - 48 * 3600000).toLocaleDateString('en-IN', {
+                          {cafe.created_at ? new Date(cafe.created_at).toLocaleDateString('en-IN', {
                             day: 'numeric',
                             month: 'short',
                             year: 'numeric',
-                          })}
+                          }) : 'Recently'}
                         </p>
                         <span className="text-[10px] text-zinc-400">Under 12h review</span>
                       </div>
@@ -520,11 +529,11 @@ export function AdminJoiningRequestsView() {
             <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
               <div className="flex items-center gap-3.5">
                 <div className="w-12 h-12 rounded-2xl bg-zinc-800 text-white font-extrabold text-base flex items-center justify-center shadow-xs">
-                  {inspectCafe.name.substring(0, 2).toUpperCase()}
+                  {(inspectCafe.name || 'CR').substring(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <h3 className="font-extrabold text-lg text-zinc-800 dark:text-zinc-100 flex items-center gap-2">
-                    <span>{inspectCafe.name}</span>
+                    <span>{inspectCafe.name || 'Unnamed Cafe'}</span>
                     <span
                       className={cn(
                         'text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full border',
@@ -537,7 +546,7 @@ export function AdminJoiningRequestsView() {
                     </span>
                   </h3>
                   <p className="text-xs text-zinc-400 font-medium">
-                    {inspectCafe.city} • Applied on {new Date(inspectCafe.created_at || Date.now()).toLocaleDateString('en-IN')}
+                    {inspectCafe.city || 'Bengaluru'} • Applied on {inspectCafe.created_at ? new Date(inspectCafe.created_at).toLocaleDateString('en-IN') : 'Recently'}
                   </p>
                 </div>
               </div>
@@ -559,7 +568,7 @@ export function AdminJoiningRequestsView() {
                     Business Profile & Location
                   </span>
                   <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                    Plan: {inspectCafe.plan.toUpperCase()}
+                    Plan: {(inspectCafe.plan || 'free').toUpperCase()}
                   </span>
                 </div>
 

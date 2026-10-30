@@ -33,6 +33,11 @@ export class ErrorBoundary extends React.Component {
             <p className="text-xs text-zinc-500">
               An unexpected display issue occurred. Please refresh the page to continue.
             </p>
+            {this.state.error?.message && (
+              <div className="text-[11px] text-left p-3 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 rounded-lg overflow-x-auto max-h-48 border border-rose-200 dark:border-rose-900/60 font-mono">
+                <strong>Error: </strong>{this.state.error.message}
+              </div>
+            )}
             <Button variant="primary" size="md" onClick={this.handleReload} leftIcon={RefreshCw} className="w-full">
               Reload Page
             </Button>

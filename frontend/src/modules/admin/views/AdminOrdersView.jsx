@@ -103,14 +103,17 @@ export function AdminOrdersView() {
     setTimeout(() => setActionNotice(''), 3000);
   };
 
-  const filtered = orders.filter((o) => {
+  const filtered = (orders || []).filter((o) => {
+    if (!o) return false;
+    const q = (searchQuery || '').toLowerCase().trim();
     const matchesSearch =
-      o.order_no.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (o.cafe_name && o.cafe_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (o.customer_name && o.customer_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (o.customer_phone && o.customer_phone.includes(searchQuery)) ||
-      (o.utr_number && o.utr_number.includes(searchQuery)) ||
-      (o.items_summary && o.items_summary.toLowerCase().includes(searchQuery.toLowerCase()));
+      !q ||
+      (o.order_no && o.order_no.toLowerCase().includes(q)) ||
+      (o.cafe_name && o.cafe_name.toLowerCase().includes(q)) ||
+      (o.customer_name && o.customer_name.toLowerCase().includes(q)) ||
+      (o.customer_phone && o.customer_phone.includes(q)) ||
+      (o.utr_number && o.utr_number.includes(q)) ||
+      (o.items_summary && o.items_summary.toLowerCase().includes(q));
 
     const matchesCafe = cafeFilter === 'all' || o.cafe_id === cafeFilter;
     const matchesStatus = statusFilter === 'all' || o.order_status === statusFilter;

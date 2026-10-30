@@ -122,12 +122,12 @@ export function AdminSettlementsView() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="p-4 rounded-2xl bg-[#FEF9EE] dark:bg-amber-950/25 border border-[#FDE8C7] dark:border-amber-800/40 shadow-2xs">
           <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">Pending Cafe Payouts</span>
-          <p className="text-xl sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">₹{pendingAmount.toLocaleString('en-IN')}</p>
+          <p className="text-xl sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">₹{(pendingAmount || 0).toLocaleString('en-IN')}</p>
           <span className="text-[10px] text-amber-700/80 dark:text-amber-300 font-medium">Awaiting admin bank transfer</span>
         </div>
         <div className="p-4 rounded-2xl bg-[#EEFBF4] dark:bg-emerald-950/25 border border-[#D2F4E3] dark:border-emerald-800/40 shadow-2xs">
           <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">Disbursed This Month</span>
-          <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">₹{settledAmount.toLocaleString('en-IN')}</p>
+          <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">₹{(settledAmount || 0).toLocaleString('en-IN')}</p>
           <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300 font-semibold">Transferred to cafe accounts</span>
         </div>
         <div className="p-4 rounded-2xl bg-[#F0F7FF] dark:bg-sky-950/25 border border-[#DCEAFC] dark:border-sky-800/40 shadow-2xs">
@@ -160,11 +160,11 @@ export function AdminSettlementsView() {
                     <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-100">{stl.cafe_name}</td>
                     <td className="px-4 py-3.5 text-zinc-500 font-medium">{stl.period}</td>
                     <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-200">
-                      ₹{stl.gross_gmv.toLocaleString('en-IN')}
+                      ₹{((stl.gross_gmv) || 0).toLocaleString('en-IN')}
                     </td>
-                    <td className="px-4 py-3.5 text-zinc-500">-₹{stl.commission_paise.toFixed(2)}</td>
+                    <td className="px-4 py-3.5 text-zinc-500">-₹{((stl.commission_paise) || 0).toFixed(2)}</td>
                     <td className="px-4 py-3.5 font-bold text-emerald-600 dark:text-emerald-400">
-                      ₹{stl.net_payable.toLocaleString('en-IN')}
+                      ₹{((stl.net_payable) || 0).toLocaleString('en-IN')}
                     </td>
                     <td className="px-4 py-3.5">
                       {isSettled ? (
@@ -225,15 +225,15 @@ export function AdminSettlementsView() {
               </div>
               <div className="flex justify-between">
                 <span className="text-zinc-500">Gross Sales:</span>
-                <span>₹{selectedSettlement.gross_gmv.toLocaleString('en-IN')}</span>
+                <span>₹{((selectedSettlement.gross_gmv) || 0).toLocaleString('en-IN')}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-zinc-500">Platform Commission (5%):</span>
-                <span className="text-rose-500">-₹{selectedSettlement.commission_paise.toFixed(2)}</span>
+                <span className="text-rose-500">-₹{((selectedSettlement.commission_paise) || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-zinc-200 font-bold text-sm text-emerald-600">
                 <span>Net Transfer Amount:</span>
-                <span>₹{selectedSettlement.net_payable.toLocaleString('en-IN')}</span>
+                <span>₹{((selectedSettlement.net_payable) || 0).toLocaleString('en-IN')}</span>
               </div>
             </div>
 

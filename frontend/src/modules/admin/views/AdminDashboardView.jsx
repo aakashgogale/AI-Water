@@ -104,28 +104,28 @@ export function AdminDashboardView() {
         {/* Row 1: Core Financials & Orders */}
         <AdminStatCard
           title="GROSS PLATFORM GMV"
-          value={`₹${data.gross_revenue.toLocaleString('en-IN')}`}
+          value={`₹${((data?.gross_revenue) || 0).toLocaleString('en-IN')}`}
           subtitle="Delivered diner orders across cafes"
           icon={ShoppingBag}
           variant="emerald"
         />
         <AdminStatCard
           title="COMMISSION EARNED"
-          value={`₹${data.commission_earned.toLocaleString('en-IN')}`}
+          value={`₹${((data?.commission_earned) || 0).toLocaleString('en-IN')}`}
           subtitle="5% platform take-rate"
           icon={TrendingUp}
           variant="purple"
         />
         <AdminStatCard
           title="DINE-IN ORDERS"
-          value={data.orders_processed}
+          value={data?.orders_processed || 0}
           subtitle="Table orders processed overall"
           icon={Activity}
           variant="amber"
         />
         <AdminStatCard
           title="ACTIVE QR TABLES"
-          value={data.active_tables}
+          value={data?.active_tables || 0}
           subtitle="Live occupied / active tables"
           icon={QrCode}
           variant="purple"
@@ -148,14 +148,14 @@ export function AdminDashboardView() {
         />
         <AdminStatCard
           title="AI WAITER SESSIONS"
-          value={data.ai_waiter_conversations.toLocaleString('en-IN')}
+          value={((data?.ai_waiter_conversations) || 0).toLocaleString('en-IN')}
           subtitle="AI recommendations generated"
           icon={Bot}
           variant="emerald"
         />
         <AdminStatCard
           title="AI UPSELL REVENUE"
-          value={`₹${data.ai_upsell_revenue.toLocaleString('en-IN')}`}
+          value={`₹${((data?.ai_upsell_revenue) || 0).toLocaleString('en-IN')}`}
           subtitle="Generated via AI suggestions"
           icon={Sparkles}
           variant="blue"
@@ -164,28 +164,28 @@ export function AdminDashboardView() {
         {/* Row 3: Tenant & Food Catalog */}
         <AdminStatCard
           title="PARTNER RESTAURANTS"
-          value={data.total_restaurants}
+          value={data?.total_restaurants || 0}
           subtitle="Approved active cafes & bistros"
           icon={Store}
           variant="orange"
         />
         <AdminStatCard
           title="NEW JOINING REQUESTS"
-          value={data.restaurant_request_pending}
+          value={data?.restaurant_request_pending || 0}
           subtitle="Awaiting onboarding approval"
           icon={UserPlus}
           variant="blue"
         />
         <AdminStatCard
           title="DIGITAL FOOD MENU"
-          value={data.total_foods.toLocaleString('en-IN')}
+          value={((data?.total_foods) || 0).toLocaleString('en-IN')}
           subtitle="Active catalog items across cafes"
           icon={UtensilsCrossed}
           variant="amber"
         />
         <AdminStatCard
           title="MENU CATEGORIES"
-          value={data.total_categories}
+          value={data?.total_categories || 0}
           subtitle="Global taxonomy categories"
           icon={Layers}
           variant="purple"
@@ -194,28 +194,28 @@ export function AdminDashboardView() {
         {/* Row 4: Customers & Settlements */}
         <AdminStatCard
           title="TOTAL GUESTS / DINERS"
-          value={data.total_customers.toLocaleString('en-IN')}
+          value={((data?.total_customers) || 0).toLocaleString('en-IN')}
           subtitle="Registered customer profiles"
           icon={Users}
           variant="pink"
         />
         <AdminStatCard
           title="COMPLETED ORDERS"
-          value={data.completed_orders}
+          value={data?.completed_orders || 0}
           subtitle="Successfully served to tables"
           icon={CheckCircle2}
           variant="teal"
         />
         <AdminStatCard
           title="ONLINE UPI (QR)"
-          value={data.total_online_orders}
+          value={data?.total_online_orders || 0}
           subtitle="Direct UPI scanner payments"
           icon={CreditCard}
           variant="slate"
         />
         <AdminStatCard
           title="CASH AT COUNTER"
-          value={data.total_cash_orders}
+          value={data?.total_cash_orders || 0}
           subtitle="Settled at restaurant billing counter"
           icon={IndianRupee}
           variant="rose"
@@ -224,28 +224,28 @@ export function AdminDashboardView() {
         {/* Row 5: Operational Performance */}
         <AdminStatCard
           title="UTR PENDING VERIFICATION"
-          value={data.utr_verification_pending}
+          value={data?.utr_verification_pending || 0}
           subtitle="UPI receipts awaiting approval"
           icon={Clock}
           variant="emerald"
         />
         <AdminStatCard
           title="AVG KITCHEN PREP"
-          value={`${data.avg_prep_time_mins}m`}
+          value={`${data?.avg_prep_time_mins || 0}m`}
           subtitle="Average food cooking speed"
           icon={Timer}
           variant="teal"
         />
         <AdminStatCard
           title="AVG TABLE TURNOVER"
-          value={`${data.avg_table_turn_mins}m`}
+          value={`${data?.avg_table_turn_mins || 0}m`}
           subtitle="Average dining session time"
           icon={Clock}
           variant="blue"
         />
         <AdminStatCard
           title="SAAS SUBSCRIPTION"
-          value={`₹${data.saas_subscription_revenue.toLocaleString('en-IN')}`}
+          value={`₹${((data?.saas_subscription_revenue) || 0).toLocaleString('en-IN')}`}
           subtitle="Monthly Pro/Enterprise cafe fees"
           icon={DollarSign}
           variant="rose"
@@ -254,28 +254,28 @@ export function AdminDashboardView() {
         {/* Row 6: Platform Totals */}
         <AdminStatCard
           title="CAFE NET EARNINGS"
-          value={`₹${data.restaurants_earning.toLocaleString('en-IN')}`}
+          value={`₹${((data?.restaurants_earning) || 0).toLocaleString('en-IN')}`}
           subtitle="Net payout to restaurant partners"
           icon={Store}
           variant="purple"
         />
         <AdminStatCard
           title="QR SCANS TODAY"
-          value={data.qr_scans_today}
+          value={data?.qr_scans_today || 0}
           subtitle="Diner table menu QR page views"
           icon={QrCode}
           variant="emerald"
         />
         <AdminStatCard
           title="PLATFORM TOTAL NET"
-          value={`₹${data.platform_total.toLocaleString('en-IN')}`}
+          value={`₹${((data?.platform_total) || 0).toLocaleString('en-IN')}`}
           subtitle="Commission + SaaS subscriptions"
           icon={TrendingUp}
           variant="teal"
         />
         <AdminStatCard
           title="SYSTEM HEALTH"
-          value={`${data.platform_uptime_pct}%`}
+          value={`${data?.platform_uptime_pct || 99.9}%`}
           subtitle="Platform uptime & latency 18ms"
           icon={ShieldCheck}
           variant="sky"
@@ -425,7 +425,7 @@ export function AdminDashboardView() {
 
                 <div className="text-right shrink-0">
                   <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                    ₹{settlement.net_payable?.toLocaleString('en-IN')}
+                    ₹{((settlement.net_payable) || 0).toLocaleString('en-IN')}
                   </p>
                   <span
                     className={cn(
@@ -470,19 +470,19 @@ export function AdminDashboardView() {
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-lg bg-zinc-800 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                    T{order.table_number}
+                    T{order.table_number || '?'}
                   </div>
                   <div className="min-w-0">
                     <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">
-                      {order.order_no} • {order.customer_name} ({order.cafe_name})
+                      {order.order_no || 'ORD'} • {order.customer_name || 'Guest'} ({order.cafe_name || 'Cafe'})
                     </p>
-                    <p className="text-[11px] text-zinc-400 truncate">{order.items_summary}</p>
+                    <p className="text-[11px] text-zinc-400 truncate">{order.items_summary || ''}</p>
                   </div>
                 </div>
 
                 <div className="text-right shrink-0">
                   <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                    ₹{order.total_amount?.toFixed(2)}
+                    ₹{((order.total_amount) || 0).toFixed(2)}
                   </p>
                   <span
                     className={cn(
@@ -494,7 +494,7 @@ export function AdminDashboardView() {
                         : 'bg-amber-50 text-amber-700'
                     )}
                   >
-                    {order.payment_status}
+                    {order.payment_status || 'pending'}
                   </span>
                 </div>
               </div>
@@ -529,16 +529,16 @@ export function AdminDashboardView() {
               >
                 <div>
                   <h4 className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                    {cafe.name}
+                    {cafe.name || 'Unnamed Cafe'}
                   </h4>
                   <p className="text-[11px] text-zinc-400 mt-0.5">
-                    {cafe.owner_name} • {cafe.city}
+                    {cafe.owner_name || 'Owner'} • {cafe.city || 'India'}
                   </p>
                   <div className="flex items-center gap-2 mt-2">
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/60 dark:bg-amber-950/40 dark:text-amber-300">
-                      Plan: {cafe.plan.toUpperCase()}
+                      Plan: {(cafe.plan || 'Free').toUpperCase()}
                     </span>
-                    <span className="text-[10px] text-zinc-400">{cafe.tables_count} Tables</span>
+                    <span className="text-[10px] text-zinc-400">{cafe.tables_count || 0} Tables</span>
                   </div>
                 </div>
 

@@ -52,12 +52,15 @@ export function AdminCustomersView() {
     setTimeout(() => setActionNotice(''), 3000);
   };
 
-  const filtered = customers.filter((c) => {
+  const filtered = (customers || []).filter((c) => {
+    if (!c) return false;
+    const q = (searchQuery || '').toLowerCase().trim();
+    if (!q) return true;
     return (
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.phone.includes(searchQuery) ||
-      c.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.city.toLowerCase().includes(searchQuery.toLowerCase())
+      (c.name && c.name.toLowerCase().includes(q)) ||
+      (c.phone && c.phone.includes(q)) ||
+      (c.email && c.email.toLowerCase().includes(q)) ||
+      (c.city && c.city.toLowerCase().includes(q))
     );
   });
 
@@ -136,14 +139,14 @@ export function AdminCustomersView() {
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
                         <div className="w-9 h-9 rounded-full bg-sky-500/10 text-sky-600 border border-sky-500/20 flex items-center justify-center font-bold text-xs shrink-0">
-                          {cust.name.substring(0, 2).toUpperCase()}
+                          {(cust.name || 'CU').substring(0, 2).toUpperCase()}
                         </div>
                         <div>
                           <p className="font-bold text-zinc-800 dark:text-zinc-100 leading-tight">
-                            {cust.name}
+                            {cust.name || 'Guest'}
                           </p>
                           <span className="text-[10px] text-zinc-400">
-                            Last ordered {cust.last_order_at}
+                            Last ordered {cust.last_order_at || 'Recently'}
                           </span>
                         </div>
                       </div>
@@ -152,40 +155,40 @@ export function AdminCustomersView() {
                     {/* Contact */}
                     <td className="px-5 py-4">
                       <div>
-                        <p className="font-medium text-zinc-700 dark:text-zinc-300">{cust.phone}</p>
-                        <p className="text-[11px] text-zinc-400">{cust.email}</p>
+                        <p className="font-medium text-zinc-700 dark:text-zinc-300">{cust.phone || 'N/A'}</p>
+                        <p className="text-[11px] text-zinc-400">{cust.email || 'N/A'}</p>
                       </div>
                     </td>
 
                     {/* City */}
                     <td className="px-5 py-4">
-                      <span className="text-zinc-600 dark:text-zinc-300 font-medium">{cust.city}</span>
+                      <span className="text-zinc-600 dark:text-zinc-300 font-medium">{cust.city || 'N/A'}</span>
                     </td>
 
                     {/* Tier */}
                     <td className="px-5 py-4">
                       <span
                         className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                          cust.tier.includes('VIP')
+                          (cust.tier || '').includes('VIP')
                             ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
                             : 'bg-zinc-100 text-zinc-700 border border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700'
                         }`}
                       >
-                        {cust.tier}
+                        {cust.tier || 'Standard'}
                       </span>
                     </td>
 
                     {/* Orders */}
                     <td className="px-5 py-4">
                       <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-                        {cust.total_orders} orders
+                        {cust.total_orders || 0} orders
                       </span>
                     </td>
 
                     {/* Spend */}
                     <td className="px-5 py-4">
                       <span className="font-bold text-zinc-800 dark:text-zinc-100">
-                        ₹{cust.total_spent.toLocaleString('en-IN')}
+                        ₹{((cust.total_spent) || 0).toLocaleString('en-IN')}
                       </span>
                     </td>
 
@@ -243,14 +246,14 @@ export function AdminCustomersView() {
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-2xl bg-sky-500/10 text-sky-600 border border-sky-500/20 flex items-center justify-center font-bold text-base">
-                  {selectedCust.name.substring(0, 2).toUpperCase()}
+                  {(selectedCust.name || 'CU').substring(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
-                    {selectedCust.name}
+                    {selectedCust.name || 'Guest'}
                   </h3>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200">
-                    {selectedCust.tier}
+                    {selectedCust.tier || 'Standard'}
                   </span>
                 </div>
               </div>
@@ -266,15 +269,15 @@ export function AdminCustomersView() {
               <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Phone Number:</span>
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.phone}</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.phone || 'N/A'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Email:</span>
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.email}</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.email || 'N/A'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">City / Zone:</span>
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.city}</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.city || 'N/A'}</span>
                 </div>
               </div>
 
@@ -289,11 +292,11 @@ export function AdminCustomersView() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Lifetime Orders:</span>
-                  <span className="font-bold text-zinc-800 dark:text-zinc-100">{selectedCust.total_orders} orders</span>
+                  <span className="font-bold text-zinc-800 dark:text-zinc-100">{selectedCust.total_orders || 0} orders</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Total Spend (LTV):</span>
-                  <span className="font-bold text-emerald-600">₹{selectedCust.total_spent.toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-emerald-600">₹{((selectedCust.total_spent) || 0).toLocaleString('en-IN')}</span>
                 </div>
               </div>
             </div>

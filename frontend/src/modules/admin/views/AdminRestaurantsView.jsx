@@ -141,12 +141,15 @@ export function AdminRestaurantsView() {
     setTimeout(() => setActionNotice(''), 3500);
   };
 
-  const filtered = restaurants.filter((r) => {
+  const filtered = (restaurants || []).filter((r) => {
+    if (!r) return false;
+    const q = (searchQuery || '').toLowerCase().trim();
     const matchesSearch =
-      r.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.city.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      r.owner_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (r.cuisine && r.cuisine.toLowerCase().includes(searchQuery.toLowerCase()));
+      !q ||
+      (r.name && r.name.toLowerCase().includes(q)) ||
+      (r.city && r.city.toLowerCase().includes(q)) ||
+      (r.owner_name && r.owner_name.toLowerCase().includes(q)) ||
+      (r.cuisine && r.cuisine.toLowerCase().includes(q));
 
     const matchesStatus =
       statusFilter === 'all'
@@ -309,12 +312,12 @@ export function AdminRestaurantsView() {
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shrink-0">
-                          {cafe.name.substring(0, 2).toUpperCase()}
+                          {(cafe.name || 'CR').substring(0, 2).toUpperCase()}
                         </div>
                         <div>
                           <div className="flex items-center gap-1.5">
                             <p className="font-bold text-zinc-800 dark:text-zinc-100 leading-tight">
-                              {cafe.name}
+                              {cafe.name || 'Unnamed Cafe'}
                             </p>
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
                               {cafe.business_type || 'Restaurant'}
@@ -327,7 +330,7 @@ export function AdminRestaurantsView() {
                           </div>
                           <div className="flex items-center gap-1 text-[11px] text-zinc-400 mt-0.5">
                             <MapPin className="w-3 h-3 shrink-0" />
-                            <span className="truncate max-w-[180px]">{cafe.address || cafe.city}</span>
+                            <span className="truncate max-w-[180px]">{cafe.address || cafe.city || 'Location not specified'}</span>
                           </div>
                         </div>
                       </div>
@@ -381,9 +384,9 @@ export function AdminRestaurantsView() {
                     <td className="px-5 py-4">
                       <div>
                         <p className="font-bold text-zinc-800 dark:text-zinc-200">
-                          ₹{cafe.total_gmv.toLocaleString('en-IN')}
+                          ₹{((cafe.total_gmv ?? (cafe.total_revenue_paise ? cafe.total_revenue_paise / 100 : 0)) || 0).toLocaleString('en-IN')}
                         </p>
-                        <p className="text-[11px] text-zinc-400">{cafe.total_orders} orders</p>
+                        <p className="text-[11px] text-zinc-400">{cafe.total_orders || 0} orders</p>
                       </div>
                     </td>
 
@@ -714,7 +717,7 @@ export function AdminRestaurantsView() {
             <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-base shrink-0">
-                  {selectedCafe.name.substring(0, 2).toUpperCase()}
+                  {(selectedCafe.name || 'CR').substring(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <div className="flex items-center gap-2">

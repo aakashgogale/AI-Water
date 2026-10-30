@@ -206,9 +206,9 @@ export function AdminReportsView() {
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-xs text-emerald-600 dark:text-emerald-400">
-                    ₹{r.total_gmv.toLocaleString('en-IN')}
+                    ₹{((r.total_gmv ?? (r.total_revenue_paise ? r.total_revenue_paise / 100 : 0)) || 0).toLocaleString('en-IN')}
                   </p>
-                  <span className="text-[10px] text-zinc-400">{r.commission_rate}% cut</span>
+                  <span className="text-[10px] text-zinc-400">{r.commission_rate || 5}% cut</span>
                 </div>
               </div>
             ))}
@@ -253,12 +253,12 @@ export function AdminReportsView() {
                     </td>
                     <td className="px-4 py-3.5 text-zinc-500 font-medium">{stl.period}</td>
                     <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-200">
-                      ₹{stl.gross_gmv.toLocaleString('en-IN')}
+                      ₹{((stl.gross_gmv) || 0).toLocaleString('en-IN')}
                     </td>
-                    <td className="px-4 py-3.5 text-zinc-500">-₹{stl.commission_paise.toFixed(2)}</td>
-                    <td className="px-4 py-3.5 text-zinc-500">-₹{stl.gateway_fee.toFixed(2)}</td>
+                    <td className="px-4 py-3.5 text-zinc-500">-₹{((stl.commission_paise) || 0).toFixed(2)}</td>
+                    <td className="px-4 py-3.5 text-zinc-500">-₹{((stl.gateway_fee) || 0).toFixed(2)}</td>
                     <td className="px-4 py-3.5 font-bold text-emerald-600 dark:text-emerald-400">
-                      ₹{stl.net_payable.toLocaleString('en-IN')}
+                      ₹{((stl.net_payable) || 0).toLocaleString('en-IN')}
                     </td>
                     <td className="px-4 py-3.5">
                       {isSettled ? (
@@ -324,20 +324,20 @@ export function AdminReportsView() {
               <div className="flex justify-between">
                 <span className="text-zinc-500">Gross Food GMV:</span>
                 <span className="font-semibold text-zinc-800 dark:text-zinc-200">
-                  ₹{selectedSettlement.gross_gmv.toLocaleString('en-IN')}
+                  ₹{((selectedSettlement.gross_gmv) || 0).toLocaleString('en-IN')}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-zinc-500">Platform Commission (5%):</span>
-                <span className="text-rose-500">-₹{selectedSettlement.commission_paise.toFixed(2)}</span>
+                <span className="text-rose-500">-₹{((selectedSettlement.commission_paise) || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-zinc-500">Payment Gateway Fee (2%):</span>
-                <span className="text-rose-500">-₹{selectedSettlement.gateway_fee.toFixed(2)}</span>
+                <span className="text-rose-500">-₹{((selectedSettlement.gateway_fee) || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-zinc-200/80 dark:border-zinc-700/80 font-bold text-sm text-emerald-600">
                 <span>Net Transfer Amount:</span>
-                <span>₹{selectedSettlement.net_payable.toLocaleString('en-IN')}</span>
+                <span>₹{((selectedSettlement.net_payable) || 0).toLocaleString('en-IN')}</span>
               </div>
             </div>
 
