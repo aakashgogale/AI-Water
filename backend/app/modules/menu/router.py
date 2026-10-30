@@ -1,4 +1,5 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_current_user, get_customer_session, require_roles
@@ -16,6 +17,61 @@ from app.modules.menu.models import (
 from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository
 
 router = APIRouter(prefix="/v1", tags=["Menu & Deals"])
+
+
+@router.get("/public/menu")
+async def get_public_menu(
+    cafe_slug: Optional[str] = Query(None, description="Cafe slug identifier"),
+    cafe_id: Optional[str] = Query(None, description="Cafe ID identifier"),
+    db=Depends(get_database),
+):
+    """
+    Public menu query for Diner mobile web ordering.
+    Looks up cafe by slug (e.g. 'crsuh-coffe' or 'the-good-food-house') or latest active cafe,
+    and returns its active categories, published menu items, and active deals.
+    """
+    cafe = None
+    if cafe_slug:
+        cafe = await db.cafes.find_one({"slug": cafe_slug.lower().strip()})
+    if not cafe and cafe_id:
+        try:
+            oid = ObjectId(cafe_id) if ObjectId.is_valid(cafe_id) else None
+            if oid:
+                cafe = await db.cafes.find_one({"_id": oid})
+        except Exception:
+            pass
+    if not cafe:
+        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
+        if not cafe:
+            return {"cafe_id": "", "cafe_name": "Cafe", "categories": [], "items": [], "deals": []}
+
+    cid = str(cafe["_id"])
+    menu_repo = MenuRepository(db)
+    cat_repo = MenuCategoryRepository(db)
+    deal_repo = DealRepository(db)
+
+    items = await menu_repo.get_published_menu(cid)
+    categories = await cat_repo.get_categories(cid)
+    deals = await deal_repo.get_active_deals(cid)
+
+    for i in items:
+        i["id"] = str(i.pop("_id", i.get("id", "")))
+        i["price"] = round(i.get("price_paise", 0) / 100, 2)
+        i["isVeg"] = i.get("dietary") == "veg" or "veg" in (i.get("dietary_tags") or [])
+        i["isPopular"] = i.get("is_promoted", False)
+    for c in categories:
+        c["id"] = str(c.pop("_id", c.get("id", "")))
+    for d in deals:
+        d["id"] = str(d.pop("_id", d.get("id", "")))
+
+    return {
+        "cafe_id": cid,
+        "cafe_name": cafe.get("name"),
+        "cafe_slug": cafe.get("slug"),
+        "categories": categories,
+        "items": items,
+        "deals": deals,
+    }
 
 
 @router.get("/menu")

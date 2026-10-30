@@ -9,17 +9,51 @@ import { SHARED_STORAGE_KEYS } from '@/shared/constants';
  */
 export const userApiService = {
   async getMenu(category = 'all', search = '') {
-    await sleep(150);
-    let items = [...MENU_ITEMS];
+    const rawBase =
+      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) ||
+      'http://localhost:8000';
+    let items = [];
+
+    try {
+      const res = await fetch(`${rawBase}/v1/public/menu`);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.items) && data.items.length > 0) {
+          items = data.items.map((it) => ({
+            id: it.id,
+            name: it.name,
+            description: it.description || '',
+            price: Number(it.price) || (it.price_paise ? Math.round(it.price_paise / 100) : 0),
+            category: it.category || 'all',
+            image: it.image_url || it.image || '/assets/categories/burger.jpg',
+            isVeg: it.isVeg !== undefined ? it.isVeg : it.dietary === 'veg',
+            isPopular: Boolean(it.isPopular || it.is_promoted),
+            rating: 4.8,
+            prepTime: '12-15 mins',
+          }));
+        }
+      }
+    } catch {
+      // Live server unreachable, use built-in fallback
+    }
+
+    if (items.length === 0) {
+      items = [...MENU_ITEMS];
+    }
 
     if (category && category !== 'all') {
-      items = items.filter((item) => item.category === category);
+      items = items.filter(
+        (item) =>
+          item.category?.toLowerCase() === category.toLowerCase() ||
+          item.category?.toLowerCase().includes(category.toLowerCase()) ||
+          category.toLowerCase().includes(item.category?.toLowerCase())
+      );
     }
 
     if (search && search.trim()) {
       const q = search.toLowerCase().trim();
       items = items.filter(
-        (item) => item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q)
+        (item) => item.name.toLowerCase().includes(q) || item.description?.toLowerCase().includes(q)
       );
     }
 
@@ -27,8 +61,9 @@ export const userApiService = {
   },
 
   async getPopularItems() {
-    await sleep(100);
-    return MENU_ITEMS.filter((item) => item.isPopular);
+    const all = await this.getMenu('all');
+    const pop = all.filter((item) => item.isPopular);
+    return pop.length > 0 ? pop : all.slice(0, 4);
   },
 
   async getSpecialCombo() {

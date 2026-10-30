@@ -72,15 +72,61 @@ def _build_cafe_response(
 
 
 # 1. Platform Dashboard Overview
-@router.get("/overview", response_model=DashboardOverview)
+@router.get("/overview")
 async def get_dashboard_overview(
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
-    """Platform dashboard stats (total cafes, active, pending, orders today, revenue today, all-time)."""
-    admin_repo = AdminCafeRepository(db)
-    stats = await admin_repo.get_dashboard_overview()
-    return DashboardOverview(**stats)
+    """Platform / Cafe dashboard stats (gross sales, orders today, active orders, open calls)."""
+    if current_user.role == UserRole.PLATFORM_ADMIN:
+        admin_repo = AdminCafeRepository(db)
+        stats = await admin_repo.get_dashboard_overview()
+        return stats
+
+    # Cafe-specific overview for Restaurant Owner / Staff
+    cafe_id = current_user.cafe_id
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    
+    # Orders today
+    today_orders = await db.orders.find({
+        "cafe_id": cafe_id,
+        "created_at": {"$gte": today_start}
+    }).to_list(length=1000)
+
+    gross_sales = sum(o.get("total_paise", 0) for o in today_orders if o.get("order_status") != "cancelled")
+    collected = sum(o.get("total_paise", 0) for o in today_orders if o.get("payment_status") == "paid")
+    outstanding = gross_sales - collected
+
+    # Active breakdown
+    active_cursor = db.orders.find({
+        "cafe_id": cafe_id,
+        "order_status": {"$in": ["new", "preparing", "ready", "served", "awaiting_payment"]}
+    })
+    active_orders = await active_cursor.to_list(length=500)
+    
+    active_map = {"new": 0, "preparing": 0, "ready": 0, "served": 0, "awaiting_payment": 0}
+    for o in active_orders:
+        st = o.get("order_status", "new")
+        if st in active_map:
+            active_map[st] += 1
+
+    open_calls = await db.staff_calls.count_documents({"cafe_id": cafe_id, "status": "open"})
+    avg_val = int(gross_sales / max(1, len(today_orders))) if today_orders else 0
+
+    return {
+        "gross_sales_paise": gross_sales,
+        "orders": len(today_orders),
+        "collected_paise": collected,
+        "outstanding_paise": max(0, outstanding),
+        "avg_order_value_paise": avg_val,
+        "avg_prep_minutes": 12,
+        "cancelled": sum(1 for o in today_orders if o.get("order_status") == "cancelled"),
+        "active": active_map,
+        "payments_to_verify": sum(1 for o in today_orders if o.get("payment_status") == "verification_required"),
+        "open_calls": open_calls,
+        "total_revenue_today_paise": gross_sales,
+        "total_orders_today": len(today_orders),
+    }
 
 
 # 2. List all cafes with pagination
@@ -317,19 +363,20 @@ async def suspend_cafe(
     return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
 
 
-# 8. List orders across all cafes
+# 8. List orders across all cafes or for a specific cafe
 @router.get("/orders", response_model=List[AdminOrderSummary])
 async def list_admin_orders(
     cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
     status: Optional[str] = Query(None, description="Filter by order status"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
     """List orders across all cafes or for a specific cafe."""
+    target_cafe_id = current_user.cafe_id if current_user.role in (UserRole.OWNER, UserRole.STAFF) else (cafe_id or current_user.cafe_id)
     admin_repo = AdminCafeRepository(db)
-    orders = await admin_repo.get_all_orders(cafe_id=cafe_id, status=status, skip=skip, limit=limit)
+    orders = await admin_repo.get_all_orders(cafe_id=target_cafe_id, status=status, skip=skip, limit=limit)
     if not orders:
         return []
 
@@ -363,7 +410,7 @@ async def list_admin_orders(
 @router.get("/orders/{order_id}", response_model=OrderResponse)
 async def get_admin_order(
     order_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
     """Get complete order details by order ID."""
@@ -379,7 +426,7 @@ async def get_admin_order(
 async def mark_order_paid(
     order_id: str,
     data: AdminMarkPaidRequest,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
     """Admin force-marks an order as paid (overrides payment check, advances to new)."""
@@ -456,20 +503,21 @@ async def get_reports_summary(
     date_from: Optional[datetime] = Query(None, description="Start date (ISO-8601)"),
     date_to: Optional[datetime] = Query(None, description="End date (ISO-8601)"),
     cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """Platform revenue and order volume analytics report."""
+    """Platform / Cafe revenue and order volume analytics report."""
+    target_cafe_id = current_user.cafe_id if current_user.role == UserRole.OWNER else (cafe_id or current_user.cafe_id)
     admin_repo = AdminCafeRepository(db)
 
-    rev_stats = await admin_repo.get_revenue_stats(cafe_id=cafe_id, date_from=date_from, date_to=date_to)
-    orders_by_day = await admin_repo.get_orders_by_day(cafe_id=cafe_id, date_from=date_from, date_to=date_to)
-    top_items = await admin_repo.get_top_menu_items(cafe_id=cafe_id, limit=10)
+    rev_stats = await admin_repo.get_revenue_stats(cafe_id=target_cafe_id, date_from=date_from, date_to=date_to)
+    orders_by_day = await admin_repo.get_orders_by_day(cafe_id=target_cafe_id, date_from=date_from, date_to=date_to)
+    top_items = await admin_repo.get_top_menu_items(cafe_id=target_cafe_id, limit=10)
 
     # Count completed and cancelled
     match_query: Dict[str, Any] = {}
-    if cafe_id:
-        match_query["cafe_id"] = cafe_id
+    if target_cafe_id:
+        match_query["cafe_id"] = target_cafe_id
     if date_from or date_to:
         match_query["created_at"] = {}
         if date_from:
@@ -490,7 +538,7 @@ async def get_reports_summary(
     return ReportSummary(
         date_from=date_from,
         date_to=date_to,
-        cafe_id=cafe_id,
+        cafe_id=target_cafe_id,
         total_orders=total_orders_count,
         completed_orders=completed_count,
         cancelled_orders=cancelled_count,
@@ -508,13 +556,14 @@ async def list_customers(
     consent_only: bool = Query(False, description="Filter only customers who granted marketing consent"),
     cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
     limit: int = Query(50, ge=1, le=200),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """List customer records across platform, enriched with marketing consent status."""
+    """List customer records across platform or for specific cafe."""
+    target_cafe_id = current_user.cafe_id if current_user.role == UserRole.OWNER else (cafe_id or current_user.cafe_id)
     query: Dict[str, Any] = {}
-    if cafe_id:
-        query["cafe_id"] = cafe_id
+    if target_cafe_id:
+        query["cafe_id"] = target_cafe_id
     if q:
         query["$or"] = [
             {"name": {"$regex": q, "$options": "i"}},
@@ -551,18 +600,19 @@ async def list_customers(
     return result
 
 
-# 13. List all staff users across platform
+# 13. List all staff users across platform or cafe
 @router.get("/staff", response_model=List[StaffUserResponse])
 async def list_staff(
     cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
     role: Optional[str] = Query(None, description="Filter by role: owner, staff, platform_admin"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """List staff accounts across platform."""
+    """List staff accounts across platform or scoped to cafe."""
+    target_cafe_id = current_user.cafe_id if current_user.role == UserRole.OWNER else (cafe_id or current_user.cafe_id)
     query: Dict[str, Any] = {}
-    if cafe_id:
-        query["cafe_id"] = cafe_id
+    if target_cafe_id:
+        query["cafe_id"] = target_cafe_id
     if role:
         query["role"] = role.lower().strip()
 
@@ -601,11 +651,12 @@ async def list_staff_calls(
 @router.get("/tables", response_model=List[TableResponse])
 async def list_tables(
     cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
-    """List all registered cafe tables."""
-    query = {"cafe_id": cafe_id} if cafe_id else {}
+    """List registered cafe tables for this cafe or all cafes (Platform Admin)."""
+    target_cafe_id = current_user.cafe_id if current_user.role in (UserRole.OWNER, UserRole.STAFF) else (cafe_id or current_user.cafe_id)
+    query = {"cafe_id": target_cafe_id} if target_cafe_id else {}
     cursor = db.tables.find(query).sort([("cafe_id", 1), ("number", 1)])
     tables = await cursor.to_list(length=300)
     for t in tables:
@@ -616,19 +667,20 @@ async def list_tables(
 # 16. Live table occupancy for a cafe
 @router.get("/tables/live")
 async def get_live_table_occupancy(
-    cafe_id: str = Query(..., description="Cafe ID for live floor occupancy"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
+    cafe_id: Optional[str] = Query(None, description="Cafe ID for live floor occupancy"),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
     """Live floor occupancy overview: combines tables, active orders, and open staff calls."""
-    if current_user.role == UserRole.OWNER and cafe_id != current_user.cafe_id:
+    target_cafe_id = cafe_id or current_user.cafe_id
+    if current_user.role == UserRole.OWNER and target_cafe_id != current_user.cafe_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Owners can only access live tables for their own cafe",
         )
 
     # 1. Fetch tables
-    tables = await db.tables.find({"cafe_id": cafe_id}).sort("number", 1).to_list(length=200)
+    tables = await db.tables.find({"cafe_id": target_cafe_id}).sort("number", 1).to_list(length=200)
 
     # 2. Fetch active orders
     active_statuses = [
@@ -639,12 +691,12 @@ async def get_live_table_occupancy(
         OrderStatus.SERVED.value,
     ]
     active_orders = await db.orders.find(
-        {"cafe_id": cafe_id, "order_status": {"$in": active_statuses}}
+        {"cafe_id": target_cafe_id, "order_status": {"$in": active_statuses}}
     ).sort("created_at", -1).to_list(length=200)
 
     # 3. Fetch open staff calls
     open_calls = await db.staff_calls.find(
-        {"cafe_id": cafe_id, "status": "open"}
+        {"cafe_id": target_cafe_id, "status": "open"}
     ).sort("created_at", 1).to_list(length=100)
 
     # Index orders and calls by table_number
@@ -688,7 +740,7 @@ async def get_live_table_occupancy(
         })
 
     return {
-        "cafe_id": cafe_id,
+        "cafe_id": target_cafe_id,
         "total_tables": len(tables),
         "occupied_tables": sum(1 for r in result if r["is_occupied"]),
         "tables": result,
@@ -760,19 +812,83 @@ async def regenerate_table_qr(
     return TableResponse(**updated)
 
 
-# 19. List menu items
-@router.get("/menu", response_model=List[MenuItemResponse])
+# 19. List full menu (items, categories, deals)
+@router.get("/menu")
 async def list_admin_menu(
     cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
-    """List menu items across cafes or for a specific cafe."""
-    query = {"cafe_id": cafe_id} if cafe_id else {}
+    """List full menu (categories, items, deals) for current cafe or specified cafe."""
+    target_cafe_id = current_user.cafe_id if current_user.role in (UserRole.OWNER, UserRole.STAFF) else (cafe_id or current_user.cafe_id)
+    query = {"cafe_id": target_cafe_id} if target_cafe_id else {}
     items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=500)
     for i in items:
         i["id"] = str(i["_id"])
-    return [MenuItemResponse(**i) for i in items]
+    categories = await db.menu_categories.find(query).sort("sort_order", 1).to_list(length=100)
+    for c in categories:
+        c["id"] = str(c["_id"])
+    deals = await db.deals.find(query).sort("created_at", -1).to_list(length=100)
+    for d in deals:
+        d["id"] = str(d["_id"])
+    return {
+        "categories": categories,
+        "items": items,
+        "deals": deals,
+    }
+
+
+# 19b. Printable Bill for Back-office
+@router.get("/bills/{order_id}/print")
+async def get_admin_printable_bill(
+    order_id: str,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF, UserRole.PLATFORM_ADMIN)),
+    db=Depends(get_database),
+):
+    from app.modules.bills.service import BillService
+    from app.modules.cafes.repository import CafeRepository
+    from app.modules.orders.repository import OrderRepository
+    from fastapi.responses import Response
+
+    bill_service = BillService(db=db, order_repo=OrderRepository(db), cafe_repo=CafeRepository(db))
+    bill = await bill_service.get_or_generate_bill(current_user.cafe_id, order_id)
+    items_html = "".join([
+        f"<tr><td>{i['name']} x{i['quantity']}</td><td style='text-align:right'>₹{i['line_total_paise']/100:.2f}</td></tr>"
+        for i in bill.get("items", [])
+    ])
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Bill #{bill['bill_number']}</title>
+    <style>
+        body {{ font-family: monospace; max-width: 320px; margin: 20px auto; padding: 10px; border: 1px solid #ccc; }}
+        h2, h3 {{ text-align: center; margin: 5px 0; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 10px; }}
+        td {{ padding: 4px 0; }}
+        .divider {{ border-top: 1px dashed #333; margin: 10px 0; }}
+        .total {{ font-weight: bold; font-size: 1.1em; }}
+    </style>
+</head>
+<body onload="window.print()">
+    <h2>{bill['cafe_name']}</h2>
+    <h3>Table #{bill['table_number']}</h3>
+    <p>Bill: {bill['bill_number']}<br>Date: {bill['created_at'].strftime('%Y-%m-%d %H:%M')}</p>
+    <div class="divider"></div>
+    <table>
+        {items_html}
+    </table>
+    <div class="divider"></div>
+    <table>
+        <tr><td>Subtotal</td><td style="text-align:right">₹{bill['subtotal_paise']/100:.2f}</td></tr>
+        <tr><td>Taxes & Charges</td><td style="text-align:right">₹{bill['tax_breakdown']['total_tax_paise']/100:.2f}</td></tr>
+        <tr class="total"><td>Total</td><td style="text-align:right">₹{bill['total_paise']/100:.2f}</td></tr>
+    </table>
+    <div class="divider"></div>
+    <p style="text-align:center">Thank you for dining with us!</p>
+</body>
+</html>"""
+    return Response(content=html, media_type="text/html")
 
 
 # 20. Delete menu item
