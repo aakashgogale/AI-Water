@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict
 import uuid
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from app.database import get_database
@@ -116,15 +117,14 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
     ]
     cat_map = {}
     for c in starter_categories:
-        cat_id = str(uuid.uuid4())
-        await db.menu_categories.insert_one({
+        cat_res = await db.menu_categories.insert_one({
             "cafe_id": cafe_id,
             "name": c["name"],
             "sort_order": c["sort_order"],
             "is_active": True,
             "created_at": now,
         })
-        cat_map[c["name"]] = cat_id
+        cat_map[c["name"]] = str(cat_res.inserted_id)
 
     starter_items = [
         {
@@ -181,6 +181,21 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
             "updated_at": now,
         })
 
+    # Seed starter welcome deal
+    await db.deals.insert_one({
+        "cafe_id": cafe_id,
+        "code": "WELCOME50",
+        "title": "Welcome Special - 50% Off",
+        "description": "Enjoy 50% off up to Rs 100 on your first order",
+        "discount_type": "percentage",
+        "discount_value": 50,
+        "min_order_paise": 20000,
+        "max_discount_paise": 10000,
+        "is_active": True,
+        "created_at": now,
+        "updated_at": now,
+    })
+
     # Create Owner in staff_users collection
     owner_user = {
         "email": clean_email,
@@ -208,6 +223,8 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         role=UserRole.OWNER,
         cafe_id=cafe_id,
         name=data.name.strip(),
+        cafe_name=data.cafe_name.strip(),
+        cafe_slug=slug,
     )
 
 
@@ -233,11 +250,17 @@ async def login(data: LoginRequest, db=Depends(get_database)):
         "cafe_id": user["cafe_id"],
     })
 
+    cafe = None
+    if user.get("cafe_id") and user["cafe_id"] != "platform_admin":
+        cafe = await db.cafes.find_one({"_id": ObjectId(user["cafe_id"]) if ObjectId.is_valid(user["cafe_id"]) else user["cafe_id"]})
+
     return TokenResponse(
         access_token=token,
         role=UserRole(user["role"]),
         cafe_id=user["cafe_id"],
         name=user.get("name", ""),
+        cafe_name=cafe.get("name") if cafe else None,
+        cafe_slug=cafe.get("slug") if cafe else None,
     )
 
 
@@ -266,6 +289,8 @@ async def demo_login(db=Depends(get_database)):
         role=UserRole.OWNER,
         cafe_id=cafe_id,
         name=name,
+        cafe_name=cafe.get("name", "The Good Food House") if cafe else "The Good Food House",
+        cafe_slug=cafe.get("slug", "the-good-food-house") if cafe else "the-good-food-house",
     )
 
 

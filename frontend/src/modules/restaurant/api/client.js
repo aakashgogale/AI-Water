@@ -24,14 +24,14 @@ export const DEMO_OWNER_SESSION = {
 };
 
 function readStored() {
-  if (typeof window === 'undefined') return DEMO_OWNER_SESSION;
+  if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEMO_OWNER_SESSION;
+    if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return parsed?.access_token && !isExpired(parsed.access_token) ? parsed : DEMO_OWNER_SESSION;
+    return parsed?.access_token && !isExpired(parsed.access_token) ? parsed : null;
   } catch {
-    return DEMO_OWNER_SESSION;
+    return null;
   }
 }
 

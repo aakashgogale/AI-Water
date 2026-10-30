@@ -36,6 +36,11 @@ class CafeBase(BaseModel):
     currency: str = "INR"
     phone: Optional[str] = None
     address: Optional[str] = None
+    tagline: Optional[str] = None
+    plan: Optional[str] = "free"
+    tables_count: Optional[int] = 8
+    opening_time: Optional[str] = None
+    closing_time: Optional[str] = None
 
 
 class CafeCreate(CafeBase):

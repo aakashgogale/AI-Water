@@ -87,16 +87,18 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
   }, [hydrated, hydrate]);
 
   React.useEffect(() => {
-    if (hydrated && session && !onboardSuccess) {
+    if (hydrated && session && !onboardSuccess && !isSignUp) {
       navigate('/restaurant/orders', { replace: true });
     }
-  }, [hydrated, session, navigate, onboardSuccess]);
+  }, [hydrated, session, navigate, onboardSuccess, isSignUp]);
 
   // Generate Table 1 QR on successful onboarding
-  const cafeSlug = (onboardSuccess?.cafe_name || regForm.cafeName || 'restaurant')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)+/g, '');
+  const cafeSlug =
+    onboardSuccess?.cafe_slug ||
+    (onboardSuccess?.cafe_name || regForm.cafeName || 'restaurant')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)+/g, '');
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
   const liveDinerUrl = `${origin}/user/welcome?cafe=${encodeURIComponent(cafeSlug)}`;
 
@@ -210,14 +212,19 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
         phone: regForm.phone.trim(),
         password: regForm.password,
         tables_count: Number(regForm.tablesCount) || 8,
-        tagline: 'Artisan Bistro & Handcrafted Dining',
+        tagline: regForm.cuisine ? `${regForm.cuisine} & Artisan Dining` : 'Artisan Bistro & Handcrafted Dining',
         plan: 'free',
       });
-      login(res);
-      setOnboardSuccess({
+      const sessionData = {
         ...res,
-        cafe_name: regForm.cafeName.trim(),
-        owner_name: regForm.ownerName.trim(),
+        cafe_name: res.cafe_name || regForm.cafeName.trim(),
+        cafe_slug: res.cafe_slug,
+        role: 'owner',
+        name: res.name || regForm.ownerName.trim(),
+      };
+      login(sessionData);
+      setOnboardSuccess({
+        ...sessionData,
         tables_count: Number(regForm.tablesCount) || 8,
       });
     } catch (err) {
@@ -387,7 +394,7 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
 
               <button
                 type="button"
-                onClick={() => navigate('/restaurant/orders', { replace: true })}
+                onClick={() => complete(onboardSuccess)}
                 className="w-full py-4 px-6 rounded-2xl bg-[#111827] text-white hover:bg-black font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>Launch Live Orders KDS</span>

@@ -58,6 +58,8 @@ class TokenResponse(BaseModel):
     role: UserRole
     cafe_id: str
     name: str
+    cafe_name: Optional[str] = None
+    cafe_slug: Optional[str] = None
 
 
 class CustomerSessionInfo(BaseModel):

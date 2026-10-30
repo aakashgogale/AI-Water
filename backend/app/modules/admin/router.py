@@ -824,13 +824,15 @@ async def list_admin_menu(
     query = {"cafe_id": target_cafe_id} if target_cafe_id else {}
     items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=500)
     for i in items:
-        i["id"] = str(i["_id"])
+        i["id"] = str(i.pop("_id", i.get("id", "")))
+        if "category_id" in i and i["category_id"]:
+            i["category_id"] = str(i["category_id"])
     categories = await db.menu_categories.find(query).sort("sort_order", 1).to_list(length=100)
     for c in categories:
-        c["id"] = str(c["_id"])
+        c["id"] = str(c.pop("_id", c.get("id", "")))
     deals = await db.deals.find(query).sort("created_at", -1).to_list(length=100)
     for d in deals:
-        d["id"] = str(d["_id"])
+        d["id"] = str(d.pop("_id", d.get("id", "")))
     return {
         "categories": categories,
         "items": items,
