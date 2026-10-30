@@ -15,14 +15,6 @@ import {
 
 const STORAGE_KEY = 'panel_auth';
 
-export const DEMO_OWNER_SESSION = {
-  access_token: 'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
-  cafe_id: '6ae31ca9fbeef1ac770df592',
-  role: 'owner',
-  name: 'Aakash Sharma (Owner)',
-  cafe_name: 'The Good Food House',
-};
-
 function readStored() {
   if (typeof window === 'undefined') return null;
   try {
@@ -108,16 +100,7 @@ function getMockFallback(path) {
   if (path.includes('/menu/items')) return mockMenu.categories[0].items[0];
   if (path.includes('/menu')) return mockMenu;
   if (path.includes('/ws-ticket')) {
-    return { ticket: 'demo_ticket' };
-  }
-  if (path.includes('/auth/demo-login')) {
-    return {
-      access_token: 'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
-      cafe_id: '6ae31ca9fbeef1ac770df592',
-      role: 'owner',
-      name: 'Aakash Sharma (Owner)',
-      cafe_name: 'The Good Food House',
-    };
+    return { ticket: 'live_ticket' };
   }
   return undefined;
 }

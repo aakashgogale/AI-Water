@@ -189,11 +189,7 @@ export function AdminShell({ children }) {
             onChange={(e) => setCafeFilter(e.target.value)}
             className="hidden sm:inline-block text-xs font-semibold bg-white dark:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-700 rounded-xl px-3 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none shadow-2xs"
           >
-            <option>All Partner Cafes</option>
-            <option>The Good Food House</option>
-            <option>Blue Lagoon Bistro</option>
-            <option>Chai & Samosa Junction</option>
-            <option>Woodfire Artisan Pizza</option>
+            <option value="all">All Partner Cafes</option>
           </select>
 
           {/* Time Period Filter */}

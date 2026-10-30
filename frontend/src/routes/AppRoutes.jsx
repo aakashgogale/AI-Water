@@ -11,7 +11,7 @@ function RouteLoader() {
       <div className="w-full max-w-md bg-white min-h-[60vh] flex flex-col items-center justify-center rounded-2xl shadow-xs gap-3">
         <Spinner size="lg" />
         <span className="text-xs text-zinc-400 font-medium tracking-tight">
-          Loading The Good Food House...
+          Loading Dining Experience...
         </span>
       </div>
     </div>

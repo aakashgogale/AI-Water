@@ -263,33 +263,6 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
     }
   };
 
-  const handleQuickDemo = async () => {
-    try {
-      setLoading(true);
-      const res = await panelFetch('/v1/auth/demo-login', { method: 'POST', anonymous: true });
-      complete({
-        access_token: res.access_token,
-        cafe_id: res.cafe_id,
-        role: res.role,
-        name: res.name || 'Aakash Sharma (Owner)',
-        cafe_name: 'The Good Food House',
-        business_type: 'cafe',
-      });
-    } catch {
-      complete({
-        access_token:
-          'demo.eyJuYW1lIjoiQWFrYXNoIFNoYXJtYSIsInN1YiI6InN0YWZmXzEiLCJyb2xlIjoib3duZXIiLCJleHAiOjk5OTk5OTk5OTl9.sig',
-        cafe_id: '6ae31ca9fbeef1ac770df592',
-        role: 'owner',
-        name: 'Aakash Sharma (Owner)',
-        cafe_name: 'The Good Food House',
-        business_type: 'cafe',
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#96a0f5] dark:bg-zinc-950 font-sans selection:bg-[#8594ef] selection:text-white lg:h-screen lg:overflow-hidden">
       {/* ===================== LEFT FULL-BLEED PANEL: 3D WAITER HERO ===================== */}
@@ -1020,18 +993,6 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
-                  </button>
-                </div>
-
-                {/* 1-Click Quick Demo Pill */}
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={handleQuickDemo}
-                    className="w-full py-3 px-4 rounded-xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60 text-xs sm:text-sm font-semibold text-zinc-700 dark:text-zinc-300 transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#8594ef]" />
-                    <span>Quick Demo: The Good Food House (Owner)</span>
                   </button>
                 </div>
               </form>
