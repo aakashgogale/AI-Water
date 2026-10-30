@@ -266,6 +266,10 @@ export const adminService = {
   },
 
   async approveRestaurant(cafeId) {
+    if (!cafeId || cafeId === 'undefined') {
+      console.warn('approveRestaurant skipped: invalid cafeId', cafeId);
+      return null;
+    }
     try {
       const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
       const session = this.getSession();
@@ -305,6 +309,10 @@ export const adminService = {
   },
 
   async rejectRestaurant(cafeId) {
+    if (!cafeId || cafeId === 'undefined') {
+      console.warn('rejectRestaurant skipped: invalid cafeId', cafeId);
+      return null;
+    }
     try {
       const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
       const session = this.getSession();

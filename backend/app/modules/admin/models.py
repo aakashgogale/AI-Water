@@ -43,6 +43,8 @@ class AdminCafeResponse(BaseModel):
     owner_name: Optional[str] = None
     owner_email: Optional[str] = None
     owner_phone: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
     plan: str = "free"
     status: CafeStatus = CafeStatus.PENDING
     platform_is_active: bool = True
@@ -58,6 +60,7 @@ class AdminCafeResponse(BaseModel):
     tables_count: int = 0
     total_orders: int = 0
     total_revenue_paise: int = 0
+    total_gmv: float = 0.0
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

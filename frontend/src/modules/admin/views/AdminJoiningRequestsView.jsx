@@ -58,29 +58,27 @@ export function AdminJoiningRequestsView() {
   }, []);
 
   const handleApprove = async (cafeId, name) => {
+    if (!cafeId || cafeId === 'undefined') return;
     await adminService.approveRestaurant(cafeId);
     setRestaurants((prev) =>
-      prev.map((r) =>
-        r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r
+      (prev || []).map((r) =>
+        r && r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r
       )
     );
-    if (inspectCafe && inspectCafe.id === cafeId) {
-      setInspectCafe((prev) => ({ ...prev, status: 'approved', platform_is_active: true }));
-    }
-    showNotice(`Successfully approved ${name}! Onboarding email & credentials dispatched.`);
+    setInspectCafe((prev) => (prev && prev.id === cafeId ? { ...prev, status: 'approved', platform_is_active: true } : prev));
+    showNotice(`Successfully approved ${name || 'Restaurant'}! Onboarding email & credentials dispatched.`);
   };
 
   const handleReject = async (cafeId, name) => {
+    if (!cafeId || cafeId === 'undefined') return;
     await adminService.rejectRestaurant(cafeId);
     setRestaurants((prev) =>
-      prev.map((r) =>
-        r.id === cafeId ? { ...r, status: 'rejected', platform_is_active: false } : r
+      (prev || []).map((r) =>
+        r && r.id === cafeId ? { ...r, status: 'rejected', platform_is_active: false } : r
       )
     );
-    if (inspectCafe && inspectCafe.id === cafeId) {
-      setInspectCafe((prev) => ({ ...prev, status: 'rejected', platform_is_active: false }));
-    }
-    showNotice(`Application for ${name} marked as Rejected.`);
+    setInspectCafe((prev) => (prev && prev.id === cafeId ? { ...prev, status: 'rejected', platform_is_active: false } : prev));
+    showNotice(`Application for ${name || 'Restaurant'} marked as Rejected.`);
   };
 
   const handleCopy = (text, type) => {
@@ -576,7 +574,7 @@ export function AdminJoiningRequestsView() {
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Store Brand & Type</span>
                     <p className="font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5">
-                      <span>{inspectCafe.name}</span>
+                      <span>{inspectCafe.name || 'Unnamed Cafe'}</span>
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
                         {inspectCafe.business_type || 'Restaurant'}
                       </span>
@@ -588,20 +586,32 @@ export function AdminJoiningRequestsView() {
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Owner / Operator Name</span>
-                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.owner_name}</p>
+                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.owner_name || 'Owner'}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Contact Mobile</span>
                     <p className="font-mono font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5">
                       <Phone className="w-3.5 h-3.5 text-zinc-400" />
-                      <a href={`tel:${inspectCafe.phone}`} className="hover:underline">{inspectCafe.phone}</a>
+                      {inspectCafe.phone || inspectCafe.owner_phone ? (
+                        <a href={`tel:${inspectCafe.phone || inspectCafe.owner_phone}`} className="hover:underline">
+                          {inspectCafe.phone || inspectCafe.owner_phone}
+                        </a>
+                      ) : (
+                        <span className="text-zinc-400">Not specified</span>
+                      )}
                     </p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Registered Email</span>
                     <p className="font-medium text-zinc-700 dark:text-zinc-200 flex items-center gap-1.5">
                       <Mail className="w-3.5 h-3.5 text-zinc-400" />
-                      <a href={`mailto:${inspectCafe.email}`} className="hover:underline">{inspectCafe.email}</a>
+                      {inspectCafe.email || inspectCafe.owner_email ? (
+                        <a href={`mailto:${inspectCafe.email || inspectCafe.owner_email}`} className="hover:underline">
+                          {inspectCafe.email || inspectCafe.owner_email}
+                        </a>
+                      ) : (
+                        <span className="text-zinc-400">Not specified</span>
+                      )}
                     </p>
                   </div>
                   <div>
@@ -615,7 +625,7 @@ export function AdminJoiningRequestsView() {
                 <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-700/60">
                   <span className="text-[10px] text-zinc-400 uppercase font-semibold">Full Physical Address</span>
                   <p className="font-medium text-zinc-700 dark:text-zinc-200 mt-0.5">
-                    {inspectCafe.address || `${inspectCafe.city}, India`}
+                    {inspectCafe.address || (inspectCafe.city ? `${inspectCafe.city}, India` : 'Registered Address on file')}
                   </p>
                 </div>
               </div>
@@ -707,21 +717,33 @@ export function AdminJoiningRequestsView() {
 
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
+                  disabled={!inspectCafe?.id}
                   onClick={() => {
-                    handleReject(inspectCafe.id, inspectCafe.name);
+                    const id = inspectCafe?.id;
+                    const name = inspectCafe?.name;
                     setInspectCafe(null);
+                    if (id) {
+                      handleReject(id, name);
+                    }
                   }}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Reject Application
                 </button>
 
                 <button
+                  type="button"
+                  disabled={!inspectCafe?.id}
                   onClick={() => {
-                    handleApprove(inspectCafe.id, inspectCafe.name);
+                    const id = inspectCafe?.id;
+                    const name = inspectCafe?.name;
                     setInspectCafe(null);
+                    if (id) {
+                      handleApprove(id, name);
+                    }
                   }}
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all active:scale-95 cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                 >
                   Approve & Onboard Cafe ✓
                 </button>

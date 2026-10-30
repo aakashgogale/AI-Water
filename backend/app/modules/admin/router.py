@@ -50,6 +50,11 @@ def _build_cafe_response(
     except ValueError:
         c_status = CafeStatus.PENDING_APPROVAL
 
+    resolved_owner_name = owner.get("name") if owner else cafe.get("owner_name")
+    resolved_email = owner.get("email") if owner else (cafe.get("owner_email") or cafe.get("email"))
+    resolved_phone = owner.get("phone") if owner else (cafe.get("owner_phone") or cafe.get("phone"))
+    rev_paise = m.get("total_revenue_paise", cafe.get("total_revenue_paise", 0))
+
     return AdminCafeResponse(
         id=cid,
         name=cafe.get("name", ""),
@@ -57,9 +62,11 @@ def _build_cafe_response(
         business_type=cafe.get("business_type", "restaurant"),
         cuisine=cafe.get("cuisine", "Multi-Cuisine"),
         tagline=cafe.get("tagline"),
-        owner_name=owner.get("name") if owner else cafe.get("owner_name"),
-        owner_email=owner.get("email") if owner else cafe.get("owner_email"),
-        owner_phone=owner.get("phone") if owner else cafe.get("phone"),
+        owner_name=resolved_owner_name,
+        owner_email=resolved_email,
+        owner_phone=resolved_phone,
+        phone=resolved_phone,
+        email=resolved_email,
         plan=cafe.get("plan", "free"),
         status=c_status,
         platform_is_active=cafe.get("platform_is_active", True),
@@ -74,7 +81,8 @@ def _build_cafe_response(
         closing_time=cafe.get("closing_time"),
         tables_count=m.get("tables_count", cafe.get("tables_count", 0)),
         total_orders=m.get("total_orders", 0),
-        total_revenue_paise=m.get("total_revenue_paise", 0),
+        total_revenue_paise=rev_paise,
+        total_gmv=round(rev_paise / 100, 2),
         created_at=cafe.get("created_at"),
         updated_at=cafe.get("updated_at"),
     )
