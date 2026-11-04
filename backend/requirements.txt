@@ -19,3 +19,4 @@ openai>=1.54.0
 debugpy>=1.8.0
 mongomock-motor>=0.0.30
 Pillow>=10.0.0
+boto3>=1.34.0
