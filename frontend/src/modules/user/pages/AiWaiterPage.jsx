@@ -192,19 +192,38 @@ export function AiWaiterPage() {
                 </div>
               )}
 
-              {messages.map((m) => (
-                <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
-                      m.role === 'user' ? 'bg-zinc-900 text-white rounded-br-md' : 'bg-zinc-100 text-zinc-800 rounded-bl-md'
-                    }`}
-                  >
-                    <RichText text={m.content} />
+              {messages.map((m) =>
+                m.role === 'assistant' && !m.content ? (
+                  // The reply has not started yet: typing dots, plus what the waiter is doing (e.g. checking the menu).
+                  <div key={m.id} className="flex justify-start" role="status" aria-label={toolLabel || 'The AI waiter is typing'}>
+                    <div className="flex items-center gap-2.5 rounded-2xl rounded-bl-md bg-zinc-100 px-3.5 py-2.5">
+                      <span className="flex items-center gap-1" aria-hidden="true">
+                        {[0, 1, 2].map((i) => (
+                          <span
+                            key={i}
+                            className="w-1.5 h-1.5 rounded-full bg-zinc-400 motion-safe:animate-bounce"
+                            style={{ animationDelay: `${i * 150}ms` }}
+                          />
+                        ))}
+                      </span>
+                      {toolLabel && toolLabel !== 'Thinking...' && <span className="text-[11px] text-zinc-500">{toolLabel}</span>}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ) : (
+                  <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div
+                      className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                        m.role === 'user' ? 'bg-zinc-900 text-white rounded-br-md' : 'bg-zinc-100 text-zinc-800 rounded-bl-md'
+                      }`}
+                    >
+                      <RichText text={m.content} />
+                    </div>
+                  </div>
+                ),
+              )}
 
-              {toolLabel && (
+              {/* A tool running after the reply has started (e.g. adding to the cart) */}
+              {toolLabel && messages[messages.length - 1]?.content && (
                 <div className="flex items-center gap-2 text-[11px] text-zinc-500">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" /> {toolLabel}
                 </div>

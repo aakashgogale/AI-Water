@@ -10,6 +10,8 @@ import { SHARED_STORAGE_KEYS, DIETARY_PREFERENCES } from '@/shared/constants';
 export const TERMINAL_ORDER_STATUSES = ['completed', 'cancelled', 'expired'];
 
 const MENU_TTL_MS = 30_000;
+// The AI chat gives up if nothing arrives for this long (the server tries up to three models, 15 s each).
+const CHAT_STALL_MS = 75_000;
 const HISTORY_LIMIT = 30;
 
 export class DinerApiError extends Error {
@@ -482,25 +484,46 @@ export const userApiService = {
    * Resolves when the stream ends; rejects with DinerApiError (e.g. 503 when the AI waiter is switched off).
    */
   async streamChat(messages, handlers = {}, signal) {
-    const response = await openChatStream(messages.slice(-40), signal);
-    for await (const { event, data } of readSse(response)) {
-      let payload = {};
-      try {
-        payload = JSON.parse(data);
-      } catch {
-        continue;
+    // Last resort for a stalled connection; the server itself moves off a slow AI model well before this.
+    const stall = new AbortController();
+    const forwardAbort = () => stall.abort();
+    signal?.addEventListener('abort', forwardAbort);
+    let timer;
+    const rearm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stall.abort(), CHAT_STALL_MS);
+    };
+    try {
+      rearm();
+      const response = await openChatStream(messages.slice(-40), stall.signal);
+      for await (const { event, data } of readSse(response)) {
+        rearm();
+        let payload = {};
+        try {
+          payload = JSON.parse(data);
+        } catch {
+          continue;
+        }
+        switch (event) {
+          case 'message.start': handlers.onStart?.(payload); break;
+          case 'message.delta': handlers.onDelta?.(payload.text || ''); break;
+          case 'tool.status': handlers.onTool?.(payload.label || ''); break;
+          case 'ui.cart': handlers.onCart?.(payload); break;
+          case 'ui.order': handlers.onOrder?.(payload); break;
+          case 'ui.payment_card': handlers.onPaymentCard?.(payload); break;
+          case 'message.end': handlers.onEnd?.(payload); break;
+          case 'error': handlers.onError?.(payload.error || 'The assistant ran into a problem.'); break;
+          default: break;
+        }
       }
-      switch (event) {
-        case 'message.start': handlers.onStart?.(payload); break;
-        case 'message.delta': handlers.onDelta?.(payload.text || ''); break;
-        case 'tool.status': handlers.onTool?.(payload.label || ''); break;
-        case 'ui.cart': handlers.onCart?.(payload); break;
-        case 'ui.order': handlers.onOrder?.(payload); break;
-        case 'ui.payment_card': handlers.onPaymentCard?.(payload); break;
-        case 'message.end': handlers.onEnd?.(payload); break;
-        case 'error': handlers.onError?.(payload.error || 'The assistant ran into a problem.'); break;
-        default: break;
+    } catch (err) {
+      if (stall.signal.aborted && !signal?.aborted) {
+        throw new DinerApiError(0, 'The AI waiter is taking too long to answer. Please try again, or order from the menu.');
       }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forwardAbort);
     }
   },
 

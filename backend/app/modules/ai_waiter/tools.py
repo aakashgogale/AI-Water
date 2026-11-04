@@ -1,17 +1,36 @@
-from typing import Any, Dict, List
+import re
+from typing import Any, Dict, List, Set
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.service import CartService
-from app.modules.menu.repository import DealRepository, MenuRepository
+from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
+from app.modules.menu.serializers import is_veg
 from app.modules.orders.service import OrderService
 from app.modules.realtime.event_bus import EventBus
 from app.logging import logger
+
+def _words(text: str) -> Set[str]:
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"[a-z0-9]+", str(text).lower()) if len(w) > 1}
+
+
+def _brief(item: Dict[str, Any], with_description: bool = True) -> Dict[str, Any]:
+    brief = {
+        "item_id": str(item["_id"]),
+        "name": item["name"],
+        "price_rupees": f"{item['price_paise'] / 100:.2f}",
+        "category": item.get("category", ""),
+        "veg": is_veg(item),
+    }
+    if with_description:
+        brief["description"] = (item.get("description") or "")[:120]
+    return brief
+
 
 AI_WAITING_TOOLS: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
             "name": "search_menu",
-            "description": "Search the cafe menu by name, keyword, dietary tags (veg, vegan, non-veg, jain), or category.",
+            "description": "Search the cafe menu by name, keyword, dietary tags (veg, vegan, non-veg, jain), or category. If nothing matches the words used, the whole menu comes back so you can pick suitable items.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -184,31 +203,54 @@ class AIWaiterToolExecutor:
             return {"error": str(e)}
 
     async def _search_menu(self, args: Dict[str, Any]) -> Dict[str, Any]:
-        query = args.get("query", "").lower().strip()
-        dietary_tag = args.get("dietary_tag", "").lower().strip()
-        category = args.get("category", "").strip()
+        query = str(args.get("query") or "").lower().strip()
+        dietary_tag = str(args.get("dietary_tag") or "").lower().strip()
+        category = str(args.get("category") or "").strip()
 
-        all_items = await self.menu_repo.get_published_menu(self.cafe_id)
-        results = []
-        for item in all_items:
-            if not item.get("is_available", True):
-                continue
-            if query and query not in item.get("name", "").lower() and query not in item.get("description", "").lower():
-                continue
-            if dietary_tag and dietary_tag not in [t.lower() for t in item.get("dietary_tags", [])]:
-                continue
-            if category and category.lower() != item.get("category", "").lower():
-                continue
+        # Only what diners can order: available dishes outside switched-off categories (as on the menu page).
+        hidden = await hidden_category_names(self.menu_repo.db, self.cafe_id)
+        menu = [
+            i for i in await self.menu_repo.get_published_menu(self.cafe_id)
+            if i.get("is_available", True) and (i.get("category") or "").strip().lower() not in hidden
+        ]
 
-            results.append({
-                "item_id": str(item["_id"]),
-                "name": item["name"],
-                "price_rupees": f"{item['price_paise'] / 100:.2f}",
-                "category": item["category"],
-                "dietary_tags": item.get("dietary_tags", []),
-                "description": item.get("description", "")[:120],
-            })
-        return {"items": results[:10]}
+        def fits_diet(item: Dict[str, Any]) -> bool:
+            if dietary_tag in ("veg", "vegetarian"):
+                return is_veg(item)
+            if dietary_tag in ("non-veg", "nonveg", "non veg", "non-vegetarian"):
+                return not is_veg(item)
+            return not dietary_tag or dietary_tag in [t.lower() for t in item.get("dietary_tags", [])]
+
+        # Words in any order, singular or plural ("veg burgers" finds "Veg Burger"); a category matches on any
+        # shared word ("beverages" finds "Beverages & Brews").
+        q_words, cat_words = _words(query), _words(category)
+        scored = []
+        for item in menu:
+            if not fits_diet(item):
+                continue
+            if cat_words and not cat_words & _words(item.get("category", "")):
+                continue
+            score = 0
+            if q_words:
+                # A word in the dish name counts more than one in its section or description.
+                score = 3 * len(q_words & _words(item.get("name", "")))
+                score += len(q_words & _words(f"{item.get('category', '')} {item.get('description', '')}"))
+                score += 5 if query in item.get("name", "").lower() else 0
+                if not score:
+                    continue
+            scored.append((score, item))
+        scored.sort(key=lambda pair: -pair[0])
+        if scored:
+            return {"items": [_brief(i) for _, i in scored[:15]]}
+
+        # Nothing matched the words used (e.g. "drinks" when the section is "Beverages & Brews"): hand over the
+        # whole menu so the waiter can choose what fits instead of telling the guest it does not exist.
+        return {
+            "items": [],
+            "no_exact_match": True,
+            "note": "No dish matched those exact words. This is the full menu; pick the items that fit the guest's request.",
+            "full_menu": [_brief(i, with_description=False) for i in menu if fits_diet(i)][:80],
+        }
 
     async def _get_item_details(self, item_id: str) -> Dict[str, Any]:
         item = await self.menu_repo.get_item(self.cafe_id, item_id)

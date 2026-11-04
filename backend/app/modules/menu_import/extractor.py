@@ -158,12 +158,7 @@ def normalize_extraction(data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], st
 
 
 def _providers() -> List[Tuple[str, str, str]]:
-    providers = []
-    if (settings.AI_API_KEY or "").strip():
-        providers.append((settings.AI_BASE_URL, settings.AI_API_KEY, settings.AI_MODEL))
-    if (settings.AI_FALLBACK_API_KEY or "").strip() and settings.AI_FALLBACK_MODEL:
-        providers.append((settings.AI_FALLBACK_BASE_URL or settings.AI_BASE_URL, settings.AI_FALLBACK_API_KEY, settings.AI_FALLBACK_MODEL))
-    return providers
+    return settings.ai_providers()
 
 
 async def extract_menu_from_images(images: List[Tuple[bytes, str]]) -> Tuple[List[Dict[str, Any]], str]:

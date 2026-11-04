@@ -1,4 +1,4 @@
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -82,10 +82,12 @@ class Settings(BaseSettings):
     # AI Provider Settings (OpenAI-compatible endpoint)
     AI_BASE_URL: Optional[str] = "https://generativelanguage.googleapis.com/v1beta/openai/"
     AI_API_KEY: Optional[str] = None
-    AI_MODEL: str = "gemini-2.0-flash"
+    AI_MODEL: str = "gemini-2.5-flash"
+    # Tried in order when the main model is overloaded, slow or down. Comma-separated; they use the main
+    # key and endpoint unless AI_FALLBACK_API_KEY / AI_FALLBACK_BASE_URL point at another provider.
     AI_FALLBACK_BASE_URL: Optional[str] = None
     AI_FALLBACK_API_KEY: Optional[str] = None
-    AI_FALLBACK_MODEL: Optional[str] = None
+    AI_FALLBACK_MODEL: Optional[str] = "gemini-2.5-flash,gemini-2.5-flash-lite"
     # Menu import: AI photos for imported dishes and categories (Gemini image model; needs a paid Google AI plan).
     AI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
     MENU_IMPORT_IMAGES_ENABLED: bool = True
@@ -104,6 +106,21 @@ class Settings(BaseSettings):
     def ai_configured(self) -> bool:
         """The AI waiter needs a provider key; without one every chat turn would fail upstream."""
         return bool((self.AI_API_KEY or "").strip() or (self.AI_FALLBACK_API_KEY or "").strip())
+
+    def ai_providers(self) -> List[Tuple[str, str, str]]:
+        """(base_url, api_key, model) to try in order: the main model, then each distinct fallback model."""
+        providers: List[Tuple[str, str, str]] = []
+        if (self.AI_API_KEY or "").strip():
+            providers.append((self.AI_BASE_URL, self.AI_API_KEY, self.AI_MODEL))
+        own_key = (self.AI_FALLBACK_API_KEY or "").strip()
+        key = own_key or (self.AI_API_KEY or "").strip()
+        base = (self.AI_FALLBACK_BASE_URL or self.AI_BASE_URL) if own_key else self.AI_BASE_URL
+        # Left blank (as in a copied .env.example), the default backups apply.
+        fallbacks = (self.AI_FALLBACK_MODEL or "").strip() or Settings.model_fields["AI_FALLBACK_MODEL"].default
+        for model in (m.strip() for m in fallbacks.split(",")):
+            if key and model and all(p[2] != model or p[0] != base for p in providers):
+                providers.append((base, key, model))
+        return providers
 
     @property
     def is_production(self) -> bool:

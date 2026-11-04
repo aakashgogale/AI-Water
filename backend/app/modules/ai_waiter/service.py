@@ -6,10 +6,23 @@ from app.modules.ai_waiter.llm_client import LLMClient
 from app.modules.ai_waiter.tools import AI_WAITING_TOOLS, AIWaiterToolExecutor
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.service import CartService
-from app.modules.menu.repository import DealRepository, MenuRepository
+from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
 from app.modules.orders.service import OrderService
 from app.modules.platform.service import get_platform_settings, record_ai_conversation
 from app.modules.realtime.event_bus import EventBus
+
+# What the diner sees while a tool runs.
+TOOL_LABELS = {
+    "search_menu": "Checking the menu...",
+    "get_item_details": "Looking at the dish...",
+    "get_allergens": "Checking allergens...",
+    "get_active_deals": "Checking today's offers...",
+    "view_cart": "Checking your cart...",
+    "add_to_cart": "Adding to your cart...",
+    "remove_from_cart": "Updating your cart...",
+    "place_order": "Placing your order...",
+    "call_staff": "Calling the staff...",
+}
 
 
 class AIWaiterService:
@@ -47,6 +60,15 @@ class AIWaiterService:
             "aggressive": "Proactively suggest pairings, add-ons and active deals whenever it fits the order.",
         }.get(str(upsell_level), "After the customer chooses an item, you may suggest one complementary item or deal.")
 
+        # The restaurant's own section names, so "drinks" can be looked up as e.g. "Beverages & Brews".
+        hidden = await hidden_category_names(self.menu_repo.db, cafe_id)
+        sections = sorted({
+            (i.get("category") or "").strip()
+            for i in await self.menu_repo.get_published_menu(cafe_id)
+            if i.get("is_available", True) and (i.get("category") or "").strip() and (i.get("category") or "").strip().lower() not in hidden
+        })
+        sections_line = ", ".join(sections) if sections else "none yet"
+
         return f"""You are the friendly, helpful AI Waiter for {cafe_name} at Table {table_number}.
 Your primary role is to help customers discover delicious food, answer questions about dishes, allergens, and specials, build their cart, and place orders smoothly.
 
@@ -54,6 +76,9 @@ RULES YOU MUST ALWAYS FOLLOW:
 1. SOURCE OF TRUTH:
    - You NEVER invent or guess menu items, prices, deals, taxes, or availability.
    - Always call the provided tools (`search_menu`, `get_item_details`, `get_allergens`, `get_active_deals`, `add_to_cart`, `view_cart`, `place_order`, etc.) to read and mutate data.
+   - Menu sections at this restaurant: {sections_line}.
+   - When the guest asks for a kind of food or drink ("drinks", "something sweet", "starters"), search with the matching section as `category`, or call `search_menu` with no filters to see the whole menu. Never say the restaurant does not serve something until the tool shows it is not on the menu.
+   - After every tool call, always answer the guest in words.
 
 2. ALLERGEN SAFETY:
    - When asked about allergens or ingredients, YOU MUST call `get_allergens(item_id)`.
@@ -160,7 +185,7 @@ RULES YOU MUST ALWAYS FOLLOW:
                         "data": json.dumps({
                             "tool": chunk["name"],
                             "status": "executing",
-                            "label": f"Processing {chunk['name'].replace('_', ' ')}...",
+                            "label": TOOL_LABELS.get(chunk["name"], "Working on it..."),
                         }),
                     }
 
