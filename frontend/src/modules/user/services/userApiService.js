@@ -333,19 +333,26 @@ async function* readSse(response) {
 
 const AI_ORDER_LABELS = { awaiting_payment: 'Awaiting payment', new: 'Received' };
 
+function filterMenu({ items: all, categories }, category, search) {
+  let items = all;
+  if (category && category !== 'all') {
+    items = items.filter((item) => matchesCategory(item, category, categories));
+  }
+  if (search && search.trim()) {
+    const q = search.toLowerCase().trim();
+    items = items.filter((item) => item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q));
+  }
+  return items;
+}
+
+/** The menu already loaded for this restaurant (even if due a refresh), so a page can draw it at once. */
+function cachedMenu() {
+  return menuCache.data && menuCache.slug === getActiveCafe() ? menuCache.data : null;
+}
+
 export const userApiService = {
   async getMenu(category = 'all', search = '') {
-    const { items: all, categories } = await menuOrDemo();
-    let items = all;
-
-    if (category && category !== 'all') {
-      items = items.filter((item) => matchesCategory(item, category, categories));
-    }
-    if (search && search.trim()) {
-      const q = search.toLowerCase().trim();
-      items = items.filter((item) => item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q));
-    }
-    return items;
+    return filterMenu(await menuOrDemo(), category, search);
   },
 
   async getCategories() {
@@ -355,6 +362,18 @@ export const userApiService = {
   /** Everything the home screen needs from one cached menu load: items, categories, live deals, cafe identity. */
   async getMenuOverview() {
     return menuOrDemo();
+  },
+
+  /** Synchronous versions of the three above from the cache, or null before the first load. */
+  peekMenu(category = 'all', search = '') {
+    const menu = cachedMenu();
+    return menu ? filterMenu(menu, category, search) : null;
+  },
+  peekCategories() {
+    return cachedMenu()?.categories ?? null;
+  },
+  peekMenuOverview() {
+    return cachedMenu();
   },
 
   /** Real identity + table check for the welcome screen. 404 means the link is not a live restaurant. */
@@ -422,6 +441,11 @@ export const userApiService = {
   },
 
   async getOrderHistory() {
+    return userApiService.peekOrderHistory();
+  },
+
+  /** Orders saved on this phone for the current restaurant; read synchronously so the page draws at once. */
+  peekOrderHistory() {
     const slug = getActiveCafe();
     return readHistory().filter((o) => !slug || !o.cafeSlug || o.cafeSlug === slug);
   },

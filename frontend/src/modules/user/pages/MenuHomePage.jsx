@@ -18,8 +18,9 @@ export function MenuHomePage() {
   const navigate = useNavigate();
   const { session, updateSession, toggleDietaryPreference } = useUserSession();
   const { cartCount } = useUserCart();
-  const [menu, setMenu] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // A menu already loaded (e.g. on the Menu tab) is drawn at once and refreshed quietly below.
+  const [menu, setMenu] = useState(() => (session.isPreview ? null : userApiService.peekMenuOverview()));
+  const [loading, setLoading] = useState(() => !menu);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -27,7 +28,7 @@ export function MenuHomePage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    if (!menu) setLoading(true);
     setLoadError('');
     // The panel's Storefront preview loads that restaurant's live menu without the diner's cache or session.
     (session.isPreview ? fetchPublicMenu(session.cafeId) : userApiService.getMenuOverview())

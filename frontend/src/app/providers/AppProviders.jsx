@@ -22,7 +22,8 @@ export function AppProviders({ children }) {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
+        {/* Page changes run as transitions, so the current page stays up while the next one loads. */}
+        <BrowserRouter future={{ v7_startTransition: true }}>
           <ThemeProvider>
             <SmoothScrollProvider>
               <ToastContainer>

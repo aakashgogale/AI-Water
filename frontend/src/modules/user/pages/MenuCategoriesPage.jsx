@@ -12,7 +12,7 @@ import { CartBar } from '../components/CartBar';
 
 export function MenuCategoriesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [menuCategories, setMenuCategories] = useState([]);
+  const [menuCategories, setMenuCategories] = useState(() => userApiService.peekCategories() ?? []);
   const categories = menuCategories.length > 0 ? [{ id: 'all', label: 'All' }, ...menuCategories] : [];
 
   const initialCategory = searchParams.get('category') || 'all';
@@ -22,8 +22,9 @@ export function MenuCategoriesPage() {
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [searchOpen, setSearchOpen] = useState(Boolean(initialSearch));
   const [vegFilter, setVegFilter] = useState('all'); // 'all', 'veg', 'non_veg'
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // A menu already loaded (e.g. on Home) is drawn at once, and switching categories never shows a loader.
+  const [items, setItems] = useState(() => userApiService.peekMenu(initialCategory, initialSearch) ?? []);
+  const [loading, setLoading] = useState(() => !userApiService.peekMenu());
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -40,7 +41,9 @@ export function MenuCategoriesPage() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const cached = userApiService.peekMenu(activeCategory, searchQuery);
+    if (cached) setItems(cached);
+    setLoading(!cached);
     setLoadError('');
     userApiService
       .getMenu(activeCategory, searchQuery)

@@ -46,8 +46,9 @@ const needsPayment = (ord) =>
 
 export function OrdersPage() {
   const navigate = useNavigate();
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Orders saved on this phone show at once; live status is pulled right after.
+  const [orders, setOrders] = useState(() => userApiService.peekOrderHistory());
+  const [loading, setLoading] = useState(false);
   const [utrByOrder, setUtrByOrder] = useState({});
   const [payError, setPayError] = useState({});
   const [billOrder, setBillOrder] = useState(null);
