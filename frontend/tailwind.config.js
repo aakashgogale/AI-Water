@@ -114,10 +114,39 @@ export default {
           '0%, 100%': { transform: 'translateY(0)' },
           '50%': { transform: 'translateY(-10px)' },
         },
+        // Diner cart bar: slides up with a small overshoot, bumps on every add, slides away when emptied.
+        'cart-in': {
+          '0%': { opacity: '0', transform: 'translateY(140%)' },
+          '70%': { opacity: '1', transform: 'translateY(-8%)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        'cart-out': {
+          from: { opacity: '1', transform: 'translateY(0)' },
+          to: { opacity: '0', transform: 'translateY(140%)' },
+        },
+        'cart-bump': {
+          '0%, 100%': { transform: 'scale(1)' },
+          '35%': { transform: 'scale(1.035)' },
+          '65%': { transform: 'scale(0.99)' },
+        },
+        'badge-pop': {
+          '0%': { transform: 'scale(0.4)' },
+          '60%': { transform: 'scale(1.3)' },
+          '100%': { transform: 'scale(1)' },
+        },
+        'added-in': {
+          from: { opacity: '0', transform: 'translateY(8px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
       },
       animation: {
         'fade-up': 'fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both',
         float: 'float 6s ease-in-out infinite',
+        'cart-in': 'cart-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'cart-out': 'cart-out 0.25s ease-in both',
+        'cart-bump': 'cart-bump 0.4s ease-out',
+        'badge-pop': 'badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1)',
+        'added-in': 'added-in 0.25s ease-out both',
       },
       boxShadow: {
         soft: `0 2px 8px -2px ${shadow(0.06)}, 0 1px 4px -1px ${shadow(0.04)}`,

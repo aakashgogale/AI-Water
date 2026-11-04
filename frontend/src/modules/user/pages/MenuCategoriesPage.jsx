@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import { Search, X, ChevronRight } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Search, X } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CategoryPills } from '../components/CategoryPills';
 import { FoodCard } from '../components/FoodCard';
@@ -8,12 +8,10 @@ import { BottomNav } from '../components/BottomNav';
 import { userApiService } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
-import { useUserCart } from '../context/UserCartContext';
-import { formatCurrency } from '@/shared/utils/formatters';
+import { CartBar } from '../components/CartBar';
 
 export function MenuCategoriesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
   const [menuCategories, setMenuCategories] = useState([]);
   const categories = menuCategories.length > 0 ? [{ id: 'all', label: 'All' }, ...menuCategories] : [];
 
@@ -29,7 +27,6 @@ export function MenuCategoriesPage() {
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
-  const { cartCount, cartTotal } = useUserCart();
 
   useEffect(() => {
     userApiService.getCategories().then(setMenuCategories).catch(() => {});
@@ -204,44 +201,7 @@ export function MenuCategoriesPage() {
         <BottomNav />
       </div>
 
-      {/* 
-        Floating Curved Black Cart Bar:
-        - Floats directly ON TOP OF the BottomNav footer (bottom-[4.75rem])
-        - Styled with smooth curved pill radius (rounded-full)
-        - Elevated shadow and golden View Cart pill
-      */}
-      {cartCount > 0 && (
-        <aside 
-          aria-label="Shopping Cart Summary"
-          className="fixed bottom-[4.75rem] sm:bottom-[5rem] left-0 right-0 z-40 max-w-md mx-auto px-4 pointer-events-none animate-in slide-in-from-bottom-3 duration-200"
-        >
-          <div
-            onClick={() => navigate('/user/cart')}
-            className="w-full bg-zinc-950 text-white rounded-full p-2.5 sm:py-3 sm:px-4.5 flex items-center justify-between shadow-2xl shadow-zinc-950/50 hover:bg-zinc-900 transition-all border border-white/20 active:scale-[0.99] cursor-pointer pointer-events-auto"
-          >
-            {/* Left: Badge Counter + Label */}
-            <div className="flex items-center gap-2.5 pl-1.5">
-              <span className="w-6 h-6 rounded-full bg-white text-zinc-950 font-black text-xs flex items-center justify-center shadow-xs">
-                {cartCount}
-              </span>
-              <span className="text-xs font-bold tracking-tight">
-                {cartCount === 1 ? '1 Item in Cart' : `${cartCount} Items in Cart`}
-              </span>
-            </div>
-
-            {/* Right: Price + Curved Action Pill */}
-            <div className="flex items-center gap-2.5 pr-1">
-              <span className="text-sm font-black text-white tracking-tight">
-                {formatCurrency(cartTotal)}
-              </span>
-              <span className="text-xs font-extrabold bg-amber-400 text-zinc-950 hover:bg-amber-300 px-3.5 py-1.5 rounded-full transition-colors flex items-center gap-1 shadow-xs">
-                <span>View Cart</span>
-                <ChevronRight className="w-3.5 h-3.5 stroke-[3]" />
-              </span>
-            </div>
-          </div>
-        </aside>
-      )}
+      <CartBar />
     </div>
   );
 }

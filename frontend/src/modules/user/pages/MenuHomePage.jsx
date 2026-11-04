@@ -5,6 +5,8 @@ import { FestivalHeroBanner } from '../components/FestivalHeroBanner';
 import { CategoryIcons } from '../components/CategoryIcons';
 import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
+import { CartBar } from '../components/CartBar';
+import { useUserCart } from '../context/UserCartContext';
 import { userApiService, describeDeal, fetchPublicMenu } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
@@ -15,6 +17,7 @@ const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 export function MenuHomePage() {
   const navigate = useNavigate();
   const { session, updateSession, toggleDietaryPreference } = useUserSession();
+  const { cartCount } = useUserCart();
   const [menu, setMenu] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -100,7 +103,7 @@ export function MenuHomePage() {
           isVegMode={isVegMode}
         />
 
-        <div className="p-5 sm:p-7 pt-4 pb-24 space-y-6 flex-1">
+        <div className={`p-5 sm:p-7 pt-4 space-y-6 flex-1 ${cartCount > 0 ? 'pb-44' : 'pb-24'}`}>
           {menu && menu.isAcceptingOrders === false && (
             <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -174,6 +177,7 @@ export function MenuHomePage() {
           )}
         </div>
 
+        <CartBar />
         <BottomNav />
       </div>
     </div>
