@@ -6,6 +6,8 @@ import { userApiService } from '../services/userApiService';
 import { FoodImage } from './FoodImage';
 import { DishAddButton, FoodMark } from './FoodCard';
 
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
 /**
  * "Complete your meal": a sideways row of dishes that go with what is in the cart, each saying why it is
  * suggested. Learnt from this restaurant's orders and this guest's own past orders (see menu/suggestions.py).
@@ -48,6 +50,8 @@ export function MealSuggestions() {
   }, [cartKey, vegOnly]);
 
   const visible = vegOnly ? suggestions.filter((s) => s.foodType === 'veg') : suggestions;
+  // A dish without its own photo borrows its section's photo; with neither, a plain tile keeps the card size.
+  const sectionPhotos = new Map((userApiService.peekCategories() || []).filter((c) => c.image).map((c) => [norm(c.label), c.image]));
 
   if (!cartKey || visible.length === 0) return null;
 
@@ -63,9 +67,12 @@ export function MealSuggestions() {
             key={dish.id}
             className="snap-start shrink-0 w-[232px] flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white p-2"
           >
-            {dish.imageUrl && (
-              <FoodImage src={dish.imageUrl} alt="" className="w-12 h-12 shrink-0 rounded-lg object-cover bg-zinc-100" />
-            )}
+            <FoodImage
+              src={dish.imageUrl || sectionPhotos.get(norm(dish.category)) || null}
+              alt=""
+              className="w-10 h-10 shrink-0 rounded-lg object-cover bg-zinc-100"
+              iconClassName="w-4 h-4"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <FoodMark item={dish} />

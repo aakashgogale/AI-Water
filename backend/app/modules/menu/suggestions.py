@@ -123,12 +123,13 @@ async def suggest_for_cart(
             else kind if fills_gap or goes_with
             else "popular"
         )
-        scored.append((score, -item.get("price_paise", 0), reason, item))
+        scored.append((score, bool(item.get("image_url")), -item.get("price_paise", 0), reason, item))
 
-    scored.sort(key=lambda s: (s[0], s[1]), reverse=True)
+    # Equal scores: dishes with a photo first (they show better on the card), then the cheaper add-on.
+    scored.sort(key=lambda s: (s[0], s[1], s[2]), reverse=True)
     # Some variety: no more than three from one section, and no more than half the row of one kind (drinks...).
     picked, per_section, per_kind = [], Counter(), Counter()
-    for _, _, reason, item in scored:
+    for _, _, _, reason, item in scored:
         section, kind = (item.get("category") or "").lower(), _kind(item)
         if per_section[section] >= 3 or per_kind[kind] >= max(2, limit // 2):
             continue

@@ -85,3 +85,17 @@ async def test_suggestions_only_for_live_restaurants_and_bounded_input(client, w
 ])
 def test_what_counts_as_a_drink_or_a_dessert(name, section, kind):
     assert suggestions._kind({"name": name, "category": section}) == kind
+
+
+@pytest.mark.asyncio
+async def test_on_equal_terms_a_dish_with_a_photo_comes_first(client, world):
+    db, cafe = world["db"], world["cafe_a"]
+    ids = await ids_by_name(db, cafe)
+    base = {"cafe_id": cafe, "category": "Cold Drinks", "status": "published", "is_available": True, "dietary_tags": ["veg"], "description": ""}
+    await db.menu_items.insert_many([
+        {**base, "name": "Plain Soda", "price_paise": 3000},
+        {**base, "name": "Pictured Soda", "price_paise": 5000, "image_url": "/uploads/soda.jpg"},
+    ])
+    await db.menu_items.update_many({"cafe_id": cafe, "category": "Beverages & Brews"}, {"$set": {"is_available": False}})
+    names = [n for n, _ in await suggest(client, cart=ids["Signature Crispy Burger"])]
+    assert names.index("Pictured Soda") < names.index("Plain Soda")  # despite costing more
