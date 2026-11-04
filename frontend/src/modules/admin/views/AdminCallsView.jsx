@@ -10,6 +10,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminCallsView() {
   const [calls, setCalls] = useState([]);
@@ -28,11 +29,13 @@ export function AdminCallsView() {
   }, []);
 
   const handleResolve = async (callId) => {
-    await adminService.resolveTableCall(callId);
-    setCalls((prev) =>
-      prev.map((c) => (c.id === callId ? { ...c, status: 'resolved' } : c))
-    );
-    showNotice('Table assistance marked as fulfilled!');
+    try {
+      const resolved = await adminService.resolveTableCall(callId);
+      setCalls((prev) => prev.map((c) => (c.id === callId ? { ...c, ...resolved } : c)));
+      showNotice('Table assistance marked as fulfilled!');
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const showNotice = (msg) => {

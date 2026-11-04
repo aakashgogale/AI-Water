@@ -27,15 +27,16 @@ import {
   Timer,
 } from 'lucide-react';
 import { AdminStatCard } from '../components/AdminStatCard';
-import { adminService, initialAdminOverview } from '../services/adminService';
+import { adminService } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminDashboardView() {
   const [data, setData] = useState(() => adminService.getOverviewSync());
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [orders, setOrders] = useState(() => adminService.getOrdersSync());
   const [settlements, setSettlements] = useState(() => adminService.getSettlementsSync());
-  const [loading, setLoading] = useState(false);
+  const [actionError, setActionError] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -57,12 +58,27 @@ export function AdminDashboardView() {
   }, []);
 
   const pendingRestaurants = restaurants.filter(
-    (r) => r.status === 'pending_approval' || !r.platform_is_active
+    (r) => r.status === 'pending_approval' || r.status === 'pending'
   );
+  const paidPlanCafes = restaurants.filter(
+    (r) => r.status === 'approved' && r.plan && r.plan !== 'free'
+  ).length;
+  const pendingSettlements = settlements.filter((s) => s.status !== 'settled');
+  const pendingPayoutTotal = pendingSettlements.reduce((sum, s) => sum + (s.net_payable || 0), 0);
+  const trajectory = data?.revenue_trajectory || [];
+  const orderMix = data?.order_mix || [];
+  const totalOrders = data?.total_orders || 0;
+  const trajectoryMax = Math.max(1, ...trajectory.map((p) => p.revenue || 0));
+  const topMix = [...orderMix].sort((a, b) => b.value - a.value)[0];
 
   const handleApprove = async (cafeId) => {
-    const updated = await adminService.approveRestaurant(cafeId);
-    setRestaurants((prev) => prev.map((r) => (r.id === cafeId ? updated : r)));
+    setActionError('');
+    try {
+      const updated = await adminService.approveRestaurant(cafeId);
+      setRestaurants((prev) => prev.map((r) => (r.id === cafeId ? updated : r)));
+    } catch (err) {
+      setActionError(errorMessage(err));
+    }
   };
 
   return (
@@ -99,6 +115,12 @@ export function AdminDashboardView() {
         </div>
       </div>
 
+      {actionError && (
+        <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+          {actionError}
+        </div>
+      )}
+
       {/* Grid of Soft Pastel Metric Cards (Matching Eatiefy Pastel Palette) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* Row 1: Core Financials & Orders */}
@@ -112,7 +134,7 @@ export function AdminDashboardView() {
         <AdminStatCard
           title="COMMISSION EARNED"
           value={`₹${((data?.commission_earned) || 0).toLocaleString('en-IN')}`}
-          subtitle="5% platform take-rate"
+          subtitle="Platform commission on collected orders"
           icon={TrendingUp}
           variant="purple"
         />
@@ -134,15 +156,15 @@ export function AdminDashboardView() {
         {/* Row 2: SaaS & Intelligence */}
         <AdminStatCard
           title="ACTIVE SAAS PLANS"
-          value="16 Cafes"
+          value={`${paidPlanCafes} ${paidPlanCafes === 1 ? 'Cafe' : 'Cafes'}`}
           subtitle="Pro & Enterprise subscriptions"
           icon={ShieldCheck}
           variant="sky"
         />
         <AdminStatCard
           title="PENDING PAYOUTS"
-          value="₹42,500"
-          subtitle="Weekly cafe settlements due"
+          value={`₹${pendingPayoutTotal.toLocaleString('en-IN')}`}
+          subtitle="Monthly cafe settlements due"
           icon={DollarSign}
           variant="orange"
         />
@@ -275,8 +297,8 @@ export function AdminDashboardView() {
         />
         <AdminStatCard
           title="SYSTEM HEALTH"
-          value={`${data?.platform_uptime_pct || 99.9}%`}
-          subtitle="Platform uptime & latency 18ms"
+          value={`${data?.platform_uptime_pct ?? 0}%`}
+          subtitle={(data?.platform_uptime_pct ?? 0) > 0 ? 'Database reachable' : 'Database unreachable'}
           icon={ShieldCheck}
           variant="sky"
         />
@@ -303,9 +325,8 @@ export function AdminDashboardView() {
           {/* Bar / Trajectory Visualizer */}
           <div className="pt-6">
             <div className="grid grid-cols-6 gap-3 sm:gap-6 items-end h-52 pb-4">
-              {data.revenue_trajectory.map((point) => {
-                const maxVal = 160000;
-                const heightPct = Math.min(100, Math.round((point.revenue / maxVal) * 100));
+              {trajectory.map((point) => {
+                const heightPct = Math.min(100, Math.round(((point.revenue || 0) / trajectoryMax) * 100));
                 return (
                   <div key={point.month} className="flex flex-col items-center gap-2 group h-full justify-end">
                     <div className="text-[10px] font-bold text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
@@ -341,14 +362,14 @@ export function AdminDashboardView() {
                 <p className="text-xs text-zinc-400 font-medium mt-0.5">Dine-in settlement breakdown</p>
               </div>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300">
-                {data.total_orders} Total
+                {totalOrders} Total
               </span>
             </div>
 
             {/* Progress Bars */}
             <div className="space-y-4 pt-5">
-              {data.order_mix.map((item) => {
-                const pct = Math.round((item.value / data.total_orders) * 100);
+              {orderMix.map((item) => {
+                const pct = totalOrders ? Math.round((item.value / totalOrders) * 100) : 0;
                 return (
                   <div key={item.label} className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
@@ -379,7 +400,11 @@ export function AdminDashboardView() {
           </div>
 
           <div className="pt-5 border-t border-zinc-100 dark:border-zinc-800 text-[11px] text-zinc-400 flex items-center justify-between">
-            <span>UPI QR is currently the dominant payment method (64%)</span>
+            <span>
+              {topMix && totalOrders
+                ? `${topMix.label} is the most common order type (${Math.round((topMix.value / totalOrders) * 100)}%)`
+                : 'No orders yet'}
+            </span>
           </div>
         </div>
       </div>
@@ -392,7 +417,7 @@ export function AdminDashboardView() {
             <div className="flex items-center gap-2">
               <DollarSign className="w-4 h-4 text-emerald-600" />
               <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Pending Cafe Payouts & Settlements ({settlements.filter((s) => s.status !== 'settled').length})
+                Pending Cafe Payouts & Settlements ({pendingSettlements.length})
               </h3>
             </div>
             <Link
@@ -404,7 +429,7 @@ export function AdminDashboardView() {
           </div>
 
           <div className="space-y-2.5">
-            {settlements.slice(0, 4).map((settlement) => (
+            {pendingSettlements.slice(0, 4).map((settlement) => (
               <div
                 key={settlement.id}
                 className="p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3"

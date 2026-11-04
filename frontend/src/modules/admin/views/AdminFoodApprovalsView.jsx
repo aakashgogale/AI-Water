@@ -10,6 +10,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminFoodApprovalsView() {
   const [foods, setFoods] = useState([]);
@@ -28,15 +29,23 @@ export function AdminFoodApprovalsView() {
   }, []);
 
   const handleApprove = async (foodId, name) => {
-    await adminService.approveFood(foodId);
-    setFoods((prev) => prev.filter((f) => f.id !== foodId));
-    showNotice(`Approved "${name}"! It is now live on diner QR menus.`);
+    try {
+      await adminService.approveFood(foodId);
+      setFoods((prev) => prev.filter((f) => f.id !== foodId));
+      showNotice(`Approved "${name}"! It is now live on diner QR menus.`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handleReject = async (foodId, name) => {
-    await adminService.rejectFood(foodId);
-    setFoods((prev) => prev.filter((f) => f.id !== foodId));
-    showNotice(`Rejected recipe "${name}". Feedback sent to cafe manager.`);
+    try {
+      await adminService.rejectFood(foodId);
+      setFoods((prev) => prev.filter((f) => f.id !== foodId));
+      showNotice(`Rejected "${name}". It is hidden from diner menus.`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const showNotice = (msg) => {

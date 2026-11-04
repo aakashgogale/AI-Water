@@ -21,6 +21,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 import { cn } from '@/shared/lib/cn';
 
 export function AdminKdsView() {
@@ -67,11 +68,13 @@ export function AdminKdsView() {
   }, []);
 
   const handleUpdateStatus = async (orderId, newStatus) => {
-    const updated = await adminService.updateOrderStatus(orderId, newStatus);
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, order_status: newStatus } : o))
-    );
-    showNotice(`Ticket ${updated.order_no} moved to ${newStatus.toUpperCase()}`);
+    try {
+      const updated = await adminService.updateOrderStatus(orderId, newStatus);
+      setOrders(adminService.getOrdersSync());
+      showNotice(`Ticket ${updated?.order_no || ''} moved to ${newStatus.toUpperCase()}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const showNotice = (msg) => {

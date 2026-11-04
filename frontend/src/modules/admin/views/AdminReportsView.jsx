@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { AdminStatCard } from '../components/AdminStatCard';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminReportsView() {
   const [overview, setOverview] = useState(() => adminService.getOverviewSync());
@@ -28,6 +29,7 @@ export function AdminReportsView() {
   // Settle modal state
   const [selectedSettlement, setSelectedSettlement] = useState(null);
   const [settleUtr, setSettleUtr] = useState('');
+  const [settleError, setSettleError] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -51,20 +53,27 @@ export function AdminReportsView() {
   const handleProcessSettlement = async (e) => {
     e.preventDefault();
     if (!selectedSettlement) return;
-    const utr = settleUtr.trim() || `UTR${Date.now()}`;
-    const updated = await adminService.settlePayout(selectedSettlement.id, utr);
-    setSettlements((prev) =>
-      prev.map((s) => (s.id === selectedSettlement.id ? updated : s))
-    );
-    setSelectedSettlement(null);
-    setSettleUtr('');
-    showNotice(`Transferred ₹${updated.net_payable.toLocaleString('en-IN')} to ${updated.cafe_name} (${utr})`);
+    setSettleError('');
+    const utr = settleUtr.trim();
+    if (!/^[A-Za-z0-9]{6,30}$/.test(utr)) {
+      setSettleError('Enter the bank transfer reference (6-30 letters or digits).');
+      return;
+    }
+    try {
+      const updated = await adminService.settlePayout(selectedSettlement.id, utr);
+      setSettlements((prev) => prev.map((s) => (s.id === selectedSettlement.id ? updated : s)));
+      setSelectedSettlement(null);
+      setSettleUtr('');
+      showNotice(`Transferred ₹${updated.net_payable.toLocaleString('en-IN')} to ${updated.cafe_name} (${updated.utr})`);
+    } catch (err) {
+      setSettleError(errorMessage(err));
+    }
   };
 
   const handleExportCSV = () => {
     const csvContent =
       'data:text/csv;charset=utf-8,' +
-      'Cafe,Period,Gross GMV,Commission (5%),Net Payable,Status,UTR\n' +
+      'Cafe,Period,Gross GMV,Commission,Net Payable,Status,UTR\n' +
       settlements
         .map(
           (s) =>
@@ -87,6 +96,12 @@ export function AdminReportsView() {
     setTimeout(() => setActionNotice(''), 3500);
   };
 
+  const trajectory = overview?.revenue_trajectory || [];
+  const trajectoryMax = Math.max(1, ...trajectory.map((t) => t.revenue || 0));
+  const topCafes = [...restaurants]
+    .sort((x, y) => (y.total_gmv || 0) - (x.total_gmv || 0))
+    .slice(0, 4);
+
   return (
     <div className="space-y-6">
       {/* Toast Notice */}
@@ -107,7 +122,7 @@ export function AdminReportsView() {
             Revenue & Cafe Settlement Ledger
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Audit partner cafe food GMV, 5% platform take-rates, SaaS subscription revenues, and net bank payouts.
+            Audit partner cafe food GMV, platform commission, SaaS subscription revenues, and net bank payouts.
           </p>
         </div>
 
@@ -124,28 +139,28 @@ export function AdminReportsView() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <AdminStatCard
           title="GROSS PLATFORM GMV"
-          value={`₹${(overview?.gross_revenue ?? 148500).toLocaleString('en-IN')}`}
+          value={`₹${(overview?.gross_revenue ?? 0).toLocaleString('en-IN')}`}
           subtitle="Delivered diner orders across cafes"
           variant="emerald"
           icon={DollarSign}
         />
         <AdminStatCard
           title="COMMISSION EARNED"
-          value={`₹${(overview?.commission_earned ?? 7425).toLocaleString('en-IN')}`}
-          subtitle="5% take-rate from restaurants"
+          value={`₹${(overview?.commission_earned ?? 0).toLocaleString('en-IN')}`}
+          subtitle="Commission on collected orders"
           variant="sky"
           icon={Percent}
         />
         <AdminStatCard
           title="SAAS SUBSCRIPTION"
-          value={`₹${(overview?.saas_subscription_revenue ?? 28900).toLocaleString('en-IN')}`}
+          value={`₹${(overview?.saas_subscription_revenue ?? 0).toLocaleString('en-IN')}`}
           subtitle="Monthly Pro/Enterprise cafe fees"
           variant="purple"
           icon={Store}
         />
         <AdminStatCard
           title="RESTAURANTS NET SHARE"
-          value={`₹${(overview?.restaurants_earning ?? 141075).toLocaleString('en-IN')}`}
+          value={`₹${(overview?.restaurants_earning ?? 0).toLocaleString('en-IN')}`}
           subtitle="Food subtotal minus platform commission"
           variant="amber"
           icon={CreditCard}
@@ -164,15 +179,14 @@ export function AdminReportsView() {
           </div>
 
           <div className="space-y-3 pt-2">
-            {(overview?.revenue_trajectory || []).map((t) => {
-              const maxRev = 160000;
-              const pct = Math.min(100, Math.round((t.revenue / maxRev) * 100));
+            {trajectory.map((t) => {
+              const pct = Math.min(100, Math.round(((t.revenue || 0) / trajectoryMax) * 100));
               return (
                 <div key={t.month} className="space-y-1">
                   <div className="flex justify-between text-xs font-semibold">
-                    <span className="text-zinc-700 dark:text-zinc-300">{t.month} 2026</span>
+                    <span className="text-zinc-700 dark:text-zinc-300">{t.month}</span>
                     <span className="text-zinc-800 dark:text-zinc-100 font-bold">
-                      ₹{t.revenue.toLocaleString('en-IN')}{' '}
+                      ₹{(t.revenue || 0).toLocaleString('en-IN')}{' '}
                       <span className="text-[11px] text-zinc-400 font-normal">
                         ({t.orders} orders)
                       </span>
@@ -196,7 +210,7 @@ export function AdminReportsView() {
             Top Generating Cafes
           </h3>
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
-            {restaurants.slice(0, 4).map((r) => (
+            {topCafes.map((r) => (
               <div key={r.id} className="py-3 flex items-center justify-between first:pt-0 last:pb-0">
                 <div>
                   <p className="font-bold text-xs text-zinc-800 dark:text-zinc-200 leading-tight">
@@ -208,7 +222,7 @@ export function AdminReportsView() {
                   <p className="font-bold text-xs text-emerald-600 dark:text-emerald-400">
                     ₹{((r.total_gmv ?? (r.total_revenue_paise ? r.total_revenue_paise / 100 : 0)) || 0).toLocaleString('en-IN')}
                   </p>
-                  <span className="text-[10px] text-zinc-400">{r.commission_rate || 5}% cut</span>
+                  <span className="text-[10px] text-zinc-400">{r.commission_rate}% cut</span>
                 </div>
               </div>
             ))}
@@ -224,7 +238,7 @@ export function AdminReportsView() {
               Cafe Payouts & Settlement Cycles
             </h3>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Weekly automated reconciliations of gross cafe GMV, platform commission, and net bank payouts.
+              Monthly reconciliations of gross cafe GMV, platform commission, and net bank payouts.
             </p>
           </div>
         </div>
@@ -236,8 +250,8 @@ export function AdminReportsView() {
                 <th className="px-4 py-3">Cafe Branch</th>
                 <th className="px-4 py-3">Billing Cycle</th>
                 <th className="px-4 py-3">Gross Sales</th>
-                <th className="px-4 py-3">Platform 5%</th>
-                <th className="px-4 py-3">Gateway 2%</th>
+                <th className="px-4 py-3">Commission</th>
+                <th className="px-4 py-3">Gateway Fee</th>
                 <th className="px-4 py-3">Net Payable</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
@@ -282,6 +296,7 @@ export function AdminReportsView() {
                           onClick={() => {
                             setSelectedSettlement(stl);
                             setSettleUtr('');
+                            setSettleError('');
                           }}
                           className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
                         >
@@ -328,11 +343,11 @@ export function AdminReportsView() {
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Platform Commission (5%):</span>
+                <span className="text-zinc-500">Platform Commission ({selectedSettlement.commission_rate}%):</span>
                 <span className="text-rose-500">-₹{((selectedSettlement.commission_paise) || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Payment Gateway Fee (2%):</span>
+                <span className="text-zinc-500">Payment Gateway Fee:</span>
                 <span className="text-rose-500">-₹{((selectedSettlement.gateway_fee) || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-zinc-200/80 dark:border-zinc-700/80 font-bold text-sm text-emerald-600">
@@ -342,6 +357,11 @@ export function AdminReportsView() {
             </div>
 
             <form onSubmit={handleProcessSettlement} className="space-y-4">
+              {settleError && (
+                <div className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+                  {settleError}
+                </div>
+              )}
               <div>
                 <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
                   Bank / IMPS / UPI Reference UTR
@@ -349,8 +369,9 @@ export function AdminReportsView() {
                 <input
                   type="text"
                   value={settleUtr}
+                  required
                   onChange={(e) => setSettleUtr(e.target.value)}
-                  placeholder="e.g. UTR291820491820 (optional)"
+                  placeholder="e.g. UTR291820491820"
                   className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 font-mono"
                 />
               </div>

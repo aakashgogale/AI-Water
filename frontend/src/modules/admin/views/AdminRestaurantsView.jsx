@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
 import {
   Store,
   Search,
@@ -26,10 +25,11 @@ import {
   ExternalLink,
   ChevronRight,
   Utensils,
-  Star,
+  Copy,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminRestaurantsView() {
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
@@ -44,6 +44,11 @@ export function AdminRestaurantsView() {
   const [selectedCafe, setSelectedCafe] = useState(null);
   const [activeTab, setActiveTab] = useState('tables'); // 'tables' | 'kyc' | 'staff'
   const [qrModalCafe, setQrModalCafe] = useState(null);
+  const [plans, setPlans] = useState(() => adminService.getPlansSync());
+  const [registerError, setRegisterError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState(null);
+  const [copiedPassword, setCopiedPassword] = useState(false);
 
   // New Restaurant Registration Form State
   const [newCafe, setNewCafe] = useState({
@@ -53,6 +58,7 @@ export function AdminRestaurantsView() {
     owner_name: '',
     phone: '',
     email: '',
+    password: '',
     city: 'Bengaluru',
     address: '',
     fssai_no: '',
@@ -62,8 +68,7 @@ export function AdminRestaurantsView() {
     opening_time: '10:00 AM',
     closing_time: '11:00 PM',
     tables_count: 8,
-    plan: 'pro',
-    commission_rate: 5.0,
+    plan: 'free',
   });
 
   const loadData = async (manual = false) => {
@@ -75,65 +80,108 @@ export function AdminRestaurantsView() {
 
   useEffect(() => {
     loadData(false);
+    adminService.getPlans().then(setPlans);
   }, []);
 
+  const planOptions = plans.length
+    ? plans
+    : [
+        { key: 'free', name: 'Free' },
+        { key: 'pro', name: 'Pro' },
+        { key: 'enterprise', name: 'Enterprise' },
+      ];
+  const planLabel = (plan) => `${plan.name}${plan.price_monthly ? ` - ₹${plan.price_monthly.toLocaleString('en-IN')}/mo` : ''}`;
+
+  const openCafe = async (cafe) => {
+    setSelectedCafe(cafe);
+    setActiveTab('tables');
+    const detail = await adminService.getRestaurantById(cafe.id);
+    if (detail) setSelectedCafe((current) => (current && current.id === detail.id ? detail : current));
+  };
+
   const handleToggleStatus = async (cafeId, currentStatus) => {
-    const updated = await adminService.toggleRestaurantStatus(cafeId, !currentStatus);
-    setRestaurants((prev) =>
-      prev.map((r) => (r.id === cafeId ? { ...r, platform_is_active: updated.platform_is_active } : r))
-    );
-    showNotice(`Restaurant ${updated.name} is now ${updated.platform_is_active ? 'Active' : 'Suspended'}`);
+    try {
+      const updated = await adminService.toggleRestaurantStatus(cafeId, !currentStatus);
+      setRestaurants((prev) => prev.map((r) => (r.id === cafeId ? { ...r, ...updated } : r)));
+      showNotice(`Restaurant ${updated.name} is now ${updated.platform_is_active ? 'Active' : 'Suspended'}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handlePlanChange = async (cafeId, newPlan) => {
-    const updated = await adminService.updateRestaurantPlan(cafeId, newPlan);
-    setRestaurants((prev) =>
-      prev.map((r) => (r.id === cafeId ? { ...r, plan: updated.plan } : r))
-    );
-    showNotice(`Updated plan to ${newPlan.toUpperCase()}`);
+    try {
+      const updated = await adminService.updateRestaurantPlan(cafeId, newPlan);
+      setRestaurants((prev) => prev.map((r) => (r.id === cafeId ? { ...r, ...updated } : r)));
+      showNotice(`Updated plan to ${newPlan.toUpperCase()}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handleApprove = async (cafeId, name) => {
-    await adminService.approveRestaurant(cafeId);
-    setRestaurants((prev) =>
-      prev.map((r) => (r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r))
-    );
-    showNotice(`Approved ${name} successfully!`);
+    try {
+      const updated = await adminService.approveRestaurant(cafeId);
+      setRestaurants((prev) => prev.map((r) => (r.id === cafeId ? { ...r, ...updated } : r)));
+      showNotice(`Approved ${name} successfully!`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
+  };
+
+  const emptyCafe = {
+    name: '',
+    tagline: '',
+    cuisine: '',
+    owner_name: '',
+    phone: '',
+    email: '',
+    password: '',
+    city: 'Bengaluru',
+    address: '',
+    fssai_no: '',
+    gstin: '',
+    upi_id: '',
+    bank_name: '',
+    opening_time: '10:00 AM',
+    closing_time: '11:00 PM',
+    tables_count: 8,
+    plan: 'free',
   };
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
-    if (!newCafe.name || !newCafe.owner_name || !newCafe.phone) {
-      alert('Please fill restaurant name, owner name, and contact phone.');
+    setRegisterError('');
+    if (!newCafe.name || !newCafe.owner_name || !newCafe.phone || !newCafe.email) {
+      setRegisterError('Please fill restaurant name, owner name, login email and contact phone.');
       return;
     }
-    const created = await adminService.createRestaurant({
-      ...newCafe,
-      tables_count: parseInt(newCafe.tables_count, 10) || 8,
-      commission_rate: parseFloat(newCafe.commission_rate) || 5.0,
-    });
-    setRestaurants((prev) => [created, ...prev]);
-    setShowRegisterModal(false);
-    setNewCafe({
-      name: '',
-      tagline: '',
-      cuisine: '',
-      owner_name: '',
-      phone: '',
-      email: '',
-      city: 'Bengaluru',
-      address: '',
-      fssai_no: '',
-      gstin: '',
-      upi_id: '',
-      bank_name: '',
-      opening_time: '10:00 AM',
-      closing_time: '11:00 PM',
-      tables_count: 8,
-      plan: 'pro',
-      commission_rate: 5.0,
-    });
-    showNotice(`Registered ${created.name} successfully! Generated ${created.tables.length} table QR codes.`);
+    setSubmitting(true);
+    try {
+      const created = await adminService.createRestaurant({
+        ...newCafe,
+        password: newCafe.password || undefined,
+        tables_count: parseInt(newCafe.tables_count, 10) || 8,
+      });
+      setRestaurants((prev) => [created, ...prev]);
+      setShowRegisterModal(false);
+      setNewCafe(emptyCafe);
+      if (created.temporary_password) {
+        setCreatedCredentials({ name: created.name, email: created.owner_email || newCafe.email, password: created.temporary_password });
+      }
+      showNotice(`Registered ${created.name} with ${(created.tables || []).length} table QR codes.`);
+    } catch (err) {
+      setRegisterError(errorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const copyPassword = () => {
+    if (!createdCredentials) return;
+    navigator.clipboard.writeText(createdCredentials.password);
+    setCopiedPassword(true);
+    setTimeout(() => setCopiedPassword(false), 2000);
   };
 
   const showNotice = (msg) => {
@@ -232,11 +280,11 @@ export function AdminRestaurantsView() {
           <span className="text-[10px] text-purple-700/80 dark:text-purple-300 font-semibold">SaaS Subscriptions</span>
         </div>
         <div className="p-4 rounded-2xl bg-[#FEF9EE] dark:bg-amber-950/25 border border-[#FDE8C7] dark:border-amber-800/40 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">Avg Rating</span>
-          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5 flex items-center gap-1">
-            4.8 <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
+          <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">Pending Review</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">
+            {restaurants.filter((r) => r.status === 'pending_approval' || r.status === 'pending').length}
           </p>
-          <span className="text-[10px] text-zinc-500 font-medium">Customer Feedback</span>
+          <span className="text-[10px] text-zinc-500 font-medium">Awaiting approval</span>
         </div>
       </div>
 
@@ -302,7 +350,8 @@ export function AdminRestaurantsView() {
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
               {filtered.map((cafe) => {
-                const isPending = cafe.status === 'pending_approval';
+                const isPending = cafe.status === 'pending_approval' || cafe.status === 'pending';
+                const isRejected = cafe.status === 'rejected';
                 return (
                   <tr
                     key={cafe.id}
@@ -349,15 +398,12 @@ export function AdminRestaurantsView() {
                     {/* Tables */}
                     <td className="px-5 py-4">
                       <button
-                        onClick={() => {
-                          setSelectedCafe(cafe);
-                          setActiveTab('tables');
-                        }}
+                        onClick={() => openCafe(cafe)}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs font-semibold hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors cursor-pointer"
                         title="View table layout & QR codes"
                       >
                         <QrCode className="w-3.5 h-3.5 text-zinc-500" />
-                        <span>{cafe.tables_count || 8} Tables</span>
+                        <span>{cafe.tables_count || 0} Tables</span>
                       </button>
                     </td>
 
@@ -374,9 +420,11 @@ export function AdminRestaurantsView() {
                             : 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700'
                         }`}
                       >
-                        <option value="free">FREE</option>
-                        <option value="pro">PRO</option>
-                        <option value="enterprise">ENTERPRISE</option>
+                        {planOptions.map((plan) => (
+                          <option key={plan.key} value={plan.key}>
+                            {plan.name.toUpperCase()}
+                          </option>
+                        ))}
                       </select>
                     </td>
 
@@ -403,6 +451,11 @@ export function AdminRestaurantsView() {
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/30 dark:text-amber-400 dark:border-amber-800">
                           <AlertCircle className="w-3 h-3" />
                           Pending Review
+                        </span>
+                      ) : isRejected ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/30 dark:text-rose-400 dark:border-rose-800">
+                          <XCircle className="w-3 h-3" />
+                          Rejected
                         </span>
                       ) : cafe.platform_is_active ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/30 dark:text-emerald-400 dark:border-emerald-800">
@@ -431,31 +484,19 @@ export function AdminRestaurantsView() {
 
                         {/* View Details Drawer */}
                         <button
-                          onClick={() => {
-                            setSelectedCafe(cafe);
-                            setActiveTab('tables');
-                          }}
+                          onClick={() => openCafe(cafe)}
                           className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
                           title="View Cafe Details"
                         >
                           <Eye className="w-4 h-4" />
                         </button>
 
-                        {/* Open Cafe Live Panel */}
-                        <Link
-                          to="/restaurant/orders"
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
-                          title="Open Cafe Floor Dashboard"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </Link>
-
-                        {isPending ? (
+                        {isPending || isRejected ? (
                           <button
                             onClick={() => handleApprove(cafe.id, cafe.name)}
                             className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
                           >
-                            Approve
+                            {isRejected ? 'Re-approve' : 'Approve'}
                           </button>
                         ) : (
                           <button
@@ -507,6 +548,11 @@ export function AdminRestaurantsView() {
             </div>
 
             <form onSubmit={handleRegisterSubmit} className="space-y-4 pt-4">
+              {registerError && (
+                <div className="p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+                  {registerError}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Cafe Name */}
                 <div>
@@ -570,13 +616,30 @@ export function AdminRestaurantsView() {
                 {/* Email */}
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                    Business Email
+                    Owner Login Email *
                   </label>
                   <input
                     type="email"
+                    required
                     value={newCafe.email}
                     onChange={(e) => setNewCafe({ ...newCafe, email: e.target.value })}
                     placeholder="contact@urbanspoon.com"
+                    className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  />
+                </div>
+
+                {/* Password */}
+                <div>
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
+                    Owner Password
+                  </label>
+                  <input
+                    type="password"
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={newCafe.password}
+                    onChange={(e) => setNewCafe({ ...newCafe, password: e.target.value })}
+                    placeholder="Leave blank to generate one"
                     className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
                   />
                 </div>
@@ -637,7 +700,7 @@ export function AdminRestaurantsView() {
                   <input
                     type="number"
                     min="1"
-                    max="50"
+                    max="200"
                     value={newCafe.tables_count}
                     onChange={(e) => setNewCafe({ ...newCafe, tables_count: e.target.value })}
                     className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
@@ -653,9 +716,11 @@ export function AdminRestaurantsView() {
                     onChange={(e) => setNewCafe({ ...newCafe, plan: e.target.value })}
                     className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 cursor-pointer"
                   >
-                    <option value="free">FREE Plan</option>
-                    <option value="pro">PRO Plan</option>
-                    <option value="enterprise">ENTERPRISE Plan</option>
+                    {planOptions.map((plan) => (
+                      <option key={plan.key} value={plan.key}>
+                        {planLabel(plan)}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -699,9 +764,10 @@ export function AdminRestaurantsView() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs cursor-pointer"
+                  disabled={submitting}
+                  className="px-5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs cursor-pointer disabled:opacity-60"
                 >
-                  Register & Create QR Codes
+                  {submitting ? 'Registering…' : 'Register & Create QR Codes'}
                 </button>
               </div>
             </form>
@@ -749,7 +815,7 @@ export function AdminRestaurantsView() {
                     : 'border-transparent text-zinc-400 hover:text-zinc-700'
                 }`}
               >
-                QR Tables ({selectedCafe.tables ? selectedCafe.tables.length : selectedCafe.tables_count})
+                QR Tables ({selectedCafe.tables ? selectedCafe.tables.length : selectedCafe.tables_count || 0})
               </button>
               <button
                 onClick={() => setActiveTab('kyc')}
@@ -807,36 +873,53 @@ export function AdminRestaurantsView() {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    {(selectedCafe.tables || Array.from({ length: selectedCafe.tables_count || 6 }, (_, i) => ({ id: i + 1, name: `Table ${i + 1}`, capacity: 4, status: 'free' }))).map((table) => (
-                      <div
-                        key={table.id}
-                        className="p-3.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 flex items-center justify-between"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-zinc-800 text-white font-bold text-xs flex items-center justify-center">
-                            T{table.id}
+                  {!selectedCafe.tables ? (
+                    <p className="text-xs text-zinc-400">Loading tables…</p>
+                  ) : selectedCafe.tables.length === 0 ? (
+                    <p className="text-xs text-zinc-400">This cafe has no tables yet.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3">
+                      {selectedCafe.tables.map((table) => (
+                        <div
+                          key={table.id}
+                          className="p-3.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-xl bg-zinc-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                              T{table.number}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">{table.name}</p>
+                              <span className="text-[10px] text-zinc-400">{table.capacity || 4} Guests</span>
+                            </div>
                           </div>
-                          <div>
-                            <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                              {table.name}
-                            </p>
-                            <span className="text-[10px] text-zinc-400">{table.capacity || 4} Guests</span>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {table.qr_url && (
+                              <a
+                                href={table.qr_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Open this table's ordering link"
+                                className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                            <span
+                              className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                table.status === 'occupied'
+                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
+                            >
+                              {table.status}
+                            </span>
                           </div>
                         </div>
-
-                        <span
-                          className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                            table.status === 'occupied'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {table.status || 'Free'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -847,11 +930,11 @@ export function AdminRestaurantsView() {
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <span className="text-[10px] uppercase text-zinc-400 font-semibold block">FSSAI License</span>
-                        <p className="font-mono font-bold text-zinc-700 dark:text-zinc-200">{selectedCafe.fssai_no || '11223344556677'}</p>
+                        <p className="font-mono font-bold text-zinc-700 dark:text-zinc-200">{selectedCafe.fssai_no || 'Not provided'}</p>
                       </div>
                       <div>
                         <span className="text-[10px] uppercase text-zinc-400 font-semibold block">GSTIN</span>
-                        <p className="font-mono font-bold text-zinc-700 dark:text-zinc-200">{selectedCafe.gstin || '29ABCDE1234F1Z5'}</p>
+                        <p className="font-mono font-bold text-zinc-700 dark:text-zinc-200">{selectedCafe.gstin || 'Not provided'}</p>
                       </div>
                     </div>
                   </div>
@@ -861,11 +944,11 @@ export function AdminRestaurantsView() {
                     <div className="space-y-2">
                       <div>
                         <span className="text-[10px] uppercase text-zinc-400 font-semibold block">UPI ID for Payouts</span>
-                        <p className="font-mono font-bold text-emerald-600">{selectedCafe.upi_id || `${selectedCafe.slug}@icici`}</p>
+                        <p className="font-mono font-bold text-emerald-600">{selectedCafe.upi_id || 'Not provided'}</p>
                       </div>
                       <div>
                         <span className="text-[10px] uppercase text-zinc-400 font-semibold block">Bank Account</span>
-                        <p className="font-medium text-zinc-700 dark:text-zinc-200">{selectedCafe.bank_name || 'HDFC Bank - Indiranagar Branch'}</p>
+                        <p className="font-medium text-zinc-700 dark:text-zinc-200">{selectedCafe.bank_name || 'Not provided'}</p>
                       </div>
                     </div>
                   </div>
@@ -874,17 +957,16 @@ export function AdminRestaurantsView() {
 
               {activeTab === 'staff' && (
                 <div className="space-y-3 text-xs">
-                  {(selectedCafe.staff && selectedCafe.staff.length > 0 ? selectedCafe.staff : [
-                    { id: 's1', name: `${selectedCafe.owner_name} (Owner)`, role: 'Store Admin', phone: selectedCafe.phone },
-                    { id: 's2', name: 'Main Kitchen Station', role: 'KDS Display', phone: 'Terminal #1' },
-                  ]).map((member) => (
+                  {!selectedCafe.staff && <p className="text-zinc-400">Loading staff…</p>}
+                  {selectedCafe.staff && selectedCafe.staff.length === 0 && <p className="text-zinc-400">No staff accounts.</p>}
+                  {(selectedCafe.staff || []).map((member) => (
                     <div
                       key={member.id}
                       className="p-3.5 rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/40 flex items-center justify-between"
                     >
                       <div>
                         <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">{member.name}</p>
-                        <span className="text-[11px] text-zinc-400">{member.phone}</span>
+                        <span className="text-[11px] text-zinc-400">{member.email || member.phone}</span>
                       </div>
                       <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                         {member.role}
@@ -905,13 +987,44 @@ export function AdminRestaurantsView() {
                 <QrCode className="w-4 h-4" />
                 Generate & Dispatch QR Standee
               </button>
-              <Link
-                to="/restaurant/orders"
-                className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-bold transition-colors"
+            </div>
+          </div>
+        </div>
+      )}
+
+      {createdCredentials && (
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">Owner login created</h3>
+              <p className="text-xs text-zinc-500 mt-1">
+                Share these credentials with the owner of {createdCredentials.name}. The password is shown only once.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-xs space-y-2">
+              <div>
+                <span className="text-[10px] uppercase font-semibold text-zinc-400 block">Email</span>
+                <p className="font-mono font-bold text-zinc-800 dark:text-zinc-100 break-all">{createdCredentials.email}</p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-semibold text-zinc-400 block">Temporary password</span>
+                <p className="font-mono font-bold text-emerald-600 break-all select-all">{createdCredentials.password}</p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={copyPassword}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 cursor-pointer"
               >
-                <ExternalLink className="w-4 h-4" />
-                Launch Cafe Live Console
-              </Link>
+                <Copy className="w-3.5 h-3.5" />
+                {copiedPassword ? 'Copied' : 'Copy password'}
+              </button>
+              <button
+                onClick={() => setCreatedCredentials(null)}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 cursor-pointer"
+              >
+                Done
+              </button>
             </div>
           </div>
         </div>

@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu as MenuIcon,
   QrCode,
+  ScrollText,
   Search,
   Settings,
   ShieldCheck,
@@ -42,7 +43,7 @@ const ADMIN_NAV = [
     section: 'Platform Command',
     items: [
       { href: '/admin', label: 'Dashboard Overview', icon: LayoutGrid, exact: true },
-      { href: '/admin/joining-requests', label: 'Approvals Hub (KYC & Payouts)', icon: CheckCircle2, badge: 2 },
+      { href: '/admin/joining-requests', label: 'Approvals Hub (KYC & Payouts)', icon: CheckCircle2 },
     ],
   },
   {
@@ -57,7 +58,7 @@ const ADMIN_NAV = [
   {
     section: 'Orders & Audit',
     items: [
-      { href: '/admin/orders', label: 'Platform Invoices & Orders', icon: ClipboardList, badge: 3 },
+      { href: '/admin/orders', label: 'Platform Invoices & Orders', icon: ClipboardList },
     ],
   },
   {
@@ -82,6 +83,7 @@ const ADMIN_NAV = [
     section: 'System Configuration',
     items: [
       { href: '/admin/settings', label: 'Platform Global Settings', icon: Settings },
+      { href: '/admin/audit-logs', label: 'Audit Trail', icon: ScrollText },
     ],
   },
 ];
@@ -92,18 +94,45 @@ export function AdminShell({ children }) {
   const pathname = location.pathname;
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const [cafeFilter, setCafeFilter] = useState('All Partner Cafes');
-  const [period, setPeriod] = useState('Overall');
+  const [overview, setOverview] = useState(() => adminService.getOverviewSync());
+  const [errorBanner, setErrorBanner] = useState('');
+  const session = adminService.getSession();
 
   useEffect(() => {
     setMobileOpen(false);
   }, [pathname]);
 
+  useEffect(() => adminService.subscribeErrors(setErrorBanner), []);
+
+  useEffect(() => {
+    setErrorBanner('');
+    let active = true;
+    adminService.getOverview().then((data) => {
+      if (active) setOverview(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  const badges = {
+    '/admin/joining-requests': overview.restaurant_request_pending || 0,
+    '/admin/orders': overview.utr_verification_pending || 0,
+  };
+  const attention = (overview.restaurant_request_pending || 0) + (overview.utr_verification_pending || 0);
+  const displayName = session?.name || 'Platform Admin';
+  const initials = displayName
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   const toggleCollapsed = () => setCollapsed((c) => !c);
 
   const handleLogout = () => {
     adminService.logout();
-    navigate('/restaurant/login');
+    navigate('/admin/login', { replace: true });
   };
 
   const currentNav = ADMIN_NAV.flatMap((g) => g.items).find((i) =>
@@ -129,6 +158,9 @@ export function AdminShell({ children }) {
           pathname={pathname}
           onToggleCollapse={toggleCollapsed}
           onLogout={handleLogout}
+          badges={badges}
+          displayName={displayName}
+          initials={initials}
         />
       </aside>
 
@@ -148,6 +180,9 @@ export function AdminShell({ children }) {
               collapsed={false}
               pathname={pathname}
               onLogout={handleLogout}
+              badges={badges}
+              displayName={displayName}
+              initials={initials}
             />
           </aside>
         </div>
@@ -183,40 +218,22 @@ export function AdminShell({ children }) {
 
         {/* Right Station Controls */}
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          {/* Cafe Hub Filter */}
-          <select
-            value={cafeFilter}
-            onChange={(e) => setCafeFilter(e.target.value)}
-            className="hidden sm:inline-block text-xs font-semibold bg-white dark:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-700 rounded-xl px-3 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none shadow-2xs"
-          >
-            <option value="all">All Partner Cafes</option>
-          </select>
-
-          {/* Time Period Filter */}
-          <select
-            value={period}
-            onChange={(e) => setPeriod(e.target.value)}
-            className="hidden sm:inline-block text-xs font-semibold bg-white dark:bg-zinc-800 border border-zinc-200/90 dark:border-zinc-700 rounded-xl px-3 py-1.5 text-zinc-700 dark:text-zinc-200 cursor-pointer focus:outline-none shadow-2xs"
-          >
-            <option>Overall</option>
-            <option>Today</option>
-            <option>This Week</option>
-            <option>This Month</option>
-          </select>
-
           <ThemeToggle />
 
           {/* Notification Bell with Badge (Eatiefy Style) */}
           <div className="relative">
             <button
               className="w-9 h-9 rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-600 dark:text-zinc-300 transition-colors shadow-2xs"
-              title="Notifications"
+              title={attention ? `${attention} item(s) need attention` : 'Nothing needs attention'}
+              onClick={() => navigate(overview.restaurant_request_pending ? '/admin/joining-requests' : '/admin/orders')}
             >
               <Bell className="w-4 h-4" />
             </button>
-            <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-500 text-white font-bold text-[9px] shadow-xs">
-              9+
-            </span>
+            {attention > 0 && (
+              <span className="absolute -top-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-500 text-white font-bold text-[9px] shadow-xs">
+                {attention > 99 ? '99+' : attention}
+              </span>
+            )}
           </div>
 
           {/* Quick link to Live Cafe Floor */}
@@ -232,13 +249,13 @@ export function AdminShell({ children }) {
           {/* Profile Pill */}
           <div className="flex items-center gap-2 pl-2 border-l border-zinc-200 dark:border-zinc-800">
             <div className="w-8 h-8 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shadow-2xs">
-              CA
+              {initials}
             </div>
             <div className="hidden lg:block leading-tight text-left">
               <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 leading-none">
-                Platform Admin
+                {displayName}
               </p>
-              <span className="text-[10px] text-zinc-400 font-medium">admin@cafeai.com</span>
+              <span className="text-[10px] text-zinc-400 font-medium">{session?.email || ''}</span>
             </div>
           </div>
         </div>
@@ -246,13 +263,24 @@ export function AdminShell({ children }) {
 
       {/* Main Content View Container */}
       <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-6 max-w-[1700px] mx-auto">
+        {errorBanner && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start justify-between gap-3 p-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold"
+          >
+            <span>{errorBanner}</span>
+            <button onClick={() => setErrorBanner('')} aria-label="Dismiss" className="shrink-0 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
         {children}
       </main>
     </div>
   );
 }
 
-function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }) {
+function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout, badges, displayName, initials }) {
   return (
     <>
       {/* Brand Header */}
@@ -338,14 +366,9 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
                     />
                     {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
 
-                    {item.badge && (
-                      <span
-                        className={cn(
-                          'min-w-4 h-4 px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center shadow-xs',
-                          item.badge > 1 ? 'bg-amber-500' : 'bg-emerald-500'
-                        )}
-                      >
-                        {item.badge}
+                    {badges?.[item.href] > 0 && (
+                      <span className="min-w-4 h-4 px-1 rounded-full text-white text-[10px] font-bold flex items-center justify-center shadow-xs bg-amber-500">
+                        {badges[item.href]}
                       </span>
                     )}
                   </Link>
@@ -360,11 +383,11 @@ function AdminSidebarContent({ collapsed, pathname, onToggleCollapse, onLogout }
       <div className="border-t border-[#202226] p-3 bg-[#16181c]">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-xl bg-zinc-800 text-emerald-400 flex items-center justify-center text-xs font-bold shrink-0 border border-zinc-700">
-            CA
+            {initials}
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-zinc-200 truncate leading-tight">Platform Admin</p>
+              <p className="text-xs font-bold text-zinc-200 truncate leading-tight">{displayName}</p>
               <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-emerald-400 mt-0.5 bg-[#18261e] border border-emerald-900/60 px-1.5 py-0.5 rounded-md">
                 SUPER ADMIN
               </span>

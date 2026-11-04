@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminPlansView() {
   const [plans, setPlans] = useState(() => adminService.getPlansSync());
@@ -37,18 +38,24 @@ export function AdminPlansView() {
     loadData(false);
   }, []);
 
-  const handleUpdatePlan = (e) => {
+  const handleUpdatePlan = async (e) => {
     e.preventDefault();
     if (!editingPlan) return;
-    adminService.updatePlan(editingPlan.id, {
-      price_monthly: parseFloat(editingPlan.price_monthly) || 0,
-      commission_rate: parseFloat(editingPlan.commission_rate) || 5.0,
-      max_tables: parseInt(editingPlan.max_tables, 10) || 10,
-    });
-    setPlans((prev) => prev.map((p) => (p.id === editingPlan.id ? editingPlan : p)));
-    setEditingPlan(null);
-    showNotice(`Updated ${editingPlan.name} pricing & limits!`);
+    try {
+      const updated = await adminService.updatePlan(editingPlan.id, {
+        price_monthly: parseFloat(editingPlan.price_monthly) || 0,
+        commission_rate: parseFloat(editingPlan.commission_rate),
+        max_tables: parseInt(editingPlan.max_tables, 10),
+      });
+      setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+      setEditingPlan(null);
+      showNotice(`Updated ${updated.name} pricing & limits!`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
+
+  const feeFor = (planKey) => plans.find((p) => p.key === planKey)?.price_monthly ?? 0;
 
   const showNotice = (msg) => {
     setActionNotice(msg);
@@ -120,7 +127,7 @@ export function AdminPlansView() {
 
               <div className="mt-4 pt-4 border-t border-zinc-100 dark:border-zinc-800 flex items-baseline gap-1">
                 <span className="text-2xl font-bold text-zinc-800 dark:text-zinc-100">
-                  ₹{plan.price_monthly.toLocaleString('en-IN')}
+                  ₹{(plan.price_monthly || 0).toLocaleString('en-IN')}
                 </span>
                 <span className="text-xs text-zinc-400 font-medium">/ month</span>
               </div>
@@ -139,7 +146,7 @@ export function AdminPlansView() {
 
               {/* Features List */}
               <div className="space-y-2 mt-4 text-xs">
-                {plan.features.map((feat, idx) => (
+                {(plan.features || []).map((feat, idx) => (
                   <div key={idx} className="flex items-center gap-2 text-zinc-600 dark:text-zinc-300">
                     <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>{feat}</span>
@@ -164,7 +171,7 @@ export function AdminPlansView() {
             Tenant Billing & Renewal Status
           </h3>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Active SaaS tier, monthly subscription billing dates, and recurring status.
+            Active SaaS tier and monthly subscription fee for each partner cafe.
           </p>
         </div>
 
@@ -176,8 +183,7 @@ export function AdminPlansView() {
                 <th className="px-4 py-3">Owner Contact</th>
                 <th className="px-4 py-3">Assigned Plan</th>
                 <th className="px-4 py-3">Monthly Fee</th>
-                <th className="px-4 py-3">Renewal Status</th>
-                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
@@ -191,20 +197,20 @@ export function AdminPlansView() {
                     </span>
                   </td>
                   <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-100">
-                    {r.plan === 'enterprise' ? '₹5,999/mo' : r.plan === 'pro' ? '₹2,499/mo' : '₹0 (Free)'}
+                    {feeFor(r.plan) ? `₹${feeFor(r.plan).toLocaleString('en-IN')}/mo` : '₹0 (Free)'}
                   </td>
                   <td className="px-4 py-3.5">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                      Active • Renews Nov 1
-                    </span>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <button
-                      onClick={() => showNotice(`Invoice sent to ${r.email}`)}
-                      className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                        r.status === 'approved'
+                          ? 'text-emerald-600 bg-emerald-50'
+                          : r.status === 'pending_approval' || r.status === 'pending'
+                          ? 'text-amber-600 bg-amber-50'
+                          : 'text-rose-600 bg-rose-50'
+                      }`}
                     >
-                      Send Invoice
-                    </button>
+                      {(r.status || 'unknown').replace('_', ' ')}
+                    </span>
                   </td>
                 </tr>
               ))}

@@ -20,6 +20,7 @@ import {
   IndianRupee,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminFoodsView() {
   const [foods, setFoods] = useState([]);
@@ -70,26 +71,36 @@ export function AdminFoodsView() {
   }, []);
 
   const handleToggleAvailability = async (foodId) => {
-    const updated = await adminService.toggleFoodAvailability(foodId);
-    setFoods((prev) =>
-      prev.map((f) => (f.id === foodId ? { ...f, is_available: updated.is_available } : f))
-    );
-    showNotice(`${updated.name} is now ${updated.is_available ? 'Available' : 'Marked Sold Out'}`);
+    try {
+      const updated = await adminService.toggleFoodAvailability(foodId);
+      setFoods((prev) =>
+        prev.map((f) => (f.id === foodId ? { ...f, is_available: updated.is_available } : f))
+      );
+      showNotice(`${updated.name} is now ${updated.is_available ? 'Available' : 'Marked Sold Out'}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handleApproveFood = async (foodId) => {
-    const updated = await adminService.approveFood(foodId);
-    setFoods((prev) =>
-      prev.map((f) => (f.id === foodId ? { ...f, status: 'approved' } : f))
-    );
-    showNotice(`Approved ${updated.name} for live diner menus!`);
+    try {
+      const updated = await adminService.approveFood(foodId);
+      setFoods((prev) => prev.map((f) => (f.id === foodId ? { ...f, status: 'approved' } : f)));
+      showNotice(`Approved ${updated.name} for live diner menus!`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handleDeleteFood = async (foodId, name) => {
     if (!window.confirm(`Delete "${name}" from platform menu catalog?`)) return;
-    await adminService.deleteFood(foodId);
-    setFoods((prev) => prev.filter((f) => f.id !== foodId));
-    showNotice(`Deleted ${name}`);
+    try {
+      await adminService.deleteFood(foodId);
+      setFoods((prev) => prev.filter((f) => f.id !== foodId));
+      showNotice(`Deleted ${name}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const openAddModal = () => {
@@ -97,7 +108,7 @@ export function AdminFoodsView() {
     setFormData({
       name: '',
       description: '',
-      cafe_id: restaurants[0]?.id || 'cafe_01',
+      cafe_id: restaurants[0]?.id || '',
       category: categories[0]?.name || 'Burgers',
       price: '',
       is_veg: true,
@@ -114,7 +125,7 @@ export function AdminFoodsView() {
     setFormData({
       name: food.name,
       description: food.description || '',
-      cafe_id: food.cafe_id || restaurants[0]?.id || 'cafe_01',
+      cafe_id: food.cafe_id || restaurants[0]?.id || '',
       category: food.category,
       price: food.price,
       is_veg: food.is_veg,
@@ -129,31 +140,29 @@ export function AdminFoodsView() {
   const handleFormSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !formData.price) {
-      alert('Please fill dish name and price.');
+      showNotice('Please fill dish name and price.');
+      return;
+    }
+    if (!editingItem && !formData.cafe_id) {
+      showNotice('Select the cafe this dish belongs to.');
       return;
     }
 
-    if (editingItem) {
-      // Update
-      const updated = await adminService.updateFood(editingItem.id, {
-        ...formData,
-        price: parseFloat(formData.price),
-        prep_time_mins: parseInt(formData.prep_time_mins, 10) || 12,
-      });
-      setFoods((prev) => prev.map((f) => (f.id === editingItem.id ? { ...f, ...updated } : f)));
-      showNotice(`Updated "${updated.name}" successfully!`);
-    } else {
-      // Create
-      const created = await adminService.addFood({
-        ...formData,
-        price: parseFloat(formData.price),
-        prep_time_mins: parseInt(formData.prep_time_mins, 10) || 12,
-      });
-      setFoods((prev) => [created, ...prev]);
-      showNotice(`Created new recipe "${created.name}"!`);
+    const payload = { ...formData, price: parseFloat(formData.price) };
+    try {
+      if (editingItem) {
+        const updated = await adminService.updateFood(editingItem.id, payload);
+        setFoods((prev) => prev.map((f) => (f.id === editingItem.id ? { ...f, ...updated } : f)));
+        showNotice(`Updated "${updated.name}" successfully!`);
+      } else {
+        const created = await adminService.addFood(payload);
+        setFoods((prev) => [created, ...prev]);
+        showNotice(`Created new recipe "${created.name}"!`);
+      }
+      setShowItemModal(false);
+    } catch (err) {
+      showNotice(errorMessage(err));
     }
-
-    setShowItemModal(false);
   };
 
   const showNotice = (msg) => {

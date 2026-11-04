@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminOrdersView() {
   const [orders, setOrders] = useState(() => adminService.getOrdersSync());
@@ -63,32 +64,29 @@ export function AdminOrdersView() {
     loadData(false);
   }, []);
 
+  const applyUpdated = (updated) => {
+    setOrders(adminService.getOrdersSync());
+    setInspectOrder((prev) => (prev && updated && prev.id === updated.id ? updated : prev));
+  };
+
   const handleMarkPaid = async (orderId, utr) => {
-    const updated = await adminService.markOrderPaid(orderId, utr);
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, payment_status: 'paid', utr_number: updated.utr_number } : o))
-    );
-    if (inspectOrder && inspectOrder.id === orderId) {
-      setInspectOrder((prev) => ({ ...prev, payment_status: 'paid', utr_number: updated.utr_number }));
+    try {
+      const updated = await adminService.markOrderPaid(orderId, utr);
+      applyUpdated(updated);
+      showNotice(`Order ${updated?.order_no || ''} marked as PAID`);
+    } catch (err) {
+      showNotice(errorMessage(err));
     }
-    showNotice(`Order ${updated.order_no} marked as PAID & verified`);
   };
 
   const handleUpdateStatus = async (orderId, newStatus) => {
-    const updated = await adminService.updateOrderStatus(orderId, newStatus);
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, order_status: newStatus } : o))
-    );
-    if (inspectOrder && inspectOrder.id === orderId) {
-      setInspectOrder((prev) => ({ ...prev, order_status: newStatus }));
+    try {
+      const updated = await adminService.updateOrderStatus(orderId, newStatus);
+      applyUpdated(updated);
+      showNotice(`Order ${updated?.order_no || ''} updated to ${newStatus.toUpperCase()}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
     }
-    showNotice(`Order ${updated.order_no} updated to ${newStatus.toUpperCase()}`);
-  };
-
-  const handleResolveCall = async (callId) => {
-    await adminService.resolveTableCall(callId);
-    setTableCalls((prev) => prev.filter((c) => c.id !== callId));
-    showNotice('Table assistance request resolved');
   };
 
   const handleCopyUtr = (utr) => {

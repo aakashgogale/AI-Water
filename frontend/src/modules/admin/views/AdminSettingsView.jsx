@@ -12,30 +12,53 @@ import {
   QrCode,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminSettingsView() {
-  const [settings, setSettings] = useState(() => adminService.getSettings());
+  const [settings, setSettings] = useState(() => adminService.getSettingsSync());
   const [actionNotice, setActionNotice] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const data = adminService.getSettings();
-    setSettings(data);
+    let active = true;
+    adminService.getSettings().then((data) => {
+      if (active) setSettings(data);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleChange = (field, value) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
   };
 
-  const handleSave = (e) => {
+  const showNotice = (msg) => {
+    setActionNotice(msg);
+    setTimeout(() => setActionNotice(''), 3500);
+  };
+
+  const handleSave = async (e) => {
     e.preventDefault();
     setSaving(true);
-    adminService.saveSettings(settings);
-    setTimeout(() => {
+    try {
+      const saved = await adminService.saveSettings({
+        platform_name: settings.platform_name,
+        default_commission_rate: settings.default_commission_rate,
+        platform_fee_paise: settings.platform_fee_paise,
+        gst_percentage: settings.gst_percentage,
+        auto_expire_unpaid_mins: settings.auto_expire_unpaid_mins,
+        ai_waiter_enabled: settings.ai_waiter_enabled,
+        ai_upsell_enabled: settings.ai_upsell_enabled,
+        emergency_pause_orders: settings.emergency_pause_orders,
+      });
+      setSettings(saved);
+      showNotice('Platform settings saved.');
+    } catch (err) {
+      showNotice(errorMessage(err));
+    } finally {
       setSaving(false);
-      setActionNotice('Platform settings successfully saved!');
-      setTimeout(() => setActionNotice(''), 3000);
-    }, 400);
+    }
   };
 
   return (
@@ -99,7 +122,7 @@ export function AdminSettingsView() {
                 />
                 <Percent className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
-              <p className="text-[10px] text-zinc-400 mt-1">Default percentage cut on food orders for onboarded cafes.</p>
+              <p className="text-[10px] text-zinc-400 mt-1">Fallback cut when a cafe's plan does not define one.</p>
             </div>
           </div>
         </div>
@@ -172,13 +195,13 @@ export function AdminSettingsView() {
                   Auto-expire Unpaid Table Orders
                 </p>
                 <p className="text-[11px] text-zinc-400">
-                  Release table tickets if unpaid after {settings.auto_expire_unpaid_mins} minutes.
+                  Release table tickets if unpaid after {settings.auto_expire_unpaid_mins} minutes. Applied to newly onboarded cafes; existing cafes keep their own timer.
                 </p>
               </div>
               <input
                 type="number"
-                min="5"
-                max="120"
+                min="1"
+                max="1440"
                 value={settings.auto_expire_unpaid_mins}
                 onChange={(e) =>
                   handleChange('auto_expire_unpaid_mins', parseInt(e.target.value, 10) || 20)

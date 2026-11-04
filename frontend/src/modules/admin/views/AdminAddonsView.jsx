@@ -11,6 +11,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminAddonsView() {
   const [addons, setAddons] = useState([]);
@@ -40,26 +41,34 @@ export function AdminAddonsView() {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!newAddon.name || !newAddon.price) return;
-    const created = await adminService.addAddon({
-      ...newAddon,
-      price: parseFloat(newAddon.price) || 0,
-    });
-    setAddons((prev) => [created, ...prev]);
-    setShowAddModal(false);
-    setNewAddon({
-      name: '',
-      category: 'Burgers & Pizzas',
-      price: '',
-      is_veg: true,
-    });
-    showNotice(`Created add-on "${created.name}"!`);
+    try {
+      const created = await adminService.addAddon({
+        ...newAddon,
+        price: parseFloat(newAddon.price) || 0,
+      });
+      setAddons((prev) => [created, ...prev]);
+      setShowAddModal(false);
+      setNewAddon({
+        name: '',
+        category: 'Burgers & Pizzas',
+        price: '',
+        is_veg: true,
+      });
+      showNotice(`Created add-on "${created.name}"!`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handleDelete = async (addonId, name) => {
     if (!window.confirm(`Delete add-on "${name}"?`)) return;
-    await adminService.deleteAddon(addonId);
-    setAddons((prev) => prev.filter((a) => a.id !== addonId));
-    showNotice(`Deleted "${name}"`);
+    try {
+      await adminService.deleteAddon(addonId);
+      setAddons((prev) => prev.filter((a) => a.id !== addonId));
+      showNotice(`Deleted "${name}"`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const showNotice = (msg) => {

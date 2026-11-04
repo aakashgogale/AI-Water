@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminSettlementsView() {
   const [settlements, setSettlements] = useState(() => adminService.getSettlementsSync());
@@ -18,6 +19,7 @@ export function AdminSettlementsView() {
   const [actionNotice, setActionNotice] = useState('');
   const [selectedSettlement, setSelectedSettlement] = useState(null);
   const [settleUtr, setSettleUtr] = useState('');
+  const [settleError, setSettleError] = useState('');
 
   const loadData = async (manual = false) => {
     if (manual) setLoading(true);
@@ -33,20 +35,27 @@ export function AdminSettlementsView() {
   const handleProcessSettlement = async (e) => {
     e.preventDefault();
     if (!selectedSettlement) return;
-    const utr = settleUtr.trim() || `UTR${Date.now()}`;
-    const updated = await adminService.settlePayout(selectedSettlement.id, utr);
-    setSettlements((prev) =>
-      prev.map((s) => (s.id === selectedSettlement.id ? updated : s))
-    );
-    setSelectedSettlement(null);
-    setSettleUtr('');
-    showNotice(`Transferred ₹${updated.net_payable.toLocaleString('en-IN')} to ${updated.cafe_name} (${utr})`);
+    setSettleError('');
+    const utr = settleUtr.trim();
+    if (!/^[A-Za-z0-9]{6,30}$/.test(utr)) {
+      setSettleError('Enter the bank transfer reference (6-30 letters or digits).');
+      return;
+    }
+    try {
+      const updated = await adminService.settlePayout(selectedSettlement.id, utr);
+      setSettlements((prev) => prev.map((s) => (s.id === selectedSettlement.id ? updated : s)));
+      setSelectedSettlement(null);
+      setSettleUtr('');
+      showNotice(`Transferred ₹${updated.net_payable.toLocaleString('en-IN')} to ${updated.cafe_name} (${updated.utr})`);
+    } catch (err) {
+      setSettleError(errorMessage(err));
+    }
   };
 
   const handleExportCSV = () => {
     const csvContent =
       'data:text/csv;charset=utf-8,' +
-      'Cafe,Period,Gross GMV,Commission (5%),Net Payable,Status,UTR\n' +
+      'Cafe,Period,Gross GMV,Commission,Net Payable,Status,UTR\n' +
       settlements
         .map(
           (s) =>
@@ -96,7 +105,7 @@ export function AdminSettlementsView() {
             Cafe Payouts & Settlement Cycles
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Automated reconciliations of food sales GMV, 5% platform take-rates, and direct bank transfers to partner restaurants.
+            Monthly reconciliation of collected food sales, platform commission, and bank transfers to partner restaurants.
           </p>
         </div>
 
@@ -126,14 +135,14 @@ export function AdminSettlementsView() {
           <span className="text-[10px] text-amber-700/80 dark:text-amber-300 font-medium">Awaiting admin bank transfer</span>
         </div>
         <div className="p-4 rounded-2xl bg-[#EEFBF4] dark:bg-emerald-950/25 border border-[#D2F4E3] dark:border-emerald-800/40 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">Disbursed This Month</span>
+          <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">Total Disbursed</span>
           <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-0.5">₹{(settledAmount || 0).toLocaleString('en-IN')}</p>
           <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300 font-semibold">Transferred to cafe accounts</span>
         </div>
         <div className="p-4 rounded-2xl bg-[#F0F7FF] dark:bg-sky-950/25 border border-[#DCEAFC] dark:border-sky-800/40 shadow-2xs">
-          <span className="text-[11px] font-bold uppercase text-[#1F5396] dark:text-sky-400">Settlement Frequency</span>
-          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">T+3 Weekly</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Automated bank schedule</span>
+          <span className="text-[11px] font-bold uppercase text-[#1F5396] dark:text-sky-400">Settlement Cycle</span>
+          <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">Monthly</p>
+          <span className="text-[10px] text-zinc-500 font-medium">Collected orders, completed in the month</span>
         </div>
       </div>
 
@@ -146,7 +155,7 @@ export function AdminSettlementsView() {
                 <th className="px-4 py-3">Restaurant</th>
                 <th className="px-4 py-3">Billing Cycle</th>
                 <th className="px-4 py-3">Gross Food Sales</th>
-                <th className="px-4 py-3">Commission 5%</th>
+                <th className="px-4 py-3">Commission</th>
                 <th className="px-4 py-3">Net Bank Payout</th>
                 <th className="px-4 py-3">Disbursement Status</th>
                 <th className="px-4 py-3 text-right">Action</th>
@@ -162,7 +171,10 @@ export function AdminSettlementsView() {
                     <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-200">
                       ₹{((stl.gross_gmv) || 0).toLocaleString('en-IN')}
                     </td>
-                    <td className="px-4 py-3.5 text-zinc-500">-₹{((stl.commission_paise) || 0).toFixed(2)}</td>
+                    <td className="px-4 py-3.5 text-zinc-500">
+                      -₹{((stl.commission_paise) || 0).toFixed(2)}
+                      <span className="block text-[10px] text-zinc-400">{stl.commission_rate}%</span>
+                    </td>
                     <td className="px-4 py-3.5 font-bold text-emerald-600 dark:text-emerald-400">
                       ₹{((stl.net_payable) || 0).toLocaleString('en-IN')}
                     </td>
@@ -188,6 +200,7 @@ export function AdminSettlementsView() {
                           onClick={() => {
                             setSelectedSettlement(stl);
                             setSettleUtr('');
+                            setSettleError('');
                           }}
                           className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
                         >
@@ -228,7 +241,7 @@ export function AdminSettlementsView() {
                 <span>₹{((selectedSettlement.gross_gmv) || 0).toLocaleString('en-IN')}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-500">Platform Commission (5%):</span>
+                <span className="text-zinc-500">Platform Commission ({selectedSettlement.commission_rate}%):</span>
                 <span className="text-rose-500">-₹{((selectedSettlement.commission_paise) || 0).toFixed(2)}</span>
               </div>
               <div className="flex justify-between pt-2 border-t border-zinc-200 font-bold text-sm text-emerald-600">
@@ -238,6 +251,11 @@ export function AdminSettlementsView() {
             </div>
 
             <form onSubmit={handleProcessSettlement} className="space-y-4">
+              {settleError && (
+                <div className="p-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold">
+                  {settleError}
+                </div>
+              )}
               <div>
                 <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
                   Bank / IMPS / UPI Reference UTR
@@ -245,6 +263,7 @@ export function AdminSettlementsView() {
                 <input
                   type="text"
                   value={settleUtr}
+                  required
                   onChange={(e) => setSettleUtr(e.target.value)}
                   placeholder="e.g. UTR881928301928"
                   className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 font-mono"

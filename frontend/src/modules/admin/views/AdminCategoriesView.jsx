@@ -9,6 +9,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminCategoriesView() {
   const [categories, setCategories] = useState([]);
@@ -32,18 +33,26 @@ export function AdminCategoriesView() {
   const handleAdd = async (e) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
-    const added = await adminService.addCategory(newCatName.trim(), newCatIcon);
-    setCategories((prev) => [...prev, added]);
-    setNewCatName('');
-    setShowAddModal(false);
-    showNotice(`Created category "${added.name}"!`);
+    try {
+      const added = await adminService.addCategory(newCatName.trim(), newCatIcon);
+      setCategories((prev) => [...prev, added]);
+      setNewCatName('');
+      setShowAddModal(false);
+      showNotice(`Created category "${added.name}"!`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const handleDelete = async (catId, name) => {
     if (!window.confirm(`Delete category "${name}"?`)) return;
-    await adminService.deleteCategory(catId);
-    setCategories((prev) => prev.filter((c) => c.id !== catId));
-    showNotice(`Deleted category "${name}"`);
+    try {
+      await adminService.deleteCategory(catId);
+      setCategories((prev) => prev.filter((c) => c.id !== catId));
+      showNotice(`Deleted category "${name}"`);
+    } catch (err) {
+      showNotice(errorMessage(err));
+    }
   };
 
   const showNotice = (msg) => {

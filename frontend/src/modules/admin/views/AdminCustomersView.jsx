@@ -17,6 +17,7 @@ import {
   IndianRupee,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminCustomersView() {
   const [customers, setCustomers] = useState(() => adminService.getCustomersSync());
@@ -37,14 +38,18 @@ export function AdminCustomersView() {
   }, []);
 
   const handleToggleStatus = async (custId) => {
-    const updated = await adminService.toggleCustomerStatus(custId);
-    setCustomers((prev) =>
-      prev.map((c) => (c.id === custId ? { ...c, status: updated.status } : c))
-    );
-    if (selectedCust && selectedCust.id === custId) {
-      setSelectedCust((prev) => ({ ...prev, status: updated.status }));
+    try {
+      const updated = await adminService.toggleCustomerStatus(custId);
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === custId ? { ...c, status: updated.status } : c))
+      );
+      if (selectedCust && selectedCust.id === custId) {
+        setSelectedCust((prev) => ({ ...prev, status: updated.status }));
+      }
+      showNotice(`Customer ${updated.name} is now ${updated.status.toUpperCase()}`);
+    } catch (err) {
+      showNotice(errorMessage(err));
     }
-    showNotice(`Customer ${updated.name} is now ${updated.status.toUpperCase()}`);
   };
 
   const showNotice = (msg) => {
@@ -284,11 +289,11 @@ export function AdminCustomersView() {
               <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Dietary Tag:</span>
-                  <span className="font-bold text-emerald-600">{selectedCust.dietary_preference || 'Veg Preference'}</span>
+                  <span className="font-bold text-emerald-600">{selectedCust.dietary_preference || '—'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Favorite Dish:</span>
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.favorite_dish || 'Classic Veg Burger'}</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.favorite_dish || '—'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Lifetime Orders:</span>

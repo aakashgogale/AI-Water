@@ -1,25 +1,31 @@
-import { env } from '@/shared/config/env';
+import { panelFetch, useAdminAuth, errorMessage } from '@/modules/restaurant/api/client';
 
-const STORAGE_ADMIN_AUTH = 'cafe_ai_admin_auth';
+/**
+ * Platform admin data layer. Every call goes to the real backend with the signed-in admin's JWT
+ * (the same session the restaurant login page creates). Nothing here is mocked.
+ *
+ * - Reads never throw: they keep serving the last good data and report the failure through
+ *   `subscribeErrors` so the shell can show a banner instead of a blank screen.
+ * - Writes always throw, so a view can never show success for something the server refused.
+ * - Money: the API is authoritative in paise; the views display rupees, so conversion happens here.
+ */
 
-export const DEMO_ADMIN_SESSION = {
-  token: 'cafe_ai_platform_token_secure_99',
-  name: 'Platform Super Admin',
-  email: 'admin@cafeai.com',
-  role: 'super_admin',
-};
+const ADMIN_API = { noMock: true, admin: true };
+const PAGE_SIZE = 200;
 
-// Platform Dine-in & AI Waiter Operations Overview Data
+const inr = (paise) => Math.round(Number(paise) || 0) / 100;
+const rupeesToApi = (value) => Number(value) || 0;
+
 export const initialAdminOverview = {
-  gross_revenue: 0.0,
-  commission_earned: 0.0,
+  gross_revenue: 0,
+  commission_earned: 0,
   orders_processed: 0,
   active_tables: 0,
   kds_tickets_active: 0,
   table_calls_handled: 0,
   ai_waiter_conversations: 0,
-  ai_upsell_revenue: 0.0,
-  total_restaurants: 1,
+  ai_upsell_revenue: 0,
+  total_restaurants: 0,
   restaurant_request_pending: 0,
   total_foods: 0,
   total_categories: 0,
@@ -31,517 +37,519 @@ export const initialAdminOverview = {
   total_online_orders: 0,
   total_cancelled_orders: 0,
   utr_verification_pending: 0,
-  restaurants_earning: 0.0,
-  saas_subscription_revenue: 0.0,
-  platform_total: 0.0,
+  restaurants_earning: 0,
+  saas_subscription_revenue: 0,
+  platform_total: 0,
   avg_prep_time_mins: 0,
   avg_table_turn_mins: 0,
   qr_scans_today: 0,
-  platform_uptime_pct: 100.0,
+  platform_uptime_pct: 0,
   revenue_trajectory: [],
   order_mix: [],
 };
-export const initialRestaurants = [];
-export const initialFoods = [];
-export const initialOrders = [];
-export const initialCategories = [
-  { id: 'cat_1', name: 'Burgers', icon: '🍔', itemCount: 14, status: 'active' },
-  { id: 'cat_2', name: 'Pizzas', icon: '🍕', itemCount: 18, status: 'active' },
-  { id: 'cat_3', name: 'Rolls & Wraps', icon: '🌯', itemCount: 12, status: 'active' },
-  { id: 'cat_4', name: 'Beverages & Shakes', icon: '🥤', itemCount: 22, status: 'active' },
-  { id: 'cat_5', name: 'Appetizers & Fries', icon: '🍟', itemCount: 16, status: 'active' },
-  { id: 'cat_6', name: 'Desserts', icon: '🍰', itemCount: 9, status: 'active' },
-  { id: 'cat_7', name: 'Continental Mains', icon: '🍲', itemCount: 15, status: 'active' },
-];
 
-export const initialTableCalls = [];
-export const initialSettlements = [];
-export const initialPlans = [
-  { id: 'plan_free', name: 'Starter Free', price_monthly: 0, max_tables: 8, commission_pct: 5.0, status: 'active' },
-  { id: 'plan_pro', name: 'Growth Pro', price_monthly: 2999, max_tables: 25, commission_pct: 3.5, status: 'active' },
-  { id: 'plan_enterprise', name: 'Enterprise Cloud', price_monthly: 7999, max_tables: 100, commission_pct: 2.0, status: 'active' }
-];
-export const initialAddons = [];
-export const initialAiLogs = [];
-export const initialCustomers = [];
-// In-Memory state management for instantaneous client updates
-let mockOverviewState = { ...initialAdminOverview };
-let mockRestaurantsState = [...initialRestaurants];
-let mockFoodsState = [...initialFoods];
-let mockOrdersState = [...initialOrders];
-let mockCategoriesState = [...initialCategories];
-let mockCustomersState = [...initialCustomers];
-let mockTableCallsState = [...initialTableCalls];
-let mockSettlementsState = [...initialSettlements];
-let mockPlansState = [...initialPlans];
-let mockAddonsState = [...initialAddons];
-let mockAiLogsState = [...initialAiLogs];
-let mockSettingsState = {
-  platform_name: 'Cafe AI Platform Hub',
-  default_commission_rate: 5.0,
+export const initialAdminSettings = {
+  platform_name: '',
+  default_commission_rate: 5,
   platform_fee_paise: 0,
-  gst_percentage: 5.0,
+  gst_percentage: 5,
   auto_expire_unpaid_mins: 20,
   ai_waiter_enabled: true,
   ai_upsell_enabled: true,
   emergency_pause_orders: false,
 };
 
-export const adminService = {
-  // Session & Auth
-  getSession() {
-    try {
-      const stored = localStorage.getItem(STORAGE_ADMIN_AUTH);
-      return stored ? JSON.parse(stored) : DEMO_ADMIN_SESSION;
-    } catch {
-      return DEMO_ADMIN_SESSION;
-    }
-  },
+const cache = {
+  overview: { ...initialAdminOverview },
+  restaurants: [],
+  orders: [],
+  settlements: [],
+  plans: [],
+  aiLogs: [],
+  customers: [],
+  tableCalls: [],
+  foods: [],
+  categories: [],
+  addons: [],
+  settings: { ...initialAdminSettings },
+};
 
-  setSession(session) {
-    try {
-      localStorage.setItem(STORAGE_ADMIN_AUTH, JSON.stringify(session));
-    } catch {
-      // ignore
-    }
+const errorListeners = new Set();
+
+function report(err) {
+  const message = errorMessage(err);
+  errorListeners.forEach((fn) => fn(message));
+  return message;
+}
+
+/** Read helper: returns fresh data, or the previous cache after reporting the failure. */
+async function read(path, query, onData, fallback) {
+  try {
+    const data = await panelFetch(path, { ...ADMIN_API, query });
+    return onData(data);
+  } catch (err) {
+    report(err);
+    return fallback();
+  }
+}
+
+/** Write helper: failures are reported and re-thrown for the calling view. */
+async function write(path, method, body) {
+  try {
+    return await panelFetch(path, { ...ADMIN_API, method, body });
+  } catch (err) {
+    report(err);
+    throw err;
+  }
+}
+
+const copy = (list) => [...list];
+const replaceById = (list, item) => list.map((x) => (x.id === item.id ? { ...x, ...item } : x));
+const validId = (id) => Boolean(id) && id !== 'undefined';
+
+// ------------------------------------------------------------------ mappers (API -> what the views render)
+
+const ORDER_STATUS_VIEW = { completed: 'served', awaiting_payment: 'new', expired: 'cancelled' };
+const ORDER_STATUS_API = { served: 'served', new: 'new', preparing: 'preparing', ready: 'ready', cancelled: 'cancelled' };
+const PAYMENT_VIEW = { paid: 'paid', verified: 'paid', submitted: 'submitted' };
+const PAYMENT_LABELS = { manual_upi: 'UPI', cash: 'Cash', card: 'Card' };
+
+function mapRestaurant(c) {
+  return {
+    ...c,
+    rating: c.rating ?? null,
+    tables: c.tables ?? undefined,
+    staff: c.staff ?? undefined,
+  };
+}
+
+function mapOrder(o) {
+  return {
+    ...o,
+    raw_order_status: o.order_status,
+    order_status: ORDER_STATUS_VIEW[o.order_status] || o.order_status,
+    payment_status: PAYMENT_VIEW[o.payment_status] || 'unpaid',
+    payment_method: PAYMENT_LABELS[o.payment_method] || o.payment_method || '—',
+    items: (o.items || []).map((i) => ({
+      name: i.name,
+      quantity: i.quantity,
+      price: i.price ?? inr(i.unit_price_paise),
+      options: (i.selected_add_ons || []).map((a) => a.name).join(', '),
+    })),
+    total_amount: inr(o.total_paise),
+    subtotal: inr(o.subtotal_paise),
+    tax: inr((o.tax_paise || 0) + (o.service_charge_paise || 0)),
+    items_summary: o.items_summary,
+  };
+}
+
+function mapSettlement(s) {
+  return {
+    ...s,
+    gross_gmv: inr(s.gross_paise),
+    // The settlements/reports views label this field "paise" but format it as rupees.
+    commission_paise: inr(s.commission_paise),
+    gateway_fee: inr(s.gateway_fee_paise),
+    net_payable: inr(s.net_payable_paise),
+  };
+}
+
+function formatIst(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function mapAiLog(l) {
+  return {
+    ...l,
+    timestamp: formatIst(l.timestamp),
+    // "upsell" is the value of orders the AI waiter converted.
+    upsell_amount: inr(l.order_value_paise),
+  };
+}
+
+function mapCustomer(c) {
+  return {
+    ...c,
+    total_orders: c.orders ?? 0,
+    total_spent: inr(c.total_spend_paise),
+    email: c.email || '—',
+    city: c.city || '—',
+    dietary_preference: c.dietary_preference || '—',
+    favorite_dish: c.favorite_dish || '—',
+  };
+}
+
+function mapFood(f) {
+  return { ...f, prep_time_mins: f.prep_time_mins ?? null, spice_level: f.spice_level ?? null };
+}
+
+function cafeName(cafeId) {
+  return cache.restaurants.find((r) => r.id === cafeId)?.name || '';
+}
+
+function mapCall(c) {
+  return {
+    ...c,
+    cafe_name: cafeName(c.cafe_id),
+    handled_by: c.resolved_by || c.acknowledged_by || null,
+  };
+}
+
+// ------------------------------------------------------------------ service
+
+export const adminService = {
+  // Session: the platform admin signs in at /admin/login, separate from the restaurant login.
+  getSession() {
+    const s = useAdminAuth.getState().session;
+    return s ? { token: s.access_token, name: s.name, email: s.email, role: s.role } : null;
   },
 
   logout() {
-    try {
-      localStorage.removeItem(STORAGE_ADMIN_AUTH);
-    } catch {
-      // ignore
-    }
+    useAdminAuth.getState().logout();
   },
 
-  // Synchronous Immediate Accessors for instant zero-latency UI rendering
-  getRestaurantsSync() {
-    return [...mockRestaurantsState];
-  },
-  getRestaurantByIdSync(cafeId) {
-    return mockRestaurantsState.find((r) => r.id === cafeId) || null;
-  },
-  getOverviewSync() {
-    return { ...mockOverviewState };
-  },
-  getOrdersSync() {
-    return [...mockOrdersState];
-  },
-  getSettlementsSync() {
-    return [...mockSettlementsState];
-  },
-  getPlansSync() {
-    return [...mockPlansState];
-  },
-  getAiLogsSync() {
-    return [...mockAiLogsState];
-  },
-  getCustomersSync() {
-    return [...mockCustomersState];
-  },
-  getTableCallsSync() {
-    return [...mockTableCallsState];
-  },
-  getFoodsSync() {
-    return [...mockFoodsState];
-  },
-  getCategoriesSync() {
-    return [...mockCategoriesState];
-  },
-  getAddonsSync() {
-    return [...mockAddonsState];
+  /** Subscribe to read/write failures (shown as a banner). Returns an unsubscribe function. */
+  subscribeErrors(listener) {
+    errorListeners.add(listener);
+    return () => errorListeners.delete(listener);
   },
 
-  // Overview / Operations Command
-  async getOverview() {
-    try {
-      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
-      const session = this.getSession();
-      const headers = {
-        'ngrok-skip-browser-warning': 'true',
-        'Content-Type': 'application/json',
-      };
-      if (session?.token) {
-        headers['Authorization'] = `Bearer ${session.token}`;
-      }
-      const res = await fetch(`${rawBase}/v1/admin/overview`, { headers });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          ...mockOverviewState,
-          gross_revenue: (data.total_revenue_all_time_paise ?? 14850000) / 100,
-          total_restaurants: data.total_cafes ?? 18,
-          total_orders: data.total_orders_all_time ?? 348,
-          commission_earned: (data.platform_commission_paise ?? 742500) / 100,
-          restaurant_request_pending: data.pending_approvals ?? 0,
-        };
-      }
-    } catch {
-      // Fallback
-    }
-    return { ...mockOverviewState };
+  // Synchronous accessors render the last known data instantly while a refresh runs.
+  getRestaurantsSync: () => copy(cache.restaurants),
+  getRestaurantByIdSync: (id) => cache.restaurants.find((r) => r.id === id) || null,
+  getOverviewSync: () => ({ ...cache.overview }),
+  getOrdersSync: () => copy(cache.orders),
+  getSettlementsSync: () => copy(cache.settlements),
+  getPlansSync: () => copy(cache.plans),
+  getAiLogsSync: () => copy(cache.aiLogs),
+  getCustomersSync: () => copy(cache.customers),
+  getTableCallsSync: () => copy(cache.tableCalls),
+  getFoodsSync: () => copy(cache.foods),
+  getCategoriesSync: () => copy(cache.categories),
+  getAddonsSync: () => copy(cache.addons),
+  getSettingsSync: () => ({ ...cache.settings }),
+
+  // ---- Overview
+  getOverview() {
+    return read('/v1/admin/overview', undefined, (data) => {
+      cache.overview = { ...initialAdminOverview, ...data };
+      return { ...cache.overview };
+    }, () => ({ ...cache.overview }));
   },
 
-  // Restaurants Directory & Actions
+  // ---- Restaurants
   async getRestaurants() {
     try {
-      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
-      const session = this.getSession();
-      const headers = { 'ngrok-skip-browser-warning': 'true' };
-      if (session?.token) {
-        headers['Authorization'] = `Bearer ${session.token}`;
+      const all = [];
+      for (let skip = 0; ; skip += PAGE_SIZE) {
+        const page = await panelFetch('/v1/admin/cafes', { ...ADMIN_API, query: { skip, limit: PAGE_SIZE } });
+        all.push(...page.map(mapRestaurant));
+        if (page.length < PAGE_SIZE) break;
       }
-      const res = await fetch(`${rawBase}/v1/admin/cafes`, { headers });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          mockRestaurantsState = data;
-          return data;
-        }
-      }
-    } catch {
-      // Fallback
+      // Keep tables/staff already loaded by getRestaurantById; the list endpoint omits them.
+      const known = new Map(cache.restaurants.map((r) => [r.id, r]));
+      cache.restaurants = all.map((r) => ({ tables: known.get(r.id)?.tables, staff: known.get(r.id)?.staff, ...r }));
+    } catch (err) {
+      report(err);
     }
-    return [...mockRestaurantsState];
+    return copy(cache.restaurants);
   },
 
+  /** Full cafe detail including real tables (with QR links) and staff. */
   async getRestaurantById(cafeId) {
-    return mockRestaurantsState.find((r) => r.id === cafeId) || null;
+    if (!validId(cafeId)) return null;
+    try {
+      const detail = mapRestaurant(await panelFetch(`/v1/admin/cafes/${cafeId}`, ADMIN_API));
+      cache.restaurants = cache.restaurants.some((r) => r.id === detail.id)
+        ? replaceById(cache.restaurants, detail)
+        : [detail, ...cache.restaurants];
+      return detail;
+    } catch (err) {
+      report(err);
+      return cache.restaurants.find((r) => r.id === cafeId) || null;
+    }
   },
 
   async createRestaurant(cafeData) {
-    const slug = cafeData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
-    const newCafe = {
-      id: `cafe_${Date.now()}`,
-      slug,
-      tagline: cafeData.tagline || 'Cafe & Dine-in Hub',
-      platform_is_active: true,
-      subscription_status: 'active',
-      active_tables_now: 0,
-      total_orders: 0,
-      total_gmv: 0.0,
-      rating: 5.0,
-      status: 'approved',
-      created_at: new Date().toISOString(),
-      tables: Array.from({ length: cafeData.tables_count || 6 }, (_, i) => ({
-        id: i + 1,
-        name: `Table ${i + 1}`,
-        capacity: 4,
-        status: 'free',
-        qr_url: `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://order.cafeai.com/${slug}/t${i + 1}`,
-      })),
-      staff: [],
-      ...cafeData,
-    };
-    mockRestaurantsState = [newCafe, ...mockRestaurantsState];
-    mockOverviewState.total_restaurants += 1;
-    return newCafe;
+    const created = mapRestaurant(
+      await write('/v1/admin/cafes', 'POST', {
+        name: cafeData.name,
+        owner_name: cafeData.owner_name,
+        owner_email: cafeData.email,
+        owner_phone: cafeData.phone,
+        owner_password: cafeData.password || undefined,
+        business_type: cafeData.business_type || 'restaurant',
+        cuisine: cafeData.cuisine,
+        tagline: cafeData.tagline,
+        city: cafeData.city,
+        address: cafeData.address,
+        fssai_no: cafeData.fssai_no,
+        gstin: cafeData.gstin,
+        upi_id: cafeData.upi_id,
+        bank_name: cafeData.bank_name,
+        opening_time: cafeData.opening_time,
+        closing_time: cafeData.closing_time,
+        tables_count: Number(cafeData.tables_count) || 8,
+        plan: cafeData.plan || 'free',
+        commission_rate: cafeData.commission_rate,
+      }),
+    );
+    cache.restaurants = [created, ...cache.restaurants];
+    return created;
   },
 
   async updateRestaurant(cafeId, updates) {
-    mockRestaurantsState = mockRestaurantsState.map((r) =>
-      r.id === cafeId ? { ...r, ...updates } : r
-    );
-    return mockRestaurantsState.find((r) => r.id === cafeId);
+    const updated = mapRestaurant(await write(`/v1/admin/cafes/${cafeId}`, 'PATCH', updates));
+    cache.restaurants = replaceById(cache.restaurants, updated);
+    return updated;
   },
 
-  async toggleRestaurantStatus(cafeId, newStatus) {
-    mockRestaurantsState = mockRestaurantsState.map((r) =>
-      r.id === cafeId
-        ? {
-            ...r,
-            platform_is_active: newStatus,
-            status: newStatus ? 'approved' : 'suspended',
-          }
-        : r
-    );
-    return mockRestaurantsState.find((r) => r.id === cafeId);
+  /** true re-activates (approve), false suspends. */
+  async toggleRestaurantStatus(cafeId, active) {
+    const updated = mapRestaurant(await write(`/v1/admin/cafes/${cafeId}/${active ? 'approve' : 'suspend'}`, 'POST'));
+    cache.restaurants = replaceById(cache.restaurants, updated);
+    return updated;
   },
 
-  async updateRestaurantPlan(cafeId, plan) {
-    mockRestaurantsState = mockRestaurantsState.map((r) =>
-      r.id === cafeId ? { ...r, plan } : r
-    );
-    return mockRestaurantsState.find((r) => r.id === cafeId);
+  updateRestaurantPlan(cafeId, plan) {
+    return this.updateRestaurant(cafeId, { plan });
   },
 
   async approveRestaurant(cafeId) {
-    if (!cafeId || cafeId === 'undefined') {
-      console.warn('approveRestaurant skipped: invalid cafeId', cafeId);
-      return null;
-    }
-    try {
-      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
-      const session = this.getSession();
-      const headers = {
-        'Content-Type': 'application/json',
-        'ngrok-skip-browser-warning': 'true',
-      };
-      if (session?.token) {
-        headers['Authorization'] = `Bearer ${session.token}`;
-      }
-      const res = await fetch(`${rawBase}/v1/admin/cafes/${cafeId}/approve`, {
-        method: 'POST',
-        headers,
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        mockRestaurantsState = mockRestaurantsState.map((r) =>
-          r.id === cafeId ? { ...r, ...updated, status: 'approved', platform_is_active: true } : r
-        );
-        mockOverviewState.restaurant_request_pending = Math.max(
-          0,
-          mockOverviewState.restaurant_request_pending - 1
-        );
-        return updated;
-      }
-    } catch (err) {
-      console.warn('Backend approve failed, updating mock:', err);
-    }
-    mockRestaurantsState = mockRestaurantsState.map((r) =>
-      r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r
-    );
-    mockOverviewState.restaurant_request_pending = Math.max(
-      0,
-      mockOverviewState.restaurant_request_pending - 1
-    );
-    return mockRestaurantsState.find((r) => r.id === cafeId);
+    if (!validId(cafeId)) return null;
+    const updated = mapRestaurant(await write(`/v1/admin/cafes/${cafeId}/approve`, 'POST'));
+    cache.restaurants = replaceById(cache.restaurants, updated);
+    return updated;
   },
 
   async rejectRestaurant(cafeId) {
-    if (!cafeId || cafeId === 'undefined') {
-      console.warn('rejectRestaurant skipped: invalid cafeId', cafeId);
-      return null;
-    }
-    try {
-      const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
-      const session = this.getSession();
-      const headers = {
-        'Content-Type': 'application/json',
-        'ngrok-skip-browser-warning': 'true',
-      };
-      if (session?.token) {
-        headers['Authorization'] = `Bearer ${session.token}`;
-      }
-      const res = await fetch(`${rawBase}/v1/admin/cafes/${cafeId}/reject`, {
-        method: 'POST',
-        headers,
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        mockRestaurantsState = mockRestaurantsState.map((r) =>
-          r.id === cafeId ? { ...r, ...updated, status: 'rejected', platform_is_active: false } : r
-        );
-        mockOverviewState.restaurant_request_pending = Math.max(
-          0,
-          mockOverviewState.restaurant_request_pending - 1
-        );
-        return updated;
-      }
-    } catch (err) {
-      console.warn('Backend reject failed, updating mock:', err);
-    }
-    mockRestaurantsState = mockRestaurantsState.map((r) =>
-      r.id === cafeId ? { ...r, status: 'rejected', platform_is_active: false } : r
-    );
-    mockOverviewState.restaurant_request_pending = Math.max(
-      0,
-      mockOverviewState.restaurant_request_pending - 1
-    );
-    return mockRestaurantsState.find((r) => r.id === cafeId);
+    if (!validId(cafeId)) return null;
+    const updated = mapRestaurant(await write(`/v1/admin/cafes/${cafeId}/reject`, 'POST'));
+    cache.restaurants = replaceById(cache.restaurants, updated);
+    return updated;
   },
 
-  // Foods / Menu Catalog
-  async getFoods() {
-    return [...mockFoodsState];
-  },
-
-  async getFoodById(foodId) {
-    return mockFoodsState.find((f) => f.id === foodId) || null;
-  },
-
-  async toggleFoodAvailability(foodId) {
-    mockFoodsState = mockFoodsState.map((f) =>
-      f.id === foodId ? { ...f, is_available: !f.is_available } : f
-    );
-    return mockFoodsState.find((f) => f.id === foodId);
-  },
-
-  async approveFood(foodId) {
-    mockFoodsState = mockFoodsState.map((f) =>
-      f.id === foodId ? { ...f, status: 'approved' } : f
-    );
-    return mockFoodsState.find((f) => f.id === foodId);
-  },
-
-  async rejectFood(foodId) {
-    mockFoodsState = mockFoodsState.map((f) =>
-      f.id === foodId ? { ...f, status: 'rejected' } : f
-    );
-    return mockFoodsState.find((f) => f.id === foodId);
-  },
-
-  // SaaS Plans & Billing
-  async getPlans() {
-    return [...mockPlansState];
-  },
-
-  async updatePlan(planId, updates) {
-    mockPlansState = mockPlansState.map((p) =>
-      p.id === planId ? { ...p, ...updates } : p
-    );
-    return mockPlansState.find((p) => p.id === planId);
-  },
-
-  // Addons & Modifiers Matrix
-  async getAddons() {
-    return [...mockAddonsState];
-  },
-
-  async addAddon(addon) {
-    const newAddon = {
-      id: `add_${Date.now()}`,
-      in_stock: true,
-      ...addon,
-    };
-    mockAddonsState = [newAddon, ...mockAddonsState];
-    return newAddon;
-  },
-
-  async deleteAddon(addonId) {
-    mockAddonsState = mockAddonsState.filter((a) => a.id !== addonId);
-    return true;
-  },
-
-  // AI Waiter Intelligence Logs
-  async getAiLogs() {
-    return [...mockAiLogsState];
-  },
-
-  async addFood(food) {
-    const cafe = mockRestaurantsState.find((r) => r.id === food.cafe_id) || mockRestaurantsState[0];
-    const newFood = {
-      id: `food_${Date.now()}`,
-      orders_count: 0,
-      status: 'approved',
-      is_available: true,
-      cafe_id: cafe.id,
-      cafe_name: cafe.name,
-      badges: food.badges || ['New Dish'],
-      image_url: food.image_url || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400&auto=format&fit=crop&q=80',
-      ...food,
-    };
-    mockFoodsState = [newFood, ...mockFoodsState];
-    mockOverviewState.total_foods += 1;
-    return newFood;
-  },
-
-  async updateFood(foodId, updates) {
-    mockFoodsState = mockFoodsState.map((f) =>
-      f.id === foodId ? { ...f, ...updates } : f
-    );
-    return mockFoodsState.find((f) => f.id === foodId);
-  },
-
-  async deleteFood(foodId) {
-    mockFoodsState = mockFoodsState.filter((f) => f.id !== foodId);
-    mockOverviewState.total_foods = Math.max(0, mockOverviewState.total_foods - 1);
-    return true;
-  },
-
-  // Categories
-  async getCategories() {
-    return [...mockCategoriesState];
-  },
-
-  async addCategory(name, icon = '🍽️') {
-    const newCat = {
-      id: `cat_${Date.now()}`,
-      name,
-      icon,
-      itemCount: 0,
-      status: 'active',
-    };
-    mockCategoriesState = [...mockCategoriesState, newCat];
-    return newCat;
-  },
-
-  async deleteCategory(catId) {
-    mockCategoriesState = mockCategoriesState.filter((c) => c.id !== catId);
-    return true;
-  },
-
-  // Table Calls
-  async getTableCalls() {
-    return [...mockTableCallsState];
-  },
-
-  async resolveTableCall(callId) {
-    mockTableCallsState = mockTableCallsState.map((c) =>
-      c.id === callId ? { ...c, status: 'resolved' } : c
-    );
-    return mockTableCallsState.find((c) => c.id === callId);
-  },
-
-  // Customers
-  async getCustomers() {
-    return [...mockCustomersState];
-  },
-
-  async toggleCustomerStatus(custId) {
-    mockCustomersState = mockCustomersState.map((c) =>
-      c.id === custId
-        ? { ...c, status: c.status === 'active' ? 'inactive' : 'active' }
-        : c
-    );
-    return mockCustomersState.find((c) => c.id === custId);
-  },
-
-  // Orders
-  async getOrders() {
-    return [...mockOrdersState];
+  // ---- Orders
+  getOrders() {
+    return read('/v1/admin/orders', { limit: PAGE_SIZE }, (data) => {
+      cache.orders = data.orders.map(mapOrder);
+      return copy(cache.orders);
+    }, () => copy(cache.orders));
   },
 
   async getOrderById(orderId) {
-    return mockOrdersState.find((o) => o.id === orderId) || null;
+    return cache.orders.find((o) => o.id === orderId) || null;
   },
 
   async markOrderPaid(orderId, utr) {
-    mockOrdersState = mockOrdersState.map((o) =>
-      o.id === orderId ? { ...o, payment_status: 'paid', utr_number: utr || o.utr_number || 'VERIFIED_BY_ADMIN' } : o
-    );
-    return mockOrdersState.find((o) => o.id === orderId);
+    const body = utr ? { method: 'manual_upi', utr } : { method: 'cash' };
+    await write(`/v1/admin/orders/${orderId}/mark-paid`, 'POST', body);
+    await this.getOrders();
+    return cache.orders.find((o) => o.id === orderId) || null;
   },
 
   async updateOrderStatus(orderId, newStatus) {
-    mockOrdersState = mockOrdersState.map((o) =>
-      o.id === orderId ? { ...o, order_status: newStatus } : o
-    );
-    return mockOrdersState.find((o) => o.id === orderId);
+    await write(`/v1/admin/orders/${orderId}/status`, 'POST', { status: ORDER_STATUS_API[newStatus] || newStatus });
+    await this.getOrders();
+    return cache.orders.find((o) => o.id === orderId) || null;
   },
 
-  // Settlements & Payouts
-  async getSettlements() {
-    return [...mockSettlementsState];
+  // ---- Settlements & payouts
+  getSettlements() {
+    // An admin reading payouts always wants current totals, not the server's short throttle window.
+    return read('/v1/admin/settlements', { refresh: true }, (data) => {
+      cache.settlements = data.map(mapSettlement);
+      return copy(cache.settlements);
+    }, () => copy(cache.settlements));
   },
 
   async settlePayout(settlementId, utr) {
-    mockSettlementsState = mockSettlementsState.map((s) =>
-      s.id === settlementId
-        ? { ...s, status: 'settled', utr: utr || `UTR${Date.now()}`, payout_date: `Paid on ${new Date().toLocaleDateString()}` }
-        : s
-    );
-    return mockSettlementsState.find((s) => s.id === settlementId);
+    const settled = mapSettlement(await write(`/v1/admin/settlements/${settlementId}/settle`, 'POST', { utr }));
+    cache.settlements = replaceById(cache.settlements, settled);
+    return settled;
   },
 
-  // Settings
+  // ---- SaaS plans
+  getPlans() {
+    return read('/v1/admin/plans', undefined, (data) => {
+      cache.plans = data;
+      return copy(cache.plans);
+    }, () => copy(cache.plans));
+  },
+
+  async updatePlan(planId, updates) {
+    const updated = await write(`/v1/admin/plans/${planId}`, 'PATCH', updates);
+    cache.plans = replaceById(cache.plans, updated);
+    return updated;
+  },
+
+  // ---- Add-ons
+  getAddons() {
+    return read('/v1/admin/addons', undefined, (data) => {
+      cache.addons = data;
+      return copy(cache.addons);
+    }, () => copy(cache.addons));
+  },
+
+  async addAddon(addon) {
+    const created = await write('/v1/admin/addons', 'POST', { ...addon, price: rupeesToApi(addon.price) });
+    cache.addons = [created, ...cache.addons];
+    return created;
+  },
+
+  async deleteAddon(addonId) {
+    await write(`/v1/admin/addons/${addonId}`, 'DELETE');
+    cache.addons = cache.addons.filter((a) => a.id !== addonId);
+    return true;
+  },
+
+  // ---- AI waiter telemetry
+  getAiLogs() {
+    return read('/v1/admin/ai-logs', undefined, (data) => {
+      cache.aiLogs = data.map(mapAiLog);
+      return copy(cache.aiLogs);
+    }, () => copy(cache.aiLogs));
+  },
+
+  async getAiSummary() {
+    try {
+      const s = await panelFetch('/v1/admin/ai-logs/summary', ADMIN_API);
+      return { ...s, upsell_revenue: inr(s.order_value_paise) };
+    } catch (err) {
+      report(err);
+      return { chats: 0, converted: 0, conversion_pct: 0, upsell_revenue: 0, avg_latency_ms: 0 };
+    }
+  },
+
+  // ---- Audit trail
+  async getAuditLogs({ action, target_type, actor, before, limit = 50 } = {}) {
+    try {
+      return await panelFetch('/v1/admin/audit-logs', {
+        ...ADMIN_API,
+        query: { action, target_type, actor, before, limit },
+      });
+    } catch (err) {
+      report(err);
+      return { entries: [], has_more: false };
+    }
+  },
+
+  // ---- Foods (moderation)
+  getFoods() {
+    return read('/v1/admin/foods', { limit: 500 }, (data) => {
+      cache.foods = data.map(mapFood);
+      return copy(cache.foods);
+    }, () => copy(cache.foods));
+  },
+
+  async getFoodById(foodId) {
+    return cache.foods.find((f) => f.id === foodId) || null;
+  },
+
+  async addFood(food) {
+    const created = mapFood(await write('/v1/admin/foods', 'POST', food));
+    cache.foods = [created, ...cache.foods];
+    return created;
+  },
+
+  async updateFood(foodId, updates) {
+    const updated = mapFood(await write(`/v1/admin/foods/${foodId}`, 'PATCH', updates));
+    cache.foods = replaceById(cache.foods, updated);
+    return updated;
+  },
+
+  toggleFoodAvailability(foodId) {
+    const current = cache.foods.find((f) => f.id === foodId);
+    return this.updateFood(foodId, { is_available: !(current?.is_available ?? true) });
+  },
+
+  async approveFood(foodId) {
+    const updated = mapFood(await write(`/v1/admin/foods/${foodId}/approve`, 'POST'));
+    cache.foods = replaceById(cache.foods, updated);
+    return updated;
+  },
+
+  async rejectFood(foodId) {
+    const updated = mapFood(await write(`/v1/admin/foods/${foodId}/reject`, 'POST'));
+    cache.foods = replaceById(cache.foods, updated);
+    return updated;
+  },
+
+  async deleteFood(foodId) {
+    await write(`/v1/admin/foods/${foodId}`, 'DELETE');
+    cache.foods = cache.foods.filter((f) => f.id !== foodId);
+    return true;
+  },
+
+  // ---- Platform categories
+  getCategories() {
+    return read('/v1/admin/categories', undefined, (data) => {
+      cache.categories = data;
+      return copy(cache.categories);
+    }, () => copy(cache.categories));
+  },
+
+  async addCategory(name, icon = '🍽️') {
+    const created = await write('/v1/admin/categories', 'POST', { name, icon });
+    cache.categories = [...cache.categories, created];
+    return created;
+  },
+
+  async deleteCategory(categoryId) {
+    await write(`/v1/admin/categories/${categoryId}`, 'DELETE');
+    cache.categories = cache.categories.filter((c) => c.id !== categoryId);
+    return true;
+  },
+
+  // ---- Staff calls
+  getTableCalls() {
+    return read('/v1/admin/staff-calls', { status: 'all', limit: PAGE_SIZE }, (data) => {
+      cache.tableCalls = data.map(mapCall);
+      return copy(cache.tableCalls);
+    }, () => copy(cache.tableCalls));
+  },
+
+  async resolveTableCall(callId) {
+    const resolved = mapCall(await write(`/v1/admin/staff-calls/${callId}/resolve`, 'POST'));
+    cache.tableCalls = replaceById(cache.tableCalls, resolved);
+    return resolved;
+  },
+
+  // ---- Customers
+  getCustomers() {
+    return read('/v1/admin/customers', { limit: 500 }, (data) => {
+      cache.customers = data.map(mapCustomer);
+      return copy(cache.customers);
+    }, () => copy(cache.customers));
+  },
+
+  async toggleCustomerStatus(customerId) {
+    const current = cache.customers.find((c) => c.id === customerId);
+    const next = current?.status === 'inactive' ? 'active' : 'inactive';
+    const updated = await write(`/v1/admin/customers/${customerId}`, 'PATCH', { status: next });
+    cache.customers = replaceById(cache.customers, { id: customerId, status: updated.status });
+    return cache.customers.find((c) => c.id === customerId);
+  },
+
+  // ---- Platform settings
   getSettings() {
-    return { ...mockSettingsState };
+    return read('/v1/admin/settings', undefined, (data) => {
+      cache.settings = { ...initialAdminSettings, ...data };
+      return { ...cache.settings };
+    }, () => ({ ...cache.settings }));
   },
 
-  saveSettings(newSettings) {
-    mockSettingsState = { ...mockSettingsState, ...newSettings };
-    return { ...mockSettingsState };
+  async saveSettings(next) {
+    const saved = await write('/v1/admin/settings', 'PUT', next);
+    cache.settings = { ...initialAdminSettings, ...saved };
+    return { ...cache.settings };
   },
 };
 

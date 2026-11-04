@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import { Route, Navigate, Outlet } from 'react-router-dom';
 
 import { AdminShell } from '../components/AdminShell';
+import { AdminGate } from '../components/AdminGate';
 import { AdminDashboardView } from '../views/AdminDashboardView';
 import { AdminOrdersView } from '../views/AdminOrdersView';
 import { AdminCallsView } from '../views/AdminCallsView';
@@ -19,17 +20,23 @@ import { AdminAiWaiterView } from '../views/AdminAiWaiterView';
 import { AdminCustomersView } from '../views/AdminCustomersView';
 import { AdminReportsView } from '../views/AdminReportsView';
 import { AdminSettingsView } from '../views/AdminSettingsView';
+import { AdminAuditLogsView } from '../views/AdminAuditLogsView';
+import { AdminLoginView } from '@/modules/restaurant/views/AuthViews';
 
 function AdminPanelLayout() {
   return (
-    <AdminShell>
-      <Outlet />
-    </AdminShell>
+    <AdminGate>
+      <AdminShell>
+        <Outlet />
+      </AdminShell>
+    </AdminGate>
   );
 }
 
 export const adminRoutes = (
-  <Route path="admin" element={<AdminPanelLayout />}>
+  <Route path="admin">
+    <Route path="login" element={<AdminLoginView />} />
+    <Route element={<AdminPanelLayout />}>
     <Route index element={<AdminDashboardView />} />
     <Route path="dashboard" element={<Navigate to="/admin" replace />} />
     
@@ -57,6 +64,7 @@ export const adminRoutes = (
     {/* Financials & Global Settings */}
     <Route path="reports" element={<AdminReportsView />} />
     <Route path="settings" element={<AdminSettingsView />} />
+    <Route path="audit-logs" element={<AdminAuditLogsView />} />
 
     {/* Redirects for removed menu catalog */}
     <Route path="foods" element={<Navigate to="/admin/restaurants" replace />} />
@@ -66,6 +74,7 @@ export const adminRoutes = (
 
     {/* Fallback */}
     <Route path="*" element={<Navigate to="/admin" replace />} />
+    </Route>
   </Route>
 );
 

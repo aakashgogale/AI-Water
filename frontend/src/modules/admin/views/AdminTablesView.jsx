@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   QrCode,
   Store,
-  Plus,
-  Download,
   Printer,
   Sparkles,
   Users,
@@ -15,18 +14,33 @@ import {
 import { adminService } from '../services/adminService';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
+const customerOrigin = () =>
+  (typeof window !== 'undefined' && window.location.origin) || '';
+
+function QrImage({ value, className, alt }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let active = true;
+    if (!value) {
+      setSrc('');
+      return undefined;
+    }
+    QRCode.toDataURL(value, { width: 240, margin: 1, errorCorrectionLevel: 'M' })
+      .then((url) => active && setSrc(url))
+      .catch(() => active && setSrc(''));
+    return () => {
+      active = false;
+    };
+  }, [value]);
+  return src ? <img src={src} alt={alt} className={className} /> : <div className={className} />;
+}
+
 export function AdminTablesView() {
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [selectedCafeId, setSelectedCafeId] = useState(() => adminService.getRestaurantsSync()[0]?.id || '');
   const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
   const [showUniversalModal, setShowUniversalModal] = useState(false);
-
-  // Add Table Modal state
-  const [showAddTableModal, setShowAddTableModal] = useState(false);
-  const [newTableName, setNewTableName] = useState('');
-  const [newTableCapacity, setNewTableCapacity] = useState(4);
-  const [newTableSection, setNewTableSection] = useState('Indoor Main Floor');
 
   // Preview QR Modal
   const [previewTable, setPreviewTable] = useState(null);
@@ -48,41 +62,22 @@ export function AdminTablesView() {
   }, []);
 
   const currentCafe = restaurants.find((r) => r.id === selectedCafeId) || restaurants[0];
+  const currentCafeId = currentCafe?.id;
 
-  const tablesList = currentCafe?.tables || Array.from({ length: currentCafe?.tables_count || 8 }, (_, i) => ({
-    id: i + 1,
-    name: `Table ${i + 1}`,
-    capacity: 4,
-    section: i < 4 ? 'Indoor Main Floor' : 'Outdoor Garden Patio',
-    status: i % 2 === 0 ? 'occupied' : 'free',
-    qr_url: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=https://order.cafeai.com/${currentCafe?.slug}/t${i + 1}`,
-  }));
-
-  const handleAddTable = (e) => {
-    e.preventDefault();
-    if (!newTableName) return;
-    const newId = tablesList.length + 1;
-    const newTable = {
-      id: newId,
-      name: newTableName,
-      capacity: parseInt(newTableCapacity, 10) || 4,
-      section: newTableSection,
-      status: 'free',
-      qr_url: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=https://order.cafeai.com/${currentCafe?.slug}/t${newId}`,
+  useEffect(() => {
+    if (!currentCafeId) return undefined;
+    let active = true;
+    adminService.getRestaurantById(currentCafeId).then((detail) => {
+      if (!active || !detail) return;
+      setRestaurants((prev) => prev.map((r) => (r.id === detail.id ? { ...r, ...detail } : r)));
+    });
+    return () => {
+      active = false;
     };
+  }, [currentCafeId]);
 
-    const updatedTables = [...tablesList, newTable];
-    setRestaurants((prev) =>
-      prev.map((r) => (r.id === currentCafe.id ? { ...r, tables: updatedTables, tables_count: updatedTables.length } : r))
-    );
-    setShowAddTableModal(false);
-    setNewTableName('');
-    showNotice(`Added ${newTableName} to ${currentCafe.name}! Generated QR code.`);
-  };
-
-  const handleBulkDownload = () => {
-    showNotice(`Preparing high-res printable QR Standee PDF for ${currentCafe.name}...`);
-  };
+  const tablesList = currentCafe?.tables || [];
+  const masterUrl = currentCafe ? `${customerOrigin()}/user/welcome?cafe=${encodeURIComponent(currentCafe.slug)}` : '';
 
   const showNotice = (msg) => {
     setActionNotice(msg);
@@ -120,20 +115,6 @@ export function AdminTablesView() {
           >
             <QrCode className="w-4 h-4" />
             Generate Standee QR
-          </button>
-          <button
-            onClick={() => setShowAddTableModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Add Table
-          </button>
-          <button
-            onClick={handleBulkDownload}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" />
-            Bulk Download QRs
           </button>
         </div>
       </div>
@@ -185,8 +166,8 @@ export function AdminTablesView() {
         <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left">
           {/* Universal QR Code Thumbnail */}
           <div className="w-28 h-28 bg-white p-2.5 rounded-2xl shrink-0 shadow-lg flex items-center justify-center">
-            <img
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=https://caffeai.com/user/welcome?cafe=${currentCafe?.slug || 'the-good-food-house'}`}
+            <QrImage
+              value={masterUrl}
               alt={`${currentCafe?.name} Master QR`}
               className="w-full h-full object-contain rounded-lg"
             />
@@ -205,7 +186,7 @@ export function AdminTablesView() {
             </p>
             <div className="pt-1 flex items-center gap-2 text-[11px] text-zinc-400 font-mono">
               <span className="truncate max-w-[280px]">
-                https://caffeai.com/user/welcome?cafe={currentCafe?.slug || 'the-good-food-house'}
+                {masterUrl}
               </span>
             </div>
           </div>
@@ -221,7 +202,7 @@ export function AdminTablesView() {
             <span>Customize & Generate Standee</span>
           </button>
           <a
-            href={`/user/welcome?cafe=${currentCafe?.slug || 'the-good-food-house'}`}
+            href={masterUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 shadow-xs transition-colors cursor-pointer"
@@ -234,6 +215,10 @@ export function AdminTablesView() {
 
       {/* Tables Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        {currentCafe && !currentCafe.tables && <p className="text-xs text-zinc-400 col-span-full">Loading tables…</p>}
+        {currentCafe?.tables && tablesList.length === 0 && (
+          <p className="text-xs text-zinc-400 col-span-full">This cafe has no tables yet.</p>
+        )}
         {tablesList.map((table) => {
           const isOccupied = table.status === 'occupied';
           return (
@@ -245,13 +230,13 @@ export function AdminTablesView() {
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-2.5">
                     <span className="w-10 h-10 rounded-2xl bg-zinc-800 text-white font-bold text-sm flex items-center justify-center shrink-0">
-                      T{table.id}
+                      T{table.number}
                     </span>
                     <div>
                       <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
                         {table.name}
                       </h3>
-                      <p className="text-[11px] text-zinc-400">{table.section || 'Indoor Main Floor'}</p>
+                      <p className="text-[11px] text-zinc-400">{table.is_active ? table.section : 'Inactive'}</p>
                     </div>
                   </div>
 
@@ -268,9 +253,9 @@ export function AdminTablesView() {
 
                 {/* QR Code Graphic Preview */}
                 <div className="mt-4 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-100 dark:border-zinc-800 flex flex-col items-center text-center">
-                  <img
-                    src={table.qr_url || `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=https://order.cafeai.com/t${table.id}`}
-                    alt={`QR Table ${table.id}`}
+                  <QrImage
+                    value={table.qr_url}
+                    alt={`QR Table ${table.number}`}
                     className="w-24 h-24 rounded-xl border border-white dark:border-zinc-700 shadow-2xs"
                   />
                   <span className="text-[10px] text-zinc-400 font-medium mt-2">
@@ -289,105 +274,18 @@ export function AdminTablesView() {
                 </button>
                 <a
                   href={table.qr_url}
-                  download={`table_${table.id}_qr.png`}
                   target="_blank"
                   rel="noreferrer"
                   className="text-zinc-400 hover:text-zinc-700 transition-colors"
-                  title="Download single QR"
+                  title="Open this table's ordering link"
                 >
-                  <Download className="w-4 h-4" />
+                  <ExternalLink className="w-4 h-4" />
                 </a>
               </div>
             </div>
           );
         })}
       </div>
-
-      {/* Add Table Modal */}
-      {showAddTableModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-150 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800">
-              <div>
-                <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
-                  Add Dining Table
-                </h3>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Adding to {currentCafe?.name}
-                </p>
-              </div>
-              <button
-                onClick={() => setShowAddTableModal(false)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleAddTable} className="space-y-4">
-              <div>
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                  Table Name / Number *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newTableName}
-                  onChange={(e) => setNewTableName(e.target.value)}
-                  placeholder="e.g. Table 9 or Rooftop Booth 2"
-                  className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                  Seating Capacity (Guests)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="20"
-                  value={newTableCapacity}
-                  onChange={(e) => setNewTableCapacity(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                  Floor Section
-                </label>
-                <select
-                  value={newTableSection}
-                  onChange={(e) => setNewTableSection(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400 cursor-pointer"
-                >
-                  <option value="Indoor Main Floor">Indoor Main Floor</option>
-                  <option value="Outdoor Garden Patio">Outdoor Garden Patio</option>
-                  <option value="Rooftop Lounge">Rooftop Lounge</option>
-                  <option value="Bar Counter">Bar Counter</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                <button
-                  type="button"
-                  onClick={() => setShowAddTableModal(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs cursor-pointer"
-                >
-                  Generate QR & Save
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* QR Standee Print Preview Modal */}
       {previewTable && (
@@ -402,17 +300,17 @@ export function AdminTablesView() {
 
             <div className="p-6 rounded-3xl border-2 border-dashed border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800/40 space-y-3">
               <div className="w-10 h-10 rounded-2xl bg-zinc-800 text-white font-black text-sm flex items-center justify-center mx-auto">
-                T{previewTable.id}
+                T{previewTable.number}
               </div>
               <h3 className="font-bold text-base text-zinc-800 dark:text-zinc-100">{currentCafe?.name}</h3>
               <p className="text-xs text-zinc-500">Scan to view Digital Menu & Order with AI Waiter</p>
-              <img
-                src={previewTable.qr_url}
+              <QrImage
+                value={previewTable.qr_url}
                 alt="QR Code"
                 className="w-40 h-40 mx-auto rounded-2xl border-2 border-white shadow-md"
               />
               <p className="font-bold text-xs text-zinc-700 dark:text-zinc-300 font-mono">
-                {previewTable.name} • {previewTable.section}
+                {previewTable.name} • Table {previewTable.number}
               </p>
             </div>
 

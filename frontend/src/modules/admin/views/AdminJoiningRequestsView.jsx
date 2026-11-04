@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
+import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminJoiningRequestsView() {
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
@@ -59,19 +60,29 @@ export function AdminJoiningRequestsView() {
 
   const handleApprove = async (cafeId, name) => {
     if (!cafeId || cafeId === 'undefined') return;
-    await adminService.approveRestaurant(cafeId);
+    try {
+      await adminService.approveRestaurant(cafeId);
+    } catch (err) {
+      showNotice(errorMessage(err));
+      return;
+    }
     setRestaurants((prev) =>
       (prev || []).map((r) =>
         r && r.id === cafeId ? { ...r, status: 'approved', platform_is_active: true } : r
       )
     );
     setInspectCafe((prev) => (prev && prev.id === cafeId ? { ...prev, status: 'approved', platform_is_active: true } : prev));
-    showNotice(`Successfully approved ${name || 'Restaurant'}! Onboarding email & credentials dispatched.`);
+    showNotice(`Approved ${name || 'Restaurant'}. The owner can now sign in.`);
   };
 
   const handleReject = async (cafeId, name) => {
     if (!cafeId || cafeId === 'undefined') return;
-    await adminService.rejectRestaurant(cafeId);
+    try {
+      await adminService.rejectRestaurant(cafeId);
+    } catch (err) {
+      showNotice(errorMessage(err));
+      return;
+    }
     setRestaurants((prev) =>
       (prev || []).map((r) =>
         r && r.id === cafeId ? { ...r, status: 'rejected', platform_is_active: false } : r
