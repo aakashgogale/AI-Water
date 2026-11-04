@@ -34,10 +34,11 @@ async def unique_slug(db, raw: str) -> str:
     return slug
 
 
-async def provision_cafe(db, cafe_doc: Dict[str, Any], tables_count: int) -> str:
+async def provision_cafe(db, cafe_doc: Dict[str, Any], tables_count: int, sample_menu: bool = False) -> str:
     """
-    Creates the cafe with plan-derived commission and platform-default expiry, its tables (with signed
-    QR tokens), and a fully shaped starter menu plus welcome deal so the cafe can take orders at once.
+    Creates the cafe with plan-derived commission and platform-default expiry and its tables (with signed
+    QR tokens). Real restaurants start with an empty menu and no deals: diners must never see dishes or a
+    discount the owner did not create. `sample_menu` adds demo dishes and a deal, for tests only.
     """
     now = datetime.now(timezone.utc)
     platform = await get_platform_settings(db)
@@ -60,6 +61,9 @@ async def provision_cafe(db, cafe_doc: Dict[str, Any], tables_count: int) -> str
         await table_repo.create_table(cafe_id, {
             "number": str(i), "name": f"Table {i}", "capacity": 4 if i <= 4 else 6, "is_active": True,
         })
+
+    if not sample_menu:
+        return cafe_id
 
     category_ids: Dict[str, str] = {}
     for c in STARTER_CATEGORIES:

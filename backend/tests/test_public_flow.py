@@ -275,3 +275,19 @@ async def test_sizes_are_priced_from_the_database_and_off_categories_are_hidden(
     menu = (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()
     assert item_id not in {i["id"] for i in menu["items"]}
     assert (await client.post("/v1/public/orders", json=order_payload(item_id))).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_new_restaurant_starts_without_demo_dishes_or_coupons(client, world):
+    res = await client.post("/v1/auth/register-owner", json={
+        "cafe_name": "Fresh Start Cafe", "name": "Asha", "email": "asha@freshstartcafe.com", "phone": "9876500002",
+        "password": "FreshStart#2026", "business_type": "cafe", "city": "Pune", "address": "1 MG Road", "upi_id": "fresh@okhdfcbank",
+    })
+    assert res.status_code == 200, res.text
+    db = world["db"]
+    cafe = await db.cafes.find_one({"name": "Fresh Start Cafe"})
+    cafe_id = str(cafe["_id"])
+    assert await db.tables.count_documents({"cafe_id": cafe_id}) > 0  # tables and QR codes are ready
+    assert await db.menu_items.count_documents({"cafe_id": cafe_id}) == 0
+    assert await db.menu_categories.count_documents({"cafe_id": cafe_id}) == 0
+    assert await db.deals.count_documents({"cafe_id": cafe_id}) == 0  # no 50%-off coupon the owner never made

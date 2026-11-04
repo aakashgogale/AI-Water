@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 import certifi
@@ -156,10 +157,16 @@ async def init_db_indexes(database: AsyncIOMotorDatabase) -> None:
     for spec in INDEX_SPECS:
         await _ensure_index(database, spec)
     logger.info("MongoDB index verification finished.")
-    try:
-        await seed_initial_data(database)
-    except Exception as exc:
-        logger.error(f"Initial data seeding failed: {exc}")
+    # Seeding is idempotent; retry so a brief network blip at boot doesn't leave the platform without its
+    # admin, plans and settings until the next restart.
+    for attempt, delay in enumerate((0, 5, 15, 30), start=1):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            await seed_initial_data(database)
+            return
+        except Exception as exc:
+            logger.error(f"Initial data seeding failed (attempt {attempt}/4): {exc}")
 
 
 async def seed_initial_data(database: AsyncIOMotorDatabase) -> None:

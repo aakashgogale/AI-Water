@@ -125,7 +125,7 @@ async def make_cafe(db, name, slug, status="approved", plan="free", tables=4):
         "name": name, "slug": slug, "plan": plan, "upi_id": "cafe@upi", "payment_mode": "pay_after",
         "tax_config": {"gst_enabled": False, "gst_rate_percent": 5.0, "service_charge_percent": 0.0},
         "platform_status": status, "status": status, "platform_is_active": live,
-    }, tables)
+    }, tables, sample_menu=True)
     return cafe_id
 
 
