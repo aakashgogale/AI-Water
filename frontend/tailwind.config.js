@@ -134,10 +134,6 @@ export default {
           '60%': { transform: 'scale(1.3)' },
           '100%': { transform: 'scale(1)' },
         },
-        'added-in': {
-          from: { opacity: '0', transform: 'translateY(8px)' },
-          to: { opacity: '1', transform: 'translateY(0)' },
-        },
       },
       animation: {
         'fade-up': 'fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both',
@@ -146,7 +142,6 @@ export default {
         'cart-out': 'cart-out 0.25s ease-in both',
         'cart-bump': 'cart-bump 0.4s ease-out',
         'badge-pop': 'badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1)',
-        'added-in': 'added-in 0.25s ease-out both',
       },
       boxShadow: {
         soft: `0 2px 8px -2px ${shadow(0.06)}, 0 1px 4px -1px ${shadow(0.04)}`,
