@@ -9,7 +9,6 @@ import {
 } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
-import { cn } from '@/shared/utils/helpers';
 
 export function UserHeader({
   variant = 'welcome', // 'welcome' | 'home' | 'menu' | 'cart'
@@ -18,7 +17,7 @@ export function UserHeader({
   onClearCart,
 }) {
   const navigate = useNavigate();
-  const { session, language, setLanguage } = useUserSession();
+  const { session } = useUserSession();
   const { cartCount } = useUserCart();
 
   const brandName = session?.cafeName || '';
@@ -29,33 +28,7 @@ export function UserHeader({
       <header className="flex items-center justify-between py-3 px-1">
         <span aria-hidden="true" />
 
-        {/* Right Actions: Language, Theme, Profile */}
         <div className="flex items-center gap-2.5">
-          {/* Language Pill: EN | हिन्दी */}
-          <div className="flex items-center bg-zinc-100 border border-zinc-200/80 rounded-full px-2 py-0.5 text-xs font-semibold text-zinc-700">
-            <button
-              type="button"
-              onClick={() => setLanguage('EN')}
-              className={cn(
-                'px-1.5 py-0.5 rounded-full transition-colors',
-                language === 'EN' ? 'text-zinc-950 font-bold' : 'text-zinc-400'
-              )}
-            >
-              EN
-            </button>
-            <span className="text-zinc-300">|</span>
-            <button
-              type="button"
-              onClick={() => setLanguage('HI')}
-              className={cn(
-                'px-1.5 py-0.5 rounded-full transition-colors',
-                language === 'HI' ? 'text-zinc-950 font-bold' : 'text-zinc-400'
-              )}
-            >
-              हिन्दी
-            </button>
-          </div>
-
           {/* User Profile */}
           <button
             type="button"
