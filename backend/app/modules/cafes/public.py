@@ -23,6 +23,15 @@ def public_storefront(cafe: Dict[str, Any]) -> Dict[str, Any]:
         return StorefrontConfig().model_dump()
 
 
+def public_charges(cafe: Dict[str, Any]) -> Dict[str, float]:
+    """The rates orders.service.compute_totals adds on top of the items, so the diner's cart can show the bill."""
+    tax_config = cafe.get("tax_config") or {}
+    return {
+        "gst_percent": float(tax_config.get("gst_rate_percent", 5.0) or 0) if tax_config.get("gst_enabled") else 0.0,
+        "service_charge_percent": float(tax_config.get("service_charge_percent", 0) or 0),
+    }
+
+
 def table_qr_url(slug: Optional[str], table_number: Any) -> str:
     base = settings.PUBLIC_APP_URL.rstrip("/")
     return f"{base}/user/welcome?cafe={quote(str(slug or ''))}&table={quote(str(table_number))}"

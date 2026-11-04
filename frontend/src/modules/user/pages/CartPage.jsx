@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, Smartphone, ShieldCheck, AlertCircle, Tag } from 'lucide-react';
+import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, Smartphone, ShieldCheck, AlertCircle, Tag, Receipt } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
 import { EmptyState } from '@/shared/components/EmptyState';
@@ -9,7 +9,20 @@ import { Button } from '@/shared/components/Button';
 import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
 import { formatCurrency } from '@/shared/utils/formatters';
-import { userApiService, buildDietNote, estimateDealDiscount } from '../services/userApiService';
+import { userApiService, buildDietNote, estimateDealDiscount, estimateBill } from '../services/userApiService';
+
+// The bill shows paise, unlike the rounded prices elsewhere.
+const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
+const percent = (value) => `${Number(value.toFixed(2))}%`;
+
+function BillRow({ label, value, className = 'text-zinc-600' }) {
+  return (
+    <div className={`flex items-center justify-between gap-3 ${className}`}>
+      <dt>{label}</dt>
+      <dd className="tabular-nums">{value}</dd>
+    </div>
+  );
+}
 
 export function CartPage() {
   const navigate = useNavigate();
@@ -19,6 +32,7 @@ export function CartPage() {
     removeFromCart,
     clearCart,
     cartTotal,
+    cartCount,
     syncWithMenu,
     appliedDealCode,
     applyDealCode,
@@ -27,6 +41,7 @@ export function CartPage() {
   const { session } = useUserSession();
 
   const [deals, setDeals] = useState(null); // null until the menu has loaded
+  const [charges, setCharges] = useState(null); // GST / service charge rates, null until the menu has loaded
   const [promoInput, setPromoInput] = useState('');
   const [promoMessage, setPromoMessage] = useState('');
 
@@ -65,14 +80,18 @@ export function CartPage() {
   useEffect(() => {
     userApiService
       .getMenuOverview()
-      .then((menu) => setDeals(menu.deals || []))
+      .then((menu) => {
+        setDeals(menu.deals || []);
+        setCharges(menu.charges || { gstPercent: 0, serviceChargePercent: 0 });
+      })
       .catch(() => setDeals([]));
   }, []);
 
   const appliedDeal = appliedDealCode && deals ? deals.find((d) => d.code === appliedDealCode) || null : null;
   const estimatedDiscount = appliedDeal ? estimateDealDiscount(appliedDeal, cartTotal) : 0;
   const minShortfall = appliedDeal && estimatedDiscount === 0 ? Math.max(0, (appliedDeal.minOrder || 0) - cartTotal) : 0;
-  const estimatedTotal = Math.max(0, cartTotal - estimatedDiscount);
+  const bill = estimateBill(cartTotal, estimatedDiscount, charges);
+  const noCharges = charges && !charges.gstPercent && !charges.serviceChargePercent;
   // Only send a code the server will accept; below the minimum it would be rejected.
   const dealCodeToSend = appliedDeal && estimatedDiscount > 0 ? appliedDeal.code : undefined;
 
@@ -273,13 +292,40 @@ export function CartPage() {
                       {promoMessage || `Add ${formatCurrency(minShortfall)} more to use ${appliedDeal.code}.`}
                     </p>
                   )}
-                  {appliedDeal && estimatedDiscount > 0 && (
-                    <p className="text-[10px] text-zinc-400">
-                      Estimated discount. The final amount is confirmed when you order.
-                    </p>
-                  )}
                 </div>
               )}
+
+              {/* Bill details: the same rule the server charges by (estimateBill) */}
+              <section id="bill-details" aria-labelledby="bill-title" className="rounded-2xl border border-zinc-200 bg-white overflow-hidden scroll-mt-4">
+                <div className="flex items-center gap-2 px-4 pt-3.5 pb-3">
+                  <Receipt className="w-4 h-4 text-zinc-700" />
+                  <h3 id="bill-title" className="text-sm font-bold text-zinc-900">Bill details</h3>
+                </div>
+                <dl className="px-4 pb-3.5 space-y-2.5 text-xs">
+                  <BillRow label={`Item total (${cartCount === 1 ? '1 item' : `${cartCount} items`})`} value={money(bill.subtotal)} />
+                  {bill.discount > 0 && (
+                    <BillRow label={`Discount (${appliedDeal.code})`} value={`−${money(bill.discount)}`} className="text-emerald-700 font-semibold" />
+                  )}
+                  {charges?.serviceChargePercent > 0 && (
+                    <BillRow label={`Service charge (${percent(charges.serviceChargePercent)})`} value={money(bill.service)} />
+                  )}
+                  {charges?.gstPercent > 0 && <BillRow label={`GST (${percent(charges.gstPercent)})`} value={money(bill.gst)} />}
+                  {noCharges && <BillRow label="Taxes & charges" value={money(0)} />}
+                </dl>
+                <div className="mx-4 border-t border-dashed border-zinc-300" />
+                <div className="flex items-center justify-between px-4 py-3.5">
+                  <span className="text-sm font-extrabold text-zinc-900">To pay</span>
+                  <span className="text-base font-black text-zinc-950 tabular-nums">{money(bill.total)}</span>
+                </div>
+                {bill.discount > 0 && (
+                  <p className="bg-emerald-50 border-t border-emerald-100 py-2 text-center text-[11px] font-bold text-emerald-700">
+                    You save {money(bill.discount)} on this order
+                  </p>
+                )}
+              </section>
+              <p className="-mt-2 px-1 text-[10px] text-zinc-400">
+                The restaurant confirms the final amount when your order is placed.
+              </p>
 
               {/* Table Reference Note */}
               <div className="text-[11px] text-zinc-400 text-center pt-2">
@@ -292,40 +338,22 @@ export function CartPage() {
 
         {/* Sticky Bottom Bar: Total Amount & Proceed to Payment */}
         {items.length > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 p-4 max-w-md mx-auto space-y-3 shadow-xl">
-            {estimatedDiscount > 0 ? (
-              <div className="px-1 space-y-0.5">
-                <div className="flex items-center justify-between text-xs text-zinc-500">
-                  <span>Items subtotal</span>
-                  <span>{formatCurrency(cartTotal)}</span>
-                </div>
-                <div className="flex items-center justify-between text-xs font-semibold text-emerald-700">
-                  <span>− Discount ({appliedDeal.code})</span>
-                  <span>−{formatCurrency(estimatedDiscount)}</span>
-                </div>
-                <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-xs font-bold text-zinc-600">Estimated total</span>
-                  <span className="text-lg font-black text-zinc-950">{formatCurrency(estimatedTotal)}</span>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-bold text-zinc-600">Items subtotal</span>
-                <span className="text-lg font-black text-zinc-950">
-                  {formatCurrency(cartTotal)}
-                </span>
-              </div>
-            )}
-            <p className="px-1 -mt-1 text-[10px] text-zinc-400">
-              Taxes and service charge, if the restaurant applies them, are added when you place the order.
-            </p>
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] max-w-md mx-auto flex items-center gap-4 shadow-xl">
+            <button
+              type="button"
+              onClick={() => document.getElementById('bill-details')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+              className="shrink-0 text-left pl-1 cursor-pointer"
+            >
+              <span className="block text-lg font-black text-zinc-950 tabular-nums leading-tight">{money(bill.total)}</span>
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">View bill</span>
+            </button>
 
             <Button
               variant="primary"
               size="full"
               onClick={handleProceedPayment}
               disabled={orderingPaused}
-              className="rounded-full shadow-md text-sm font-bold py-3.5"
+              className="flex-1 rounded-full shadow-md text-sm font-bold py-3.5"
             >
               Proceed to Payment
             </Button>
@@ -361,29 +389,18 @@ export function CartPage() {
         title="Complete Payment"
       >
         <div className="space-y-4">
-          <div className="bg-zinc-50 p-3 rounded-xl space-y-1 text-xs">
-            <div className="flex justify-between items-center">
-              <span className="text-zinc-500">Items subtotal:</span>
-              <span className={estimatedDiscount > 0 ? 'font-semibold text-zinc-700' : 'text-base font-extrabold text-zinc-950'}>
-                {formatCurrency(cartTotal)}
-              </span>
-            </div>
-            {estimatedDiscount > 0 && (
-              <>
-                <div className="flex justify-between items-center text-emerald-700 font-semibold">
-                  <span>− Discount ({appliedDeal.code}):</span>
-                  <span>−{formatCurrency(estimatedDiscount)}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-zinc-500">Estimated total:</span>
-                  <span className="text-base font-extrabold text-zinc-950">{formatCurrency(estimatedTotal)}</span>
-                </div>
-              </>
+          <dl className="bg-zinc-50 p-3 rounded-xl space-y-1.5 text-xs">
+            <BillRow label="Item total" value={money(bill.subtotal)} />
+            {bill.discount > 0 && (
+              <BillRow label={`Discount (${appliedDeal.code})`} value={`−${money(bill.discount)}`} className="text-emerald-700 font-semibold" />
             )}
-          </div>
-          <p className="-mt-2 text-[10px] text-zinc-400">
-            The restaurant confirms the final amount, including any taxes, when your order is placed.
-          </p>
+            {bill.gst + bill.service > 0 && <BillRow label="Taxes & charges" value={money(bill.gst + bill.service)} />}
+            <BillRow
+              label="To pay"
+              value={money(bill.total)}
+              className="border-t border-zinc-200 pt-1.5 text-sm font-extrabold text-zinc-950"
+            />
+          </dl>
 
           <div className="space-y-2">
             <label className="text-xs font-semibold text-zinc-700 block">
@@ -530,11 +547,11 @@ export function CartPage() {
             {orderSuccess?.discount > 0 && (
               <p className="text-xs text-emerald-700 mt-0.5">
                 Discount{orderSuccess.dealCode ? ` (${orderSuccess.dealCode})` : ''}:{' '}
-                <strong>−{formatCurrency(orderSuccess.discount)}</strong>
+                <strong>−{money(orderSuccess.discount)}</strong>
               </p>
             )}
             <p className="text-xs text-zinc-500 mt-0.5">
-              Total to pay: <strong className="text-zinc-800">{formatCurrency(orderSuccess?.totalAmount || 0)}</strong>
+              Total to pay: <strong className="text-zinc-800">{money(orderSuccess?.totalAmount)}</strong>
             </p>
           </div>
 

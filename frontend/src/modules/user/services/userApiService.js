@@ -103,6 +103,19 @@ export function estimateDealDiscount(deal, subtotalRupees) {
   return Math.max(0, Math.min(discount, subtotal)) / 100;
 }
 
+/**
+ * The bill the server will charge, using its rule in whole paise (orders/service.py compute_totals):
+ * GST and service charge are each floor(taxable * rate / 100) on the subtotal after the discount.
+ */
+export function estimateBill(subtotalRupees, discountRupees, charges) {
+  const subtotal = Math.round((Number(subtotalRupees) || 0) * 100);
+  const discount = Math.round((Number(discountRupees) || 0) * 100);
+  const taxable = Math.max(0, subtotal - discount);
+  const gst = Math.floor((taxable * (charges?.gstPercent || 0)) / 100);
+  const service = Math.floor((taxable * (charges?.serviceChargePercent || 0)) / 100);
+  return { subtotal: subtotal / 100, discount: discount / 100, gst: gst / 100, service: service / 100, total: (taxable + gst + service) / 100 };
+}
+
 /** Honest one-line summary, e.g. "Welcome Special - 50% Off · up to ₹100 · min order ₹200 · code WELCOME50". */
 export function describeDeal(deal) {
   return [
@@ -160,6 +173,10 @@ export function mapPublicMenu(data) {
     cafeName: data.cafe_name,
     tagline: data.tagline || '',
     storefront: mapStorefront(data.storefront),
+    charges: {
+      gstPercent: Number(data.charges?.gst_percent) || 0,
+      serviceChargePercent: Number(data.charges?.service_charge_percent) || 0,
+    },
     isAcceptingOrders: data.is_accepting_orders !== false,
   };
 }

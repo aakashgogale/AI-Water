@@ -4,7 +4,7 @@ from pymongo.errors import DuplicateKeyError
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_customer_session, require_roles
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
-from app.modules.cafes.public import public_storefront, resolve_public_cafe
+from app.modules.cafes.public import public_charges, public_storefront, resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
 from app.modules.menu.models import (
     DealCreate,
@@ -44,6 +44,7 @@ async def get_public_menu(
         "is_accepting_orders": cafe.get("is_accepting_orders", True),
         "tagline": cafe.get("tagline"),
         "storefront": public_storefront(cafe),
+        "charges": public_charges(cafe),
         "categories": [normalize_doc_id(c) for c in categories],
         "items": [normalize_public_item(i) for i in items],
         "deals": [normalize_doc_id(d) for d in deals],

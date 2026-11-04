@@ -291,3 +291,22 @@ async def test_new_restaurant_starts_without_demo_dishes_or_coupons(client, worl
     assert await db.menu_items.count_documents({"cafe_id": cafe_id}) == 0
     assert await db.menu_categories.count_documents({"cafe_id": cafe_id}) == 0
     assert await db.deals.count_documents({"cafe_id": cafe_id}) == 0  # no 50%-off coupon the owner never made
+
+
+@pytest.mark.asyncio
+async def test_public_menu_shares_the_rates_the_order_total_uses(client, world):
+    db = world["db"]
+    menu = (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()
+    assert menu["charges"] == {"gst_percent": 0.0, "service_charge_percent": 0.0}  # GST off by default
+
+    await db.cafes.update_one(
+        {"slug": "cafe-alpha"},
+        {"$set": {"tax_config": {"gst_enabled": True, "gst_rate_percent": 5.0, "service_charge_percent": 10.0}}},
+    )
+    menu = (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()
+    assert menu["charges"] == {"gst_percent": 5.0, "service_charge_percent": 10.0}
+
+    # The cart's bill uses the same rule: Rs 240 - Rs 100 off = Rs 140, + 5% GST (Rs 7) + 10% service (Rs 14)
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])
+    data = (await client.post("/v1/public/orders", json=order_payload(item, deal_code="WELCOME50"))).json()
+    assert data["discount"] == 100.0 and data["totalAmount"] == 161.0
