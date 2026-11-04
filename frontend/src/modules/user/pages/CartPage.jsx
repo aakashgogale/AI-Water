@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, Smartphone, ShieldCheck, AlertCircle, Tag, Receipt } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
+import { MealSuggestions } from '../components/MealSuggestions';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
@@ -207,6 +208,8 @@ export function CartPage() {
                   />
                 ))}
               </div>
+
+              <MealSuggestions />
 
               {/* Add More Items Row */}
               <button

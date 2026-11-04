@@ -107,7 +107,7 @@ def public_order_payload(order: Dict[str, Any], cafe_name: Optional[str] = None)
         "dealCode": order.get("applied_deal_code"),
         "tableNumber": order.get("table_number"),
         "items": [
-            {"name": i.get("name"), "quantity": i.get("quantity"), "price": round(i.get("unit_price_paise", 0) / 100, 2)}
+            {"itemId": i.get("item_id"), "name": i.get("name"), "quantity": i.get("quantity"), "price": round(i.get("unit_price_paise", 0) / 100, 2)}
             for i in order.get("items", [])
         ],
         "createdAt": order.get("created_at"),

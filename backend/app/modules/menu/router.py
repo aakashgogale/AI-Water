@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo.errors import DuplicateKeyError
 from app.database import get_database
@@ -17,6 +17,7 @@ from app.modules.menu.models import (
 )
 from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository, hidden_category_names
 from app.modules.menu.serializers import normalize_doc_id, normalize_item, normalize_public_item
+from app.modules.menu.suggestions import suggest_for_cart
 
 router = APIRouter(prefix="/v1", tags=["Menu & Deals"])
 
@@ -49,6 +50,25 @@ async def get_public_menu(
         "items": [normalize_public_item(i) for i in items],
         "deals": [normalize_doc_id(d) for d in deals],
     }
+
+
+def _ids(raw: str, cap: int) -> List[str]:
+    return [i for i in (part.strip() for part in raw.split(",")) if i][:cap]
+
+
+@router.get("/public/suggestions")
+async def get_public_suggestions(
+    cafe_slug: str = Query(..., min_length=1, max_length=80),
+    cart: str = Query("", max_length=2000, description="Comma-separated ids of the dishes in the cart"),
+    history: str = Query("", max_length=3000, description="Comma-separated ids of dishes this guest ordered before"),
+    veg_only: bool = Query(False),
+    limit: int = Query(8, ge=1, le=12),
+    db=Depends(get_database),
+):
+    """'Complete your meal' dishes for the cart, each with the reason it is suggested."""
+    cafe = await resolve_public_cafe(db, cafe_slug)
+    items = await suggest_for_cart(db, str(cafe["_id"]), _ids(cart, 40), _ids(history, 80), veg_only, limit)
+    return {"items": items}
 
 
 @router.get("/menu")

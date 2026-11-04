@@ -444,10 +444,28 @@ export const userApiService = {
       cafeName: data.cafeName,
       cafeSlug: slug,
       createdAt: data.createdAt || new Date().toISOString(),
-      items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price })),
+      // itemId: the dish, so "You ordered this before" suggestions can find it again.
+      items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),
     };
     writeHistory([order, ...readHistory()]);
     return order;
+  },
+
+  /**
+   * "Complete your meal" dishes for the cart, each with its reason: what guests here order with these dishes,
+   * what this guest ordered before (orders saved on this phone), a drink or dessert the meal lacks, what's popular.
+   */
+  async getSuggestions(cartItems, { vegOnly = false, limit = 8 } = {}) {
+    const slug = getActiveCafe();
+    if (!slug) return [];
+    const cart = [...new Set(cartItems.map((i) => i.itemId || i.id))];
+    const history = [
+      ...new Set(userApiService.peekOrderHistory().flatMap((o) => (o.items || []).map((i) => i.itemId).filter(Boolean))),
+    ].slice(0, 80);
+    const data = await request('/v1/public/suggestions', {
+      query: { cafe_slug: slug, cart: cart.join(','), history: history.join(','), veg_only: vegOnly || undefined, limit },
+    });
+    return (data.items || []).map((it) => ({ ...mapItem(it), reason: it.reason })).filter((i) => i.isAvailable);
   },
 
   async getOrderHistory() {

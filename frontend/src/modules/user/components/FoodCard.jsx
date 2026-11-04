@@ -11,10 +11,28 @@ const FOOD_MARK = {
   'non-veg': { label: 'Non-Veg', box: 'border-rose-600 bg-rose-50', dot: 'bg-rose-600' },
 };
 
-export function FoodCard({ item }) {
+/** Veg / Egg / Non-Veg mark, as on Indian menus. */
+export function FoodMark({ item }) {
+  const mark = FOOD_MARK[foodTypeOf(item)];
+  return (
+    <span
+      className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${mark.box}`}
+      title={mark.label}
+      role="img"
+      aria-label={mark.label}
+    >
+      <span className={`w-1.5 h-1.5 rounded-full ${mark.dot}`} />
+    </span>
+  );
+}
+
+/**
+ * Light "ADD +" button that turns into a "- 1 +" stepper of the same size, so the card doesn't shift.
+ * Dishes with sizes (Half / Full) open a size sheet first.
+ */
+export function DishAddButton({ item }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
   const [pickingSize, setPickingSize] = useState(false);
-  const type = foodTypeOf(item);
   const hasSizes = (item.variants || []).length > 0;
   const sizeLines = hasSizes ? getDishLines(item.id).filter((l) => l.variantId) : [];
   const quantity = hasSizes ? sizeLines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
@@ -50,91 +68,40 @@ export function FoodCard({ item }) {
   };
 
   return (
-    <div className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all">
-      {/* Food Visual Thumbnail */}
-      <div className="flex items-center gap-3.5 min-w-0 flex-1">
-        <FoodImage
-          src={item.imageUrl}
-          alt={item.name}
-          className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-cover rounded-xl bg-zinc-100 shrink-0 shadow-2xs"
-        />
-
-        {/* Item Info */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            {/* Veg / Egg / Non-Veg mark, as on Indian menus */}
-            <span
-              className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${FOOD_MARK[type].box}`}
-              title={FOOD_MARK[type].label}
-              role="img"
-              aria-label={FOOD_MARK[type].label}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${FOOD_MARK[type].dot}`} />
-            </span>
-            <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
-              {item.name}
-            </h4>
-          </div>
-
-          <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
-            {item.description}
-          </p>
-          <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-            <span className="text-sm font-extrabold text-zinc-950">
-              {formatCurrency(item.price)}
-            </span>
-            {item.originalPrice && item.originalPrice > item.price && (
-              <span className="text-xs text-zinc-400 line-through">
-                {formatCurrency(item.originalPrice)}
-              </span>
-            )}
-            {/* Prep Time Tag */}
-            {item.prepTime && (
-              <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
-                <span>⏱</span>
-                <span>{item.prepTime}</span>
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Action: light "ADD +" button, then a "- 1 +" stepper of the same size so the card doesn't shift */}
-      <div className="shrink-0">
-        {quantity > 0 ? (
-          <div className="w-[84px] h-9 flex items-center justify-between rounded-xl border border-emerald-600/25 bg-emerald-50 text-emerald-700 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.1)] text-sm font-extrabold">
-            <button
-              type="button"
-              onClick={handleDecrement}
-              aria-label={`Remove one ${item.name}`}
-              className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
-            >
-              <Minus className="w-3.5 h-3.5 stroke-[3]" />
-            </button>
-            <span key={quantity} className="motion-safe:animate-badge-pop">
-              {quantity}
-            </span>
-            <button
-              type="button"
-              onClick={handleIncrement}
-              aria-label={`Add one more ${item.name}`}
-              className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            </button>
-          </div>
-        ) : (
+    <>
+      {quantity > 0 ? (
+        <div className="w-[84px] h-9 flex items-center justify-between rounded-xl border border-emerald-600/25 bg-emerald-50 text-emerald-700 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.1)] text-sm font-extrabold">
           <button
             type="button"
-            onClick={handleAdd}
-            aria-label={`Add ${item.name}`}
-            className="w-[84px] h-9 flex items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white text-emerald-700 text-sm font-extrabold tracking-wide shadow-[0_2px_8px_-2px_rgba(0,0,0,0.12)] hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-95 transition cursor-pointer"
+            onClick={handleDecrement}
+            aria-label={`Remove one ${item.name}`}
+            className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
           >
-            ADD
+            <Minus className="w-3.5 h-3.5 stroke-[3]" />
+          </button>
+          <span key={quantity} className="motion-safe:animate-badge-pop">
+            {quantity}
+          </span>
+          <button
+            type="button"
+            onClick={handleIncrement}
+            aria-label={`Add one more ${item.name}`}
+            className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
+          >
             <Plus className="w-3.5 h-3.5 stroke-[3]" />
           </button>
-        )}
-      </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={handleAdd}
+          aria-label={`Add ${item.name}`}
+          className="w-[84px] h-9 flex items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white text-emerald-700 text-sm font-extrabold tracking-wide shadow-[0_2px_8px_-2px_rgba(0,0,0,0.12)] hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-95 transition cursor-pointer"
+        >
+          ADD
+          <Plus className="w-3.5 h-3.5 stroke-[3]" />
+        </button>
+      )}
 
       {pickingSize && (
         <div className="fixed inset-0 z-[60] flex items-end justify-center" role="dialog" aria-modal="true" aria-label={`Choose a size for ${item.name}`}>
@@ -165,6 +132,56 @@ export function FoodCard({ item }) {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+export function FoodCard({ item }) {
+  return (
+    <div className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all">
+      {/* Food Visual Thumbnail */}
+      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+        <FoodImage
+          src={item.imageUrl}
+          alt={item.name}
+          className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-cover rounded-xl bg-zinc-100 shrink-0 shadow-2xs"
+        />
+
+        {/* Item Info */}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <FoodMark item={item} />
+            <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
+              {item.name}
+            </h4>
+          </div>
+
+          <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
+            {item.description}
+          </p>
+          <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+            <span className="text-sm font-extrabold text-zinc-950">
+              {formatCurrency(item.price)}
+            </span>
+            {item.originalPrice && item.originalPrice > item.price && (
+              <span className="text-xs text-zinc-400 line-through">
+                {formatCurrency(item.originalPrice)}
+              </span>
+            )}
+            {/* Prep Time Tag */}
+            {item.prepTime && (
+              <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
+                <span>⏱</span>
+                <span>{item.prepTime}</span>
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="shrink-0">
+        <DishAddButton item={item} />
+      </div>
     </div>
   );
 }
