@@ -34,7 +34,7 @@ function renderPreferenceIcon(type) {
   }
 }
 
-export function DietaryPreferences({ showHeading = true }) {
+export function DietaryPreferences({ showHeading = true, exclude = [] }) {
   const { session, toggleDietaryPreference } = useUserSession();
   const selectedPrefs = session.dietaryPreferences || [];
 
@@ -48,7 +48,7 @@ export function DietaryPreferences({ showHeading = true }) {
       )}
 
       <div className="flex flex-wrap gap-2">
-        {DIETARY_PREFERENCES.map((pref) => {
+        {DIETARY_PREFERENCES.filter((pref) => !exclude.includes(pref.id)).map((pref) => {
           const isSelected = selectedPrefs.includes(pref.id);
           return (
             <button

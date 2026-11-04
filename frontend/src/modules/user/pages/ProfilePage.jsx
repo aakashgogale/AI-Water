@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Phone, Bell, Droplets, Utensils, Receipt, Check, AlertCircle } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Bell, Droplets, Utensils, Receipt, ReceiptText, ShoppingCart, Leaf, Check, AlertCircle } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
+import { useUserCart } from '../context/UserCartContext';
 import { BottomNav } from '../components/BottomNav';
 import { DietaryPreferences } from '../components/DietaryPreferences';
 import { userApiService } from '../services/userApiService';
@@ -17,21 +18,45 @@ const REQUESTS = [
   { reason: 'bill', title: 'Ask for the bill', hint: 'Ready to settle up', Icon: Receipt },
 ];
 
-function Section({ title, hint, children }) {
+const card = 'rounded-2xl bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]';
+
+/** One settings-style row: round icon, label (and hint), value on the right, chevron when it opens something. */
+function Row({ Icon, label, hint, value, onClick, disabled, chevron = true, iconClass = 'bg-zinc-100 text-zinc-700', ...rest }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-sm font-bold text-zinc-900">{title}</h2>
-        {hint && <p className="text-xs text-zinc-500 mt-0.5">{hint}</p>}
-      </div>
+    <Tag
+      {...(onClick ? { type: 'button', onClick, disabled } : {})}
+      {...rest}
+      className={`${card} w-full min-h-[68px] flex items-center gap-3.5 px-4 py-3 text-left transition ${
+        onClick ? 'active:scale-[0.99] cursor-pointer disabled:cursor-default disabled:active:scale-100' : ''
+      }`}
+    >
+      <span className={`w-10 h-10 shrink-0 rounded-full flex items-center justify-center ${iconClass}`}>
+        <Icon className="w-[18px] h-[18px]" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium text-zinc-900">{label}</span>
+        {hint && <span className="block text-xs text-zinc-500 mt-0.5 truncate">{hint}</span>}
+      </span>
+      {value}
+      {chevron && <ChevronRight className="w-5 h-5 shrink-0 text-zinc-400" />}
+    </Tag>
+  );
+}
+
+function SectionTitle({ children }) {
+  return (
+    <h2 className="flex items-center gap-2 px-1 pt-4 pb-0.5 text-[15px] font-bold text-zinc-900">
+      <span className="w-1 h-4 rounded-full bg-diner" aria-hidden="true" />
       {children}
-    </section>
+    </h2>
   );
 }
 
 export function ProfilePage() {
   const navigate = useNavigate();
-  const { session } = useUserSession();
+  const { session, toggleDietaryPreference } = useUserSession();
+  const { cartCount } = useUserCart();
   const [orders, setOrders] = useState(() => userApiService.peekOrderHistory());
   const [sentAt, setSentAt] = useState({}); // reason -> time the staff were notified
   const [sending, setSending] = useState('');
@@ -52,7 +77,7 @@ export function ProfilePage() {
 
   const billable = orders.filter((o) => !['cancelled', 'expired'].includes(o.orderStatus));
   const totalSpent = billable.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
-  const itemCount = billable.reduce((sum, o) => sum + (o.items || []).reduce((n, i) => n + i.quantity, 0), 0);
+  const vegOnly = session.dietaryPreferences?.includes('veg_only') ?? false;
 
   const request = async (reason) => {
     setSending(reason);
@@ -67,112 +92,107 @@ export function ProfilePage() {
     }
   };
 
-  const initial = (session.guestName || 'Guest').trim().charAt(0).toUpperCase();
+  const name = (session.guestName || '').trim() || 'Guest';
+  const phone = String(session.phone || '').replace(/\D/g, '').slice(-10);
+  const place = [session.tableNumber && `Table ${session.tableNumber}`, session.cafeName].filter(Boolean).join(' · ');
 
   return (
     <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start">
-      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col p-5 sm:p-7 pb-28 relative overflow-hidden">
-        <header className="flex items-center gap-2 pb-4 border-b border-zinc-100">
-          <button
-            onClick={() => navigate('/user/home')}
-            className="p-1 -ml-1 text-zinc-700 hover:text-zinc-950 transition cursor-pointer"
-            aria-label="Back to Home"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base font-bold text-zinc-900 tracking-tight">Profile</h1>
-            <p className="text-xs text-zinc-500 truncate">
-              {[session.tableNumber && `Table ${session.tableNumber}`, session.cafeName].filter(Boolean).join(' · ') || 'Dine-in'}
-            </p>
-          </div>
-        </header>
+      <div className="w-full max-w-md bg-[#f4f4f5] min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col px-4 pt-5 pb-28 relative overflow-hidden">
+        <button
+          onClick={() => navigate('/user/home')}
+          className="w-11 h-11 rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.1)] flex items-center justify-center text-zinc-900 active:scale-95 transition cursor-pointer"
+          aria-label="Back to Home"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </button>
 
-        <div className="space-y-7 pt-5 flex-1">
+        <div className="space-y-2.5 pt-4 flex-1">
           {/* Guest */}
-          <div className="rounded-2xl border border-zinc-200 overflow-hidden">
-            <div className="flex items-center gap-3.5 p-4">
-              <span className="w-12 h-12 shrink-0 rounded-full bg-diner/20 text-zinc-900 flex items-center justify-center text-lg font-bold">
-                {initial}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[15px] font-bold text-zinc-900 truncate">{session.guestName || 'Guest'}</p>
-                <p className="text-xs text-zinc-500 flex items-center gap-1.5 mt-0.5">
-                  <Phone className="w-3 h-3" />
-                  {session.phone ? `+91 ${String(session.phone).replace(/\D/g, '').slice(-10)}` : 'No phone added'}
-                </p>
-              </div>
+          <div className={`${card} flex items-center gap-4 p-4`}>
+            <span className="w-16 h-16 shrink-0 rounded-full bg-diner/20 ring-4 ring-zinc-50 text-zinc-900 flex items-center justify-center text-2xl font-bold">
+              {name.charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-zinc-900 truncate">{name}</h1>
+              <p className="text-sm text-zinc-500 truncate">{phone || 'No phone added'}</p>
+              {place && <p className="text-xs text-zinc-400 truncate mt-0.5">{place}</p>}
               <button
+                type="button"
                 onClick={() => navigate('/user/welcome')}
-                className="shrink-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 transition cursor-pointer"
+                className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-zinc-700 hover:text-zinc-950 cursor-pointer"
               >
-                Edit
+                Edit profile <span className="text-[10px]" aria-hidden="true">▶</span>
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => navigate('/user/orders')}
-              className="w-full flex items-center justify-between gap-3 border-t border-zinc-100 bg-zinc-50/60 px-4 py-3 text-left hover:bg-zinc-50 transition cursor-pointer"
-            >
-              <span className="text-xs text-zinc-500">Your orders</span>
-              <span className="flex items-center gap-1.5 text-xs">
-                <span className="font-bold text-zinc-900">{formatCurrency(totalSpent)}</span>
-                <span className="text-zinc-400">· {itemCount === 1 ? '1 item' : `${itemCount} items`}</span>
-                <ChevronRight className="w-4 h-4 text-zinc-400" />
-              </span>
-            </button>
           </div>
 
-          {/* Staff requests */}
-          <Section title="Need something?" hint={`The staff get an alert for Table ${session.tableNumber || '-'} right away.`}>
-            <div className="grid grid-cols-2 gap-2.5">
-              {REQUESTS.map(({ reason, title, hint, Icon }) => {
-                const sent = sentAt[reason] && Date.now() - sentAt[reason] < RESEND_AFTER_MS;
-                return (
-                  <button
-                    key={reason}
-                    type="button"
-                    onClick={() => request(reason)}
-                    disabled={Boolean(sent) || sending === reason}
-                    className={`flex items-center gap-3 rounded-xl border p-3 text-left transition active:scale-[0.98] cursor-pointer disabled:cursor-default disabled:active:scale-100 ${
-                      sent ? 'border-emerald-200 bg-emerald-50/60' : 'border-zinc-200 bg-white hover:border-zinc-300 hover:bg-zinc-50'
-                    }`}
-                  >
-                    <span
-                      className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center ${
-                        sent ? 'bg-emerald-600 text-white' : 'bg-zinc-100 text-zinc-700'
-                      }`}
-                    >
-                      {sent ? <Check className="w-4 h-4 stroke-[2.5]" /> : <Icon className="w-4 h-4" />}
-                    </span>
-                    <span className="min-w-0 leading-tight">
-                      <span className="block text-[13px] font-semibold text-zinc-900">{title}</span>
-                      <span className={`block text-[11px] mt-0.5 ${sent ? 'text-emerald-700 font-medium' : 'text-zinc-500'}`}>
-                        {sending === reason ? 'Sending...' : sent ? 'Staff notified' : hint}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <p role="status" aria-live="polite" className="sr-only">
-              {Object.keys(sentAt).length ? 'Staff notified' : ''}
-            </p>
-            {requestError && (
-              <p role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                {requestError}
-              </p>
-            )}
-          </Section>
+          <Row
+            Icon={ReceiptText}
+            label="Your orders"
+            onClick={() => navigate('/user/orders')}
+            value={<span className="text-sm font-semibold text-zinc-900">{formatCurrency(totalSpent)}</span>}
+          />
+          <Row
+            Icon={ShoppingCart}
+            label="Your cart"
+            onClick={() => navigate('/user/cart')}
+            value={
+              cartCount > 0 ? (
+                <span className="min-w-6 h-6 px-2 rounded-full bg-zinc-100 text-xs font-semibold text-zinc-700 flex items-center justify-center">
+                  {cartCount}
+                </span>
+              ) : null
+            }
+          />
+          <Row
+            Icon={Leaf}
+            label="Veg Mode"
+            hint="Show only vegetarian dishes"
+            onClick={() => toggleDietaryPreference('veg_only')}
+            role="switch"
+            aria-checked={vegOnly}
+            chevron={false}
+            value={
+              <span className={`relative w-[51px] h-[31px] shrink-0 rounded-full transition-colors ${vegOnly ? 'bg-emerald-500' : 'bg-zinc-200'}`}>
+                <span
+                  className={`absolute top-[2px] left-[2px] w-[27px] h-[27px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.2)] transition-transform ${
+                    vegOnly ? 'translate-x-5' : ''
+                  }`}
+                />
+              </span>
+            }
+          />
 
-          {/* Food preferences */}
-          <Section
-            title="Food preferences"
-            hint="Veg only filters the menu. The others go to the kitchen as a note with each order."
-          >
-            <DietaryPreferences showHeading={false} />
-          </Section>
+          <SectionTitle>Need something?</SectionTitle>
+          {REQUESTS.map(({ reason, title, hint, Icon }) => {
+            const sent = sentAt[reason] && Date.now() - sentAt[reason] < RESEND_AFTER_MS;
+            return (
+              <Row
+                key={reason}
+                Icon={sent ? Check : Icon}
+                iconClass={sent ? 'bg-emerald-500 text-white' : undefined}
+                label={title}
+                hint={sending === reason ? 'Sending...' : sent ? `Staff notified for Table ${session.tableNumber}` : hint}
+                onClick={() => request(reason)}
+                disabled={Boolean(sent) || sending === reason}
+                chevron={!sent}
+                value={sent ? <span className="text-sm font-semibold text-emerald-600">Sent</span> : null}
+              />
+            );
+          })}
+          {requestError && (
+            <p role="alert" className="flex items-start gap-2 rounded-2xl bg-rose-50 p-3.5 text-sm text-rose-700">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              {requestError}
+            </p>
+          )}
+
+          <SectionTitle>Food preferences</SectionTitle>
+          <div className={`${card} p-4 space-y-3`}>
+            <p className="text-xs text-zinc-500">Sent to the kitchen as a note with each order.</p>
+            <DietaryPreferences showHeading={false} exclude={['veg_only']} />
+          </div>
         </div>
 
         <BottomNav />
