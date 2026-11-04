@@ -18,6 +18,7 @@ export const DEFAULT_STOREFRONT = {
   theme_color: 'amber',
   logo_url: null,
   cover_image_url: null,
+  banner_link: null,
   welcome_message: null,
   announcement: null,
   wifi_name: null,
@@ -25,6 +26,13 @@ export const DEFAULT_STOREFRONT = {
   show_specials: true,
   show_categories: true,
 };
+
+/** Same rule as the server (cafes/models.py StorefrontConfig): a web link, or a page of the diner app. */
+export function bannerLinkError(value) {
+  const link = String(value ?? '').trim();
+  if (!link || /^https?:\/\//i.test(link) || (link.startsWith('/') && !link.startsWith('//'))) return '';
+  return 'Start the link with https:// (for example https://instagram.com/yourcafe) or use a menu page such as /user/menu.';
+}
 
 export function storefrontTheme(key) {
   return STOREFRONT_THEMES[key] || STOREFRONT_THEMES.amber;

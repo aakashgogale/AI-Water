@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import Enum
 from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class PaymentMode(str, Enum):
@@ -32,12 +32,24 @@ class StorefrontConfig(BaseModel):
     theme_color: StorefrontTheme = "amber"
     logo_url: Optional[str] = Field(default=None, max_length=500)
     cover_image_url: Optional[str] = Field(default=None, max_length=500)
+    # Where tapping the cover banner goes: a web link or a page of the diner app ("/user/menu").
+    banner_link: Optional[str] = Field(default=None, max_length=500)
     welcome_message: Optional[str] = Field(default=None, max_length=160)
     announcement: Optional[str] = Field(default=None, max_length=140)
     wifi_name: Optional[str] = Field(default=None, max_length=64)
     wifi_password: Optional[str] = Field(default=None, max_length=64)
     show_specials: bool = True
     show_categories: bool = True
+
+    @field_validator("banner_link")
+    @classmethod
+    def _safe_banner_link(cls, value: Optional[str]) -> Optional[str]:
+        value = (value or "").strip()
+        if not value:
+            return None
+        if value.lower().startswith(("https://", "http://")) or (value.startswith("/") and not value.startswith("//")):
+            return value
+        raise ValueError("Banner link must start with https:// or be a page of the menu such as /user/menu")
 
 
 class CafeBase(BaseModel):

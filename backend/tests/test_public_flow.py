@@ -310,3 +310,19 @@ async def test_public_menu_shares_the_rates_the_order_total_uses(client, world):
     item = str((await menu_item(db, world["cafe_a"]))["_id"])
     data = (await client.post("/v1/public/orders", json=order_payload(item, deal_code="WELCOME50"))).json()
     assert data["discount"] == 100.0 and data["totalAmount"] == 161.0
+
+
+@pytest.mark.asyncio
+async def test_banner_link_reaches_diners_and_rejects_unsafe_links(client, world):
+    for link in ("https://instagram.com/cafealpha", "/user/menu?category=drinks"):
+        res = await client.patch("/v1/cafes/settings", json={"storefront": {"banner_link": f"  {link} "}}, headers=bearer(world["owner_a"]))
+        assert res.status_code == 200, res.text
+        menu = (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()
+        assert menu["storefront"]["banner_link"] == link
+
+    for bad in ("javascript:alert(1)", "//evil.example", "data:text/html,hi", "instagram.com/cafe"):
+        res = await client.patch("/v1/cafes/settings", json={"storefront": {"banner_link": bad}}, headers=bearer(world["owner_a"]))
+        assert res.status_code == 422, bad
+
+    cleared = await client.patch("/v1/cafes/settings", json={"storefront": {"banner_link": "  "}}, headers=bearer(world["owner_a"]))
+    assert cleared.json()["storefront"]["banner_link"] is None

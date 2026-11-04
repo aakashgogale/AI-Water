@@ -135,7 +135,7 @@ export function FoodCard({ item }) {
       </div>
 
       {pickingSize && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={`Choose a size for ${item.name}`}>
+        <div className="fixed inset-0 z-[60] flex items-end justify-center" role="dialog" aria-modal="true" aria-label={`Choose a size for ${item.name}`}>
           <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40 cursor-pointer" onClick={() => setPickingSize(false)} />
           <div className="relative w-full max-w-md bg-white rounded-t-3xl p-5 pb-8 shadow-xl">
             <div className="flex items-start justify-between gap-3 mb-4">

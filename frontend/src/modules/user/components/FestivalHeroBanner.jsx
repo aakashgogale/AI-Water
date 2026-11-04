@@ -1,20 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, MapPin, ShoppingBag, Search, Mic, Sparkles, Tag } from 'lucide-react';
+import { Modal } from '@/shared/components/Modal';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
 
 const SpeechRecognitionApi =
   typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : undefined;
 
+const dealDetail = (deal) =>
+  [deal.discountText, deal.maxDiscount ? `up to ₹${deal.maxDiscount}` : null, deal.minOrder ? `on orders of ₹${deal.minOrder}+` : null]
+    .filter(Boolean)
+    .join(' ');
+
 /**
- * Top of the diner home screen. Offers come from the restaurant's real active deals; with none, only a
- * compact branded header is shown (controls + search stay).
+ * Top of the diner home screen. With a cover banner from the Storefront settings, only the picture is shown
+ * (no text over it); tapping it opens the banner link, or the active offers when there is no link. Without a
+ * banner, the restaurant's real active deals (or its name) are shown on the accent background.
  */
 export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', storefront = null, onSearch, onToggleVegMode, isVegMode }) {
   const navigate = useNavigate();
   const { session } = useUserSession();
-  const { cartCount } = useUserCart();
+  const { cartCount, applyDealCode } = useUserCart();
+  const [offersOpen, setOffersOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -50,117 +58,173 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
   useEffect(() => setCoverBroken(false), [storefront?.cover_image_url]);
   const coverUrl = storefront?.cover_image_url && !coverBroken ? storefront.cover_image_url : null;
   const logoUrl = storefront?.logo_url || null;
+  const bannerLink = storefront?.banner_link || null;
 
   const deal = deals.length > 0 ? deals[activeSlide % deals.length] : null;
-  const detail = deal
-    ? [
-        deal.discountText,
-        deal.maxDiscount ? `up to ₹${deal.maxDiscount}` : null,
-        deal.minOrder ? `on orders of ₹${deal.minOrder}+` : null,
-      ]
-        .filter(Boolean)
-        .join(' ')
-    : '';
+  const detail = deal ? dealDetail(deal) : '';
+
+  const openBanner = () => {
+    if (bannerLink?.startsWith('/')) navigate(bannerLink);
+    else if (bannerLink) window.open(bannerLink, '_blank', 'noopener,noreferrer');
+    else setOffersOpen(true);
+  };
+  const bannerTappable = Boolean(bannerLink || deals.length > 0);
+
+  const applyOffer = (code) => {
+    applyDealCode(code);
+    setOffersOpen(false);
+    navigate(cartCount > 0 ? '/user/cart' : '/user/menu');
+  };
+
+  const controls = (
+    <div className="absolute top-0 left-0 right-0 p-4 sm:p-5 flex items-center justify-between z-20">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => navigate('/user/welcome')}
+          className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/65 active:scale-95 transition border border-white/20 shadow-md cursor-pointer"
+          aria-label="Back to Table Setup"
+        >
+          <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
+        </button>
+
+        {session.tableNumber && (
+          <div className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md text-white rounded-full px-3 py-1.5 border border-white/20 shadow-md">
+            <MapPin className="w-3.5 h-3.5 text-diner shrink-0" />
+            <span className="text-xs font-bold tracking-tight">Table {session.tableNumber}</span>
+            <span className="text-white/40 text-xs">•</span>
+            <span className="text-[11px] text-white/90 font-medium">Dine-in</span>
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => navigate('/user/cart')}
+        className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md text-white rounded-full px-3 py-1.5 border border-white/20 shadow-md hover:bg-black/65 active:scale-95 transition cursor-pointer"
+        aria-label="Shopping Cart"
+      >
+        <ShoppingBag className="w-4 h-4 text-white" />
+        {cartCount > 0 && (
+          <span className="bg-diner text-diner-fg text-[11px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center -mr-0.5 shadow-xs">
+            {cartCount}
+          </span>
+        )}
+      </button>
+    </div>
+  );
 
   return (
     <div className="w-full relative">
-      <div className="relative w-full overflow-hidden bg-gradient-to-br from-zinc-950 via-zinc-900 to-diner-deep rounded-b-[3rem] shadow-lg border-b border-zinc-200/40">
-        {coverUrl && (
-          <>
-            <img src={coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setCoverBroken(true)} />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/25" aria-hidden="true" />
-          </>
-        )}
-        <div className={`relative w-full select-none ${deal ? 'h-72 sm:h-80' : coverUrl ? 'h-52' : 'h-40'}`}>
-          <div className="absolute top-0 left-0 right-0 p-4 sm:p-5 flex items-center justify-between z-20">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => navigate('/user/welcome')}
-                className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/65 active:scale-95 transition border border-white/20 shadow-md cursor-pointer"
-                aria-label="Back to Table Setup"
-              >
-                <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-              </button>
-
-              {session.tableNumber && (
-                <div className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md text-white rounded-full px-3 py-1.5 border border-white/20 shadow-md">
-                  <MapPin className="w-3.5 h-3.5 text-diner shrink-0" />
-                  <span className="text-xs font-bold tracking-tight">Table {session.tableNumber}</span>
-                  <span className="text-white/40 text-xs">•</span>
-                  <span className="text-[11px] text-white/90 font-medium">Dine-in</span>
-                </div>
-              )}
-            </div>
-
+      {coverUrl ? (
+        <div className="relative w-full overflow-hidden bg-zinc-200 rounded-b-[3rem] shadow-lg select-none">
+          {bannerTappable ? (
             <button
               type="button"
-              onClick={() => navigate('/user/cart')}
-              className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md text-white rounded-full px-3 py-1.5 border border-white/20 shadow-md hover:bg-black/65 active:scale-95 transition cursor-pointer"
-              aria-label="Shopping Cart"
+              onClick={openBanner}
+              aria-label={bannerLink ? 'Open the banner link' : 'See offers'}
+              className="block w-full cursor-pointer"
             >
-              <ShoppingBag className="w-4 h-4 text-white" />
-              {cartCount > 0 && (
-                <span className="bg-diner text-diner-fg text-[11px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center -mr-0.5 shadow-xs">
-                  {cartCount}
-                </span>
-              )}
+              <img src={coverUrl} alt="" className="block w-full aspect-[16/10] object-cover" onError={() => setCoverBroken(true)} />
             </button>
-          </div>
-
-          {deal ? (
-            <div className="absolute bottom-12 left-5 right-5 z-20 space-y-2">
-              <div className="inline-flex items-center gap-1.5 bg-diner/95 text-diner-fg text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-sm">
-                <Sparkles className="w-3 h-3 stroke-[2.5]" />
-                <span>Offer</span>
-              </div>
-
-              <div className="space-y-0.5">
-                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight leading-tight drop-shadow-md">
-                  {deal.title}
-                </h2>
-                <p className="text-xs font-medium text-zinc-200 drop-shadow-xs">{deal.description || detail}</p>
-              </div>
-
-              <div className="flex items-center gap-2 pt-0.5 flex-wrap">
-                <div className="inline-flex items-center gap-1 bg-white/20 backdrop-blur-md border border-white/25 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-lg">
-                  <Tag className="w-3 h-3 text-diner" />
-                  <span>CODE: {deal.code}</span>
-                </div>
-                <span className="text-[10px] text-zinc-300 font-medium">
-                  {deal.description ? `${detail} · Apply at checkout` : `Apply code ${deal.code} at checkout`}
-                </span>
-              </div>
-
-              {deals.length > 1 && (
-                <div className="flex items-center gap-1.5 pt-1">
-                  {deals.map((d, idx) => (
-                    <button
-                      key={d.id || idx}
-                      type="button"
-                      onClick={() => setActiveSlide(idx)}
-                      className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                        activeSlide === idx ? 'w-5 bg-diner' : 'w-1.5 bg-white/40 hover:bg-white/70'
-                      }`}
-                      aria-label={`Show offer ${idx + 1}`}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
           ) : (
-            <div className="absolute bottom-10 left-5 right-5 z-20 flex items-center gap-3">
-              {logoUrl && (
-                <img src={logoUrl} alt="" className="w-11 h-11 rounded-xl object-cover bg-white border border-white/30 shadow-md shrink-0" />
-              )}
-              <div className="min-w-0">
-                <h2 className="text-xl font-black text-white tracking-tight leading-tight truncate">{cafeName}</h2>
-                {tagline && <p className="text-xs font-medium text-zinc-300 mt-0.5 truncate">{tagline}</p>}
+            <img src={coverUrl} alt="" className="block w-full aspect-[16/10] object-cover" onError={() => setCoverBroken(true)} />
+          )}
+          {/* Just enough shade for the back, table and cart controls to stay readable on any picture. */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/40 to-transparent" aria-hidden="true" />
+          {controls}
+        </div>
+      ) : (
+        <div className="relative w-full overflow-hidden bg-gradient-to-br from-zinc-950 via-zinc-900 to-diner-deep rounded-b-[3rem] shadow-lg border-b border-zinc-200/40">
+          <div className={`relative w-full select-none ${deal ? 'h-72 sm:h-80' : 'h-40'}`}>
+            {controls}
+
+            {deal ? (
+              <div className="absolute bottom-12 left-5 right-5 z-20 space-y-2">
+                <div className="inline-flex items-center gap-1.5 bg-diner/95 text-diner-fg text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full shadow-sm">
+                  <Sparkles className="w-3 h-3 stroke-[2.5]" />
+                  <span>Offer</span>
+                </div>
+
+                <div className="space-y-0.5">
+                  <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight leading-tight drop-shadow-md">
+                    {deal.title}
+                  </h2>
+                  <p className="text-xs font-medium text-zinc-200 drop-shadow-xs">{deal.description || detail}</p>
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                  <div className="inline-flex items-center gap-1 bg-white/20 backdrop-blur-md border border-white/25 text-white text-[11px] font-bold px-2.5 py-0.5 rounded-lg">
+                    <Tag className="w-3 h-3 text-diner" />
+                    <span>CODE: {deal.code}</span>
+                  </div>
+                  <span className="text-[10px] text-zinc-300 font-medium">
+                    {deal.description ? `${detail} · Apply at checkout` : `Apply code ${deal.code} at checkout`}
+                  </span>
+                </div>
+
+                {deals.length > 1 && (
+                  <div className="flex items-center gap-1.5 pt-1">
+                    {deals.map((d, idx) => (
+                      <button
+                        key={d.id || idx}
+                        type="button"
+                        onClick={() => setActiveSlide(idx)}
+                        className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                          activeSlide === idx ? 'w-5 bg-diner' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                        }`}
+                        aria-label={`Show offer ${idx + 1}`}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="absolute bottom-10 left-5 right-5 z-20 flex items-center gap-3">
+                {logoUrl && (
+                  <img src={logoUrl} alt="" className="w-11 h-11 rounded-xl object-cover bg-white border border-white/30 shadow-md shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-xl font-black text-white tracking-tight leading-tight truncate">{cafeName}</h2>
+                  {tagline && <p className="text-xs font-medium text-zinc-300 mt-0.5 truncate">{tagline}</p>}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <Modal isOpen={offersOpen} onClose={() => setOffersOpen(false)} title={deals.length > 1 ? 'Offers for you' : 'Offer for you'}>
+        <div className="space-y-3">
+          {deals.map((d) => (
+            <div key={d.id || d.code} className="rounded-2xl border border-zinc-200 p-4 space-y-2.5">
+              <div className="flex items-start gap-3">
+                <span className="w-9 h-9 shrink-0 rounded-xl bg-diner/15 flex items-center justify-center">
+                  <Sparkles className="w-4 h-4 text-zinc-900" />
+                </span>
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-zinc-900">{d.title}</h4>
+                  <p className="text-xs text-zinc-500 mt-0.5">{d.description || dealDetail(d)}</p>
+                  {d.description && <p className="text-[11px] text-zinc-400 mt-0.5">{dealDetail(d)}</p>}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-zinc-300 px-2.5 py-1 text-[11px] font-bold text-zinc-800">
+                  <Tag className="w-3 h-3" />
+                  {d.code}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => applyOffer(d.code)}
+                  className="rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white px-4 py-2 text-xs font-bold active:scale-95 transition cursor-pointer"
+                >
+                  Apply &amp; order
+                </button>
               </div>
             </div>
-          )}
+          ))}
         </div>
-      </div>
+      </Modal>
 
       <div className="relative -mt-6 sm:-mt-7 px-4 sm:px-6 z-30">
         <div className="flex items-center gap-2">

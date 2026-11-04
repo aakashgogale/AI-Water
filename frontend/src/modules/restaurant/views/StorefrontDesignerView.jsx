@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { env } from '@/shared/config/env';
 import { useToast } from '@/shared/ui/toast';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
-import { DEFAULT_STOREFRONT, STOREFRONT_THEMES } from '@/shared/constants/storefrontThemes';
+import { DEFAULT_STOREFRONT, STOREFRONT_THEMES, bannerLinkError } from '@/shared/constants/storefrontThemes';
 import { PREVIEW_DRAFT_MESSAGE, PREVIEW_READY_MESSAGE } from '@/modules/user/pages/StorefrontPreviewPage';
 import { errorMessage, usePanelAuth } from '../api/client';
 import { uploadImageRequest, useCafe, useFullMenu, useTables, useUpdateCafe } from '../api/hooks';
@@ -30,7 +30,7 @@ import {
 /** Uploaded images come back as `/uploads/...` on the API host. */
 const assetUrl = (url) => (url && url.startsWith('/uploads') ? `${env.NEXT_PUBLIC_API_BASE_URL || ''}${url}` : url);
 
-const TEXT_FIELDS = ['logo_url', 'cover_image_url', 'welcome_message', 'announcement', 'wifi_name', 'wifi_password'];
+const TEXT_FIELDS = ['logo_url', 'cover_image_url', 'banner_link', 'welcome_message', 'announcement', 'wifi_name', 'wifi_password'];
 
 function draftFrom(cafe) {
   return { tagline: cafe?.tagline || '', ...DEFAULT_STOREFRONT, ...(cafe?.storefront || {}) };
@@ -299,13 +299,23 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
             square
           />
           <ImageInput
-            label="Cover photo"
-            hint="Wide photo behind your name at the top of the menu."
+            label="Cover banner"
+            hint="Wide photo or poster at the top of the menu, shown as it is with no text over it."
             value={draft.cover_image_url}
             onChange={(url) => onChange({ cover_image_url: url })}
             disabled={readOnly}
           />
         </div>
+
+        <TextField
+          label="Banner link"
+          optional
+          maxLength={500}
+          placeholder="https://instagram.com/yourcafe"
+          hint="Where diners go when they tap the banner. Left empty, tapping it shows your active offers, if any."
+          error={bannerLinkError(draft.banner_link)}
+          {...field('banner_link')}
+        />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Tagline" optional maxLength={160} placeholder="Wood-fired pizza & craft coffee" {...field('tagline')} />
@@ -362,7 +372,7 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
             <Button onClick={onDiscard} disabled={!dirty || saving}>
               Discard
             </Button>
-            <Button variant="primary" onClick={onSave} disabled={!dirty} loading={saving}>
+            <Button variant="primary" onClick={onSave} disabled={!dirty || Boolean(bannerLinkError(draft.banner_link))} loading={saving}>
               Save &amp; publish
             </Button>
           </div>

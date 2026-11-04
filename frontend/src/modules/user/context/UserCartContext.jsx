@@ -16,17 +16,14 @@ export function UserCartProvider({ children }) {
     storage.set(SHARED_STORAGE_KEYS.USER_CART, items);
   }, [items]);
 
-  // {slug, code}: a promo only counts for the restaurant it was applied at.
+  // {slug, code}: a promo only counts for the restaurant it was applied at. It is kept while the cart is
+  // empty (an offer can be picked from the banner first) and cleared with the cart.
   const [promo, setPromo] = useState(() => storage.get(PROMO_KEY, null));
 
   useEffect(() => {
     if (promo) storage.set(PROMO_KEY, promo);
     else storage.remove(PROMO_KEY);
   }, [promo]);
-
-  useEffect(() => {
-    if (items.length === 0 && promo) setPromo(null);
-  }, [items.length, promo]);
 
   const appliedDealCode = promo && items.length > 0 && promo.slug === getActiveCafe() ? promo.code : null;
 
