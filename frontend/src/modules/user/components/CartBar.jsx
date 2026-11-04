@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play } from 'lucide-react';
+import { Play, ShoppingBag } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 
 const EXIT_MS = 250;
 
 /**
- * Floating cart bar above the bottom nav, filled with the restaurant's accent colour. Slides up when the
+ * Floating white cart bar above the bottom nav; View cart uses the restaurant's accent colour. Slides up when the
  * first dish is added, bumps on every add, and slides away when the cart is emptied.
  */
 export function CartBar() {
@@ -62,19 +62,24 @@ export function CartBar() {
         type="button"
         onClick={() => navigate('/user/cart')}
         aria-label={`${label} in cart, ${formatCurrency(cartTotal)}. View cart`}
-        className="pointer-events-auto w-full flex items-center justify-between gap-3 rounded-xl bg-diner text-diner-fg px-4 py-3 shadow-lg shadow-diner/40 active:scale-[0.99] transition-transform cursor-pointer motion-safe:animate-cart-bump"
+        className="pointer-events-auto w-full flex items-center justify-between gap-3 rounded-2xl bg-white text-zinc-900 border border-zinc-200/80 pl-2.5 pr-2 py-2 shadow-[0_10px_30px_-6px_rgba(0,0,0,0.22)] active:scale-[0.99] transition-transform cursor-pointer motion-safe:animate-cart-bump"
       >
-        <span className="min-w-0 text-left leading-tight">
-          <span className="block text-[15px] font-extrabold">
-            <span key={cartCount} className="inline-block motion-safe:animate-badge-pop">
-              {label}
-            </span>{' '}
-            added
+        <span className="flex items-center gap-3 min-w-0">
+          <span className="w-10 h-10 shrink-0 rounded-xl bg-diner/15 flex items-center justify-center">
+            <ShoppingBag className="w-5 h-5 text-zinc-900" />
           </span>
-          <span className="block mt-0.5 text-[11px] font-semibold opacity-75">{formatCurrency(cartTotal)} · plus taxes</span>
+          <span className="min-w-0 text-left leading-tight">
+            <span className="block text-[15px] font-extrabold">
+              <span key={cartCount} className="inline-block motion-safe:animate-badge-pop">
+                {label}
+              </span>{' '}
+              added
+            </span>
+            <span className="block mt-0.5 text-xs font-medium text-zinc-500">{formatCurrency(cartTotal)} · plus taxes</span>
+          </span>
         </span>
 
-        <span className="shrink-0 flex items-center gap-1.5 text-[15px] font-extrabold">
+        <span className="shrink-0 flex items-center gap-1.5 rounded-xl bg-diner text-diner-fg ring-1 ring-black/5 px-4 py-2.5 text-sm font-extrabold">
           View cart
           <Play className="w-3 h-3 fill-current" />
         </span>
