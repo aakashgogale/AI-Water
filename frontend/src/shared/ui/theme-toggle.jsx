@@ -7,66 +7,54 @@ import { useTheme } from '@/core/providers/ThemeProvider';
 import { cn } from '@/shared/lib/cn';
 
 /**
- * Premium Corner-Reveal Theme Toggle:
- * Uses the Web Animations API & View Transitions API to create a stunning
- * circular wave / page-turn expansion radiating from the toggle button across the entire screen.
+ * Theme switch with a circular reveal that expands from the clicked button across the screen
+ * (View Transitions API). Falls back to an instant switch when unsupported or reduced motion is set.
+ * Returns the current theme and a click handler so any button style can use the same animation.
  */
-export function ThemeToggle({ className }) {
+export function useThemeReveal() {
   const { theme, toggleTheme } = useTheme();
-  const isDark = theme === 'dark';
-  const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
-  const handleToggle = (event) => {
-    // If browser doesn't support View Transitions or user prefers reduced motion, fallback cleanly
-    if (
-      typeof document === 'undefined' ||
-      !document.startViewTransition ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      toggleTheme();
-      return;
-    }
-
-    // Get click coordinates (or center of button)
-    const rect = event.currentTarget.getBoundingClientRect();
-    const x = event.clientX || rect.left + rect.width / 2;
-    const y = event.clientY || rect.top + rect.height / 2;
-
-    // Calculate distance to the furthest corner of viewport
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y)
-    );
-
-    const transition = document.startViewTransition(() => {
-      flushSync(() => {
+  const toggleWithReveal = React.useCallback(
+    (event) => {
+      if (
+        typeof document === 'undefined' ||
+        !document.startViewTransition ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
         toggleTheme();
+        return;
+      }
+
+      const rect = event.currentTarget.getBoundingClientRect();
+      const x = event.clientX || rect.left + rect.width / 2;
+      const y = event.clientY || rect.top + rect.height / 2;
+      const endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+
+      const transition = document.startViewTransition(() => {
+        flushSync(() => toggleTheme());
       });
-    });
 
-    transition.ready.then(() => {
-      const clipPath = [
-        `circle(0px at ${x}px ${y}px)`,
-        `circle(${endRadius}px at ${x}px ${y}px)`,
-      ];
+      transition.ready.then(() => {
+        document.documentElement.animate(
+          { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`] },
+          { duration: 750, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' }
+        );
+      });
+    },
+    [toggleTheme]
+  );
 
-      document.documentElement.animate(
-        {
-          clipPath,
-        },
-        {
-          duration: 750,
-          easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-          pseudoElement: '::view-transition-new(root)',
-        }
-      );
-    });
-  };
+  return { theme, isDark: theme === 'dark', toggleWithReveal };
+}
+
+export function ThemeToggle({ className }) {
+  const { theme, isDark, toggleWithReveal } = useThemeReveal();
+  const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
 
   return (
     <button
       type="button"
-      onClick={handleToggle}
+      onClick={toggleWithReveal}
       title={label}
       aria-label={label}
       className={cn(
@@ -88,4 +76,3 @@ export function ThemeToggle({ className }) {
 }
 
 export default ThemeToggle;
-

@@ -1,27 +1,119 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChefHat, Clock, CheckCircle2, ChevronLeft, ArrowRight } from 'lucide-react';
+import { ChefHat, Clock, CheckCircle2, XCircle, ChevronLeft, ArrowRight, Receipt, Printer } from 'lucide-react';
 import { userApiService } from '../services/userApiService';
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { BottomNav } from '../components/BottomNav';
 import { Button } from '@/shared/components/Button';
 import { Badge } from '@/shared/components/Badge';
+import { Modal } from '@/shared/components/Modal';
+
+const POLL_INTERVAL_MS = 10_000;
+
+const STATUS_VIEW = {
+  awaiting_payment: { label: 'Awaiting payment', tone: 'amber', Icon: Clock },
+  new: { label: 'Order received', tone: 'amber', Icon: Clock },
+  preparing: { label: 'Being prepared', tone: 'amber', Icon: ChefHat },
+  ready: { label: 'Ready to serve', tone: 'emerald', Icon: CheckCircle2 },
+  served: { label: 'Served', tone: 'emerald', Icon: CheckCircle2 },
+  completed: { label: 'Completed', tone: 'emerald', Icon: CheckCircle2 },
+  cancelled: { label: 'Cancelled', tone: 'rose', Icon: XCircle },
+  expired: { label: 'Expired, not paid in time', tone: 'rose', Icon: XCircle },
+};
+
+const TONE_CLASS = {
+  amber: 'bg-amber-50 text-amber-700',
+  emerald: 'bg-emerald-50 text-emerald-700',
+  rose: 'bg-rose-50 text-rose-700',
+};
+
+const PAYMENT_LABEL = {
+  paid: 'Paid',
+  verified: 'Paid',
+  submitted: 'Payment being verified',
+  rejected: 'Payment rejected, please retry',
+};
+
+const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
+
+const canShowBill = (ord) => Boolean(ord.id && ord.trackingToken) && !['cancelled', 'expired'].includes(ord.orderStatus);
+
+const needsPayment = (ord) =>
+  ord.paymentMethod === 'manual_upi' &&
+  ['unpaid', 'rejected'].includes(ord.paymentStatus) &&
+  !['cancelled', 'expired'].includes(ord.orderStatus);
 
 export function OrdersPage() {
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [utrByOrder, setUtrByOrder] = useState({});
+  const [payError, setPayError] = useState({});
+  const [billOrder, setBillOrder] = useState(null);
+  const [bill, setBill] = useState(null);
+  const [billError, setBillError] = useState('');
+  const [billLoading, setBillLoading] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setOrders(await userApiService.refreshOrders());
+  }, []);
 
   useEffect(() => {
+    let active = true;
     userApiService.getOrderHistory().then((data) => {
+      if (!active) return;
       setOrders(data);
       setLoading(false);
     });
-  }, []);
+    refresh();
+
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, POLL_INTERVAL_MS);
+    const onVisible = () => !document.hidden && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refresh]);
+
+  const submitUtr = async (ord) => {
+    setPayError((e) => ({ ...e, [ord.id]: '' }));
+    try {
+      setOrders(await userApiService.submitPayment(ord, (utrByOrder[ord.id] || '').trim()));
+    } catch (err) {
+      setPayError((e) => ({ ...e, [ord.id]: err.message }));
+    }
+  };
+
+  const openBill = async (ord) => {
+    setBillOrder(ord);
+    setBill(null);
+    setBillError('');
+    setBillLoading(true);
+    try {
+      setBill(await userApiService.getBill(ord));
+    } catch (err) {
+      setBillError(
+        err.status === 404 ? 'We could not find the bill for this order.' : err.message || 'The bill could not be loaded. Please try again.',
+      );
+    } finally {
+      setBillLoading(false);
+    }
+  };
+
+  const closeBill = () => {
+    setBillOrder(null);
+    setBill(null);
+    setBillError('');
+  };
 
   return (
-    <div className="min-h-screen bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start sm:p-4 md:p-6 transition-colors">
-      <div className="w-full max-w-md bg-white min-h-screen sm:min-h-0 sm:rounded-3xl sm:border sm:border-zinc-200/80 sm:shadow-xl flex flex-col p-5 sm:p-7 pb-24 relative overflow-hidden">
+    <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
+      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col p-5 sm:p-7 pb-24 relative overflow-hidden">
         {/* Header */}
         <header className="flex items-center justify-between py-2 border-b border-zinc-100 mb-4">
           <div className="flex items-center gap-2">
@@ -59,45 +151,129 @@ export function OrdersPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              {orders.map((ord) => (
-                <div
-                  key={ord.orderId}
-                  className="bg-white border border-zinc-200/80 rounded-2xl p-4 shadow-2xs space-y-3"
-                >
-                  <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
-                    <div>
-                      <span className="text-xs font-extrabold text-zinc-900">{ord.orderId}</span>
-                      <span className="text-[10px] text-zinc-400 block">{formatDate(ord.createdAt)}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-semibold">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>{ord.status}</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 text-xs">
-                    {ord.items.map((item) => (
-                      <div key={item.id} className="flex justify-between text-zinc-700">
-                        <span>
-                          {item.quantity}x {item.name}
-                        </span>
-                        <span className="font-semibold">{formatCurrency(item.price * item.quantity)}</span>
+              {orders.map((ord) => {
+                const view = STATUS_VIEW[ord.orderStatus] || { label: ord.status || 'Received', tone: 'amber', Icon: Clock };
+                const StatusIcon = view.Icon;
+                return (
+                  <div
+                    key={ord.id || ord.orderId}
+                    className="bg-white border border-zinc-200/80 rounded-2xl p-4 shadow-2xs space-y-3"
+                  >
+                    <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
+                      <div>
+                        <span className="text-xs font-extrabold text-zinc-900">{ord.orderId}</span>
+                        <span className="text-[10px] text-zinc-400 block">{formatDate(ord.createdAt)}</span>
                       </div>
-                    ))}
-                  </div>
+                      <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${TONE_CLASS[view.tone]}`}>
+                        <StatusIcon className="w-3.5 h-3.5" />
+                        <span>{view.label}</span>
+                      </div>
+                    </div>
 
-                  <div className="border-t border-zinc-100 pt-2 flex items-center justify-between text-xs">
-                    <span className="font-bold text-zinc-900">Total Paid:</span>
-                    <span className="font-black text-zinc-950 text-sm">{formatCurrency(ord.totalAmount)}</span>
+                    <div className="space-y-1 text-xs">
+                      {(ord.items || []).map((item) => (
+                        <div key={item.id} className="flex justify-between text-zinc-700">
+                          <span>
+                            {item.quantity}x {item.name}
+                          </span>
+                          <span className="font-semibold">{formatCurrency(item.price * item.quantity)}</span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="border-t border-zinc-100 pt-2 flex items-center justify-between text-xs">
+                      <span className="font-bold text-zinc-900">Total</span>
+                      <span className="font-black text-zinc-950 text-sm">{formatCurrency(ord.totalAmount)}</span>
+                    </div>
+
+                    {canShowBill(ord) && (
+                      <button
+                        type="button"
+                        onClick={() => openBill(ord)}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                      >
+                        <Receipt className="w-3.5 h-3.5" /> View bill
+                      </button>
+                    )}
+
+                    {PAYMENT_LABEL[ord.paymentStatus] && (
+                      <p className="text-[11px] font-semibold text-zinc-500">{PAYMENT_LABEL[ord.paymentStatus]}</p>
+                    )}
+
+                    {needsPayment(ord) && ord.trackingToken && (
+                      <div className="space-y-1.5 rounded-xl bg-zinc-50 p-3">
+                        <label className="text-[11px] font-semibold text-zinc-700 block" htmlFor={`utr-${ord.id}`}>
+                          Paid by UPI? Enter the reference (UTR) so staff can confirm.
+                        </label>
+                        <div className="flex gap-2">
+                          <input
+                            id={`utr-${ord.id}`}
+                            value={utrByOrder[ord.id] || ''}
+                            onChange={(e) => setUtrByOrder((m) => ({ ...m, [ord.id]: e.target.value }))}
+                            maxLength={22}
+                            placeholder="UTR"
+                            className="flex-1 min-w-0 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                          />
+                          <Button size="sm" variant="primary" onClick={() => submitUtr(ord)} disabled={!(utrByOrder[ord.id] || '').trim()}>
+                            Submit
+                          </Button>
+                        </div>
+                        {payError[ord.id] && <p className="text-[11px] font-semibold text-rose-600">{payError[ord.id]}</p>}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
         <BottomNav />
       </div>
+
+      <Modal isOpen={Boolean(billOrder)} onClose={closeBill} title={bill ? `Bill ${bill.bill_number}` : 'Your bill'}>
+        {billLoading && <p className="py-6 text-center text-xs text-zinc-400">Loading bill...</p>}
+        {billError && (
+          <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-700">
+            {billError}
+          </p>
+        )}
+        {bill && (
+          <div className="space-y-3 text-xs">
+            <div className="text-center">
+              <p className="text-sm font-extrabold text-zinc-900">{bill.cafe_name}</p>
+              {bill.gstin && <p className="text-[10px] text-zinc-400">GSTIN {bill.gstin}</p>}
+              <p className="text-[10px] text-zinc-400">
+                Table {bill.table_number} · {formatDate(bill.created_at)}
+              </p>
+            </div>
+            <div className="space-y-1.5 border-y border-dashed border-zinc-200 py-3">
+              {bill.items.map((item, idx) => (
+                <div key={`${item.name}-${idx}`} className="flex justify-between text-zinc-700">
+                  <span>
+                    {item.quantity}x {item.name}
+                  </span>
+                  <span className="font-semibold">{money(item.line_total)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-1 text-zinc-600">
+              <div className="flex justify-between"><span>Subtotal</span><span>{money(bill.subtotal)}</span></div>
+              {bill.discount > 0 && <div className="flex justify-between"><span>Discount</span><span>-{money(bill.discount)}</span></div>}
+              <div className="flex justify-between"><span>Taxes &amp; charges</span><span>{money(bill.tax)}</span></div>
+              <div className="flex justify-between border-t border-zinc-200 pt-1.5 text-sm font-black text-zinc-950">
+                <span>Total</span><span>{money(bill.total)}</span>
+              </div>
+            </div>
+            <p className="text-[11px] font-semibold text-zinc-500">
+              {['paid', 'verified'].includes(bill.payment_status) ? 'Paid' : 'Payment pending'}
+            </p>
+            <Button variant="primary" size="full" className="rounded-full" leftIcon={Printer} onClick={() => window.open(userApiService.billHtmlUrl(billOrder), '_blank', 'noopener')}>
+              Print bill
+            </Button>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

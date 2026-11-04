@@ -27,6 +27,35 @@
   }
 }
 
+/* Restaurant panel base layer (scoped by the data-app attribute PanelShell sets on <html>) */
+@layer base {
+  html[data-app="panel"] body {
+    background-color: rgb(var(--color-bg));
+    color: rgb(var(--color-text));
+    font-size: 14px;
+    line-height: 1.45;
+    font-feature-settings: "cv11", "ss01", "ss03";
+    letter-spacing: -0.006em;
+  }
+  html[data-app="panel"] ::selection {
+    background-color: rgb(var(--color-inverse) / 0.14);
+    color: inherit;
+  }
+  /* :where() keeps specificity at zero so component classes (outline-none, focus rings) still win;
+     text controls draw their own ring, so only interactive non-text elements get the outline. */
+  :where(html[data-app="panel"]) :where(a, button, summary, [role="switch"], [role="tab"], [role="option"], [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid rgb(var(--color-ring) / 0.6);
+    outline-offset: 2px;
+  }
+  html[data-app="panel"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+  html[data-app="panel"] ::-webkit-scrollbar-thumb {
+    background: rgb(var(--color-border-strong));
+    border: 2px solid rgb(var(--color-bg));
+    border-radius: 9999px;
+  }
+  html[data-app="panel"] ::-webkit-scrollbar-thumb:hover { background: rgb(var(--color-text-subtle)); }
+}
+
 /* Hide scrollbar for category tabs */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

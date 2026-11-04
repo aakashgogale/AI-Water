@@ -1,16 +1,8 @@
 import React from 'react';
-import { MENU_CATEGORIES } from '@/shared/constants';
-import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
 import { cn } from '@/shared/utils/helpers';
 
-export function CategoryPills({ activeCategory, onSelectCategory, categories: propCategories }) {
-  const { config } = useStorefrontConfig();
-
-  const categories =
-    propCategories ||
-    (config.categories && config.categories.length > 0
-      ? config.categories.filter((c) => c.isVisible !== false)
-      : MENU_CATEGORIES);
+export function CategoryPills({ activeCategory, onSelectCategory, categories = [] }) {
+  if (categories.length === 0) return null;
 
   return (
     <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
@@ -37,4 +29,3 @@ export function CategoryPills({ activeCategory, onSelectCategory, categories: pr
 }
 
 export default CategoryPills;
-

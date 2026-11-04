@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, Smartphone, ShieldCheck } from 'lucide-react';
+import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, Smartphone, ShieldCheck, AlertCircle, Tag } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
 import { EmptyState } from '@/shared/components/EmptyState';
@@ -9,18 +9,98 @@ import { Button } from '@/shared/components/Button';
 import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
 import { formatCurrency } from '@/shared/utils/formatters';
-import { userApiService } from '../services/userApiService';
+import { userApiService, buildDietNote, estimateDealDiscount } from '../services/userApiService';
 
 export function CartPage() {
   const navigate = useNavigate();
-  const { items, updateQuantity, removeFromCart, clearCart, cartTotal, cartCount } = useUserCart();
+  const {
+    items,
+    updateQuantity,
+    removeFromCart,
+    clearCart,
+    cartTotal,
+    syncWithMenu,
+    appliedDealCode,
+    applyDealCode,
+    removeDealCode,
+  } = useUserCart();
   const { session } = useUserSession();
+
+  const [deals, setDeals] = useState(null); // null until the menu has loaded
+  const [promoInput, setPromoInput] = useState('');
+  const [promoMessage, setPromoMessage] = useState('');
 
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('upi'); // 'upi' | 'card' | 'counter'
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
+  const [orderError, setOrderError] = useState('');
+  const [utr, setUtr] = useState('');
+  const [orderingPaused, setOrderingPaused] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
+
+  const phoneDigits = String(session.phone || '').replace(/\D/g, '');
+  const hasValidPhone = phoneDigits.length >= 10;
+
+  useEffect(() => {
+    userApiService.getPlatformStatus().then((s) => setOrderingPaused(Boolean(s.ordering_paused)));
+  }, []);
+
+  // Drop anything that is no longer on this restaurant's menu before the diner reaches checkout.
+  useEffect(() => {
+    if (items.length === 0) return;
+    userApiService
+      .getMenu('all', '')
+      .then((menuItems) => {
+        const removed = syncWithMenu(menuItems);
+        if (removed.length > 0) {
+          setSyncNotice(`Removed from your cart (no longer on the menu): ${removed.join(', ')}.`);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    userApiService
+      .getMenuOverview()
+      .then((menu) => setDeals(menu.deals || []))
+      .catch(() => setDeals([]));
+  }, []);
+
+  const appliedDeal = appliedDealCode && deals ? deals.find((d) => d.code === appliedDealCode) || null : null;
+  const estimatedDiscount = appliedDeal ? estimateDealDiscount(appliedDeal, cartTotal) : 0;
+  const minShortfall = appliedDeal && estimatedDiscount === 0 ? Math.max(0, (appliedDeal.minOrder || 0) - cartTotal) : 0;
+  const estimatedTotal = Math.max(0, cartTotal - estimatedDiscount);
+  // Only send a code the server will accept; below the minimum it would be rejected.
+  const dealCodeToSend = appliedDeal && estimatedDiscount > 0 ? appliedDeal.code : undefined;
+
+  // A saved code whose deal has since expired or been removed is dropped instead of failing at checkout.
+  useEffect(() => {
+    if (appliedDealCode && deals && !deals.some((d) => d.code === appliedDealCode)) {
+      removeDealCode();
+      setPromoMessage(`${appliedDealCode} is no longer available.`);
+    }
+  }, [appliedDealCode, deals]);
+
+  const handleApplyPromo = (rawCode) => {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) return;
+    const deal = (deals || []).find((d) => d.code === code);
+    if (!deal) {
+      setPromoMessage('That code is not available at this restaurant.');
+      return;
+    }
+    if (estimateDealDiscount(deal, cartTotal) === 0) {
+      const short = Math.max(0, (deal.minOrder || 0) - cartTotal);
+      setPromoMessage(short > 0 ? `Add ${formatCurrency(short)} more to use ${code}.` : `${code} does not apply to this cart.`);
+      return;
+    }
+    applyDealCode(code);
+    setPromoInput('');
+    setPromoMessage('');
+  };
 
   const handleClear = () => {
     clearCart();
@@ -28,44 +108,63 @@ export function CartPage() {
   };
 
   const handleProceedPayment = () => {
+    setOrderError('');
     setPaymentModalOpen(true);
   };
 
   const handleConfirmOrder = async () => {
     setIsProcessing(true);
+    setOrderError('');
     try {
-      const orderPayload = {
+      const placed = await userApiService.placeOrder({
         tableNumber: session.tableNumber,
         guestName: session.guestName || 'Guest',
-        phone: session.phone || 'N/A',
+        phone: session.phone,
         items,
-        totalAmount: cartTotal,
         paymentMethod,
-        paymentStatus: paymentMethod === 'counter' ? 'Pending at Counter' : 'Paid Online',
+        utr: paymentMethod === 'upi' ? utr.trim() : '',
         cafeSlug: session.cafeId,
-        cafeName: session.cafeName,
-      };
-
-      const placed = await userApiService.placeOrder(orderPayload);
+        specialInstructions: buildDietNote(session.dietaryPreferences),
+        marketingConsent: hasValidPhone ? marketingConsent : undefined,
+        dealCode: dealCodeToSend,
+      });
       clearCart();
-      setIsProcessing(false);
+      setUtr('');
       setPaymentModalOpen(false);
       setOrderSuccess(placed);
     } catch (e) {
+      const message = e.message || 'Order could not be placed. Please try again.';
+      setOrderError(message);
+      // The cart is kept; an unusable code is dropped so the diner can simply retry without it.
+      if (/promo code/i.test(message)) removeDealCode();
+    } finally {
       setIsProcessing(false);
-      alert('Order could not be processed. Please try again.');
     }
   };
 
   return (
-    <div className="min-h-screen bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start sm:p-4 md:p-6 pb-28 transition-colors">
-      <div className="w-full max-w-md bg-white min-h-screen sm:min-h-0 sm:rounded-3xl sm:border sm:border-zinc-200/80 sm:shadow-xl flex flex-col justify-between p-5 sm:p-7 pb-28">
+    <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
+      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col justify-between p-5 sm:p-7 pb-28">
         <div>
           {/* Top Bar: Back, "Your Cart", Trash Icon */}
           <UserHeader
             variant="cart"
             onClearCart={items.length > 0 ? () => setClearConfirmOpen(true) : undefined}
           />
+
+          {orderingPaused && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Ordering is temporarily paused. Please ask the staff for help.</span>
+            </div>
+          )}
+
+          {syncNotice && (
+            <div role="status" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{syncNotice}</span>
+            </div>
+          )}
 
           {items.length === 0 ? (
             <div className="py-16">
@@ -105,6 +204,83 @@ export function CartPage() {
                 <ChevronRight className="w-4 h-4 text-zinc-400" />
               </button>
 
+              {/* Promo code: only shown when the restaurant has live deals */}
+              {deals && deals.length > 0 && (
+                <div className="rounded-2xl border border-zinc-200 p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-zinc-800">
+                    <Tag className="w-3.5 h-3.5" />
+                    <span>Promo code</span>
+                  </div>
+
+                  {appliedDeal ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2">
+                      <div className="min-w-0">
+                        <span className="text-xs font-extrabold text-emerald-800 block">{appliedDeal.code} applied</span>
+                        <span className="text-[10px] text-emerald-700 block truncate">{appliedDeal.title}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeDealCode();
+                          setPromoMessage('');
+                        }}
+                        className="text-[11px] font-bold text-emerald-800 underline cursor-pointer shrink-0"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleApplyPromo(promoInput);
+                        }}
+                        className="flex gap-2"
+                      >
+                        <input
+                          value={promoInput}
+                          onChange={(e) => {
+                            setPromoInput(e.target.value.toUpperCase());
+                            setPromoMessage('');
+                          }}
+                          placeholder="Enter code"
+                          aria-label="Promo code"
+                          maxLength={32}
+                          className="flex-1 min-w-0 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs font-semibold tracking-wide text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+                        />
+                        <Button type="submit" variant="secondary" size="sm" disabled={!promoInput.trim()}>
+                          Apply
+                        </Button>
+                      </form>
+                      <div className="flex flex-wrap gap-1.5">
+                        {deals.map((d) => (
+                          <button
+                            key={d.id || d.code}
+                            type="button"
+                            onClick={() => handleApplyPromo(d.code)}
+                            className="rounded-full border border-dashed border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                          >
+                            {d.code} · {d.discountText}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
+                  {(promoMessage || minShortfall > 0) && (
+                    <p role="status" className="text-[11px] font-semibold text-amber-700">
+                      {promoMessage || `Add ${formatCurrency(minShortfall)} more to use ${appliedDeal.code}.`}
+                    </p>
+                  )}
+                  {appliedDeal && estimatedDiscount > 0 && (
+                    <p className="text-[10px] text-zinc-400">
+                      Estimated discount. The final amount is confirmed when you order.
+                    </p>
+                  )}
+                </div>
+              )}
+
               {/* Table Reference Note */}
               <div className="text-[11px] text-zinc-400 text-center pt-2">
                 Serving to <strong className="text-zinc-700">Table {session.tableNumber}</strong>
@@ -116,18 +292,39 @@ export function CartPage() {
 
         {/* Sticky Bottom Bar: Total Amount & Proceed to Payment */}
         {items.length > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 p-4 max-w-md mx-auto sm:rounded-b-3xl space-y-3 shadow-xl">
-            <div className="flex items-center justify-between px-1">
-              <span className="text-xs font-bold text-zinc-600">Total Amount</span>
-              <span className="text-lg font-black text-zinc-950">
-                {formatCurrency(cartTotal)}
-              </span>
-            </div>
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 p-4 max-w-md mx-auto space-y-3 shadow-xl">
+            {estimatedDiscount > 0 ? (
+              <div className="px-1 space-y-0.5">
+                <div className="flex items-center justify-between text-xs text-zinc-500">
+                  <span>Items subtotal</span>
+                  <span>{formatCurrency(cartTotal)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs font-semibold text-emerald-700">
+                  <span>− Discount ({appliedDeal.code})</span>
+                  <span>−{formatCurrency(estimatedDiscount)}</span>
+                </div>
+                <div className="flex items-center justify-between pt-0.5">
+                  <span className="text-xs font-bold text-zinc-600">Estimated total</span>
+                  <span className="text-lg font-black text-zinc-950">{formatCurrency(estimatedTotal)}</span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between px-1">
+                <span className="text-xs font-bold text-zinc-600">Items subtotal</span>
+                <span className="text-lg font-black text-zinc-950">
+                  {formatCurrency(cartTotal)}
+                </span>
+              </div>
+            )}
+            <p className="px-1 -mt-1 text-[10px] text-zinc-400">
+              Taxes and service charge, if the restaurant applies them, are added when you place the order.
+            </p>
 
             <Button
               variant="primary"
               size="full"
               onClick={handleProceedPayment}
+              disabled={orderingPaused}
               className="rounded-full shadow-md text-sm font-bold py-3.5"
             >
               Proceed to Payment
@@ -164,12 +361,29 @@ export function CartPage() {
         title="Complete Payment"
       >
         <div className="space-y-4">
-          <div className="bg-zinc-50 p-3 rounded-xl flex justify-between items-center text-xs">
-            <span className="text-zinc-500">Payable Amount:</span>
-            <span className="text-base font-extrabold text-zinc-950">
-              {formatCurrency(cartTotal)}
-            </span>
+          <div className="bg-zinc-50 p-3 rounded-xl space-y-1 text-xs">
+            <div className="flex justify-between items-center">
+              <span className="text-zinc-500">Items subtotal:</span>
+              <span className={estimatedDiscount > 0 ? 'font-semibold text-zinc-700' : 'text-base font-extrabold text-zinc-950'}>
+                {formatCurrency(cartTotal)}
+              </span>
+            </div>
+            {estimatedDiscount > 0 && (
+              <>
+                <div className="flex justify-between items-center text-emerald-700 font-semibold">
+                  <span>− Discount ({appliedDeal.code}):</span>
+                  <span>−{formatCurrency(estimatedDiscount)}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-zinc-500">Estimated total:</span>
+                  <span className="text-base font-extrabold text-zinc-950">{formatCurrency(estimatedTotal)}</span>
+                </div>
+              </>
+            )}
           </div>
+          <p className="-mt-2 text-[10px] text-zinc-400">
+            The restaurant confirms the final amount, including any taxes, when your order is placed.
+          </p>
 
           <div className="space-y-2">
             <label className="text-xs font-semibold text-zinc-700 block">
@@ -188,8 +402,8 @@ export function CartPage() {
               <div className="flex items-center gap-2.5">
                 <Smartphone className="w-4 h-4 text-zinc-700" />
                 <div>
-                  <span className="text-xs font-bold block text-zinc-900">Instant UPI</span>
-                  <span className="text-[10px] text-zinc-500">GPay, PhonePe, Paytm</span>
+                  <span className="text-xs font-bold block text-zinc-900">UPI</span>
+                  <span className="text-[10px] text-zinc-500">GPay, PhonePe, Paytm. Staff confirm your payment</span>
                 </div>
               </div>
               <input type="radio" checked={paymentMethod === 'upi'} readOnly />
@@ -207,8 +421,8 @@ export function CartPage() {
               <div className="flex items-center gap-2.5">
                 <CreditCard className="w-4 h-4 text-zinc-700" />
                 <div>
-                  <span className="text-xs font-bold block text-zinc-900">Credit / Debit Card</span>
-                  <span className="text-[10px] text-zinc-500">Visa, Mastercard, RuPay</span>
+                  <span className="text-xs font-bold block text-zinc-900">Card</span>
+                  <span className="text-[10px] text-zinc-500">Pay by card at the counter</span>
                 </div>
               </div>
               <input type="radio" checked={paymentMethod === 'card'} readOnly />
@@ -234,9 +448,48 @@ export function CartPage() {
             </div>
           </div>
 
+          {paymentMethod === 'upi' && (
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-zinc-700 block" htmlFor="utr">
+                UPI reference (UTR), optional
+              </label>
+              <input
+                id="utr"
+                value={utr}
+                onChange={(e) => setUtr(e.target.value)}
+                placeholder="12-digit reference after you pay"
+                maxLength={22}
+                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+              />
+              <span className="text-[10px] text-zinc-400 block">You can also add it later from Your Orders.</span>
+            </div>
+          )}
+
+          {hasValidPhone && (
+            <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 p-3 text-[11px] leading-relaxed text-zinc-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={marketingConsent}
+                onChange={(e) => setMarketingConsent(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-zinc-900"
+              />
+              <span>
+                I agree to receive offers and updates from <strong className="text-zinc-800">{session.cafeName || 'this restaurant'}</strong> on{' '}
+                <strong className="text-zinc-800">{phoneDigits.slice(-10)}</strong>. You can withdraw any time. This is optional and does not affect your order.
+              </span>
+            </label>
+          )}
+
+          {orderError && (
+            <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-700">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{orderError}</span>
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 justify-center pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Encrypted 256-Bit Restaurant Gateway</span>
+            <span>Your order goes straight to the kitchen</span>
           </div>
 
           <Button
@@ -246,7 +499,7 @@ export function CartPage() {
             onClick={handleConfirmOrder}
             className="rounded-full font-bold"
           >
-            {paymentMethod === 'counter' ? 'Place Order & Pay at Counter' : `Pay ${formatCurrency(cartTotal)}`}
+            {paymentMethod === 'counter' ? 'Place Order & Pay at Counter' : 'Place Order'}
           </Button>
         </div>
       </Modal>
@@ -266,13 +519,22 @@ export function CartPage() {
           </div>
           <div>
             <h3 className="text-base font-bold text-zinc-900">
-              Kitchen is Preparing Your Food!
+              Your order has reached the kitchen
             </h3>
             <p className="text-xs text-zinc-500 mt-1">
               Order ID: <strong className="text-zinc-800">{orderSuccess?.orderId}</strong>
             </p>
             <p className="text-xs text-zinc-500 mt-0.5">
               Directly delivering to <strong className="text-zinc-800">Table {orderSuccess?.tableNumber}</strong>
+            </p>
+            {orderSuccess?.discount > 0 && (
+              <p className="text-xs text-emerald-700 mt-0.5">
+                Discount{orderSuccess.dealCode ? ` (${orderSuccess.dealCode})` : ''}:{' '}
+                <strong>−{formatCurrency(orderSuccess.discount)}</strong>
+              </p>
+            )}
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Total to pay: <strong className="text-zinc-800">{formatCurrency(orderSuccess?.totalAmount || 0)}</strong>
             </p>
           </div>
 

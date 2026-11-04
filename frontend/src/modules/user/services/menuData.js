@@ -1,3 +1,4 @@
+/** Demo dishes, loaded only when VITE_ENABLE_DEMO_FALLBACK=true in development. */
 export const MENU_ITEMS = [
   // --- Bhelpuri ---
   {
@@ -267,13 +268,3 @@ export const MENU_ITEMS = [
     rating: 4.8,
   },
 ];
-
-export const SPECIAL_COMBO = {
-  id: 'special-combo-deal',
-  name: 'Special Combo',
-  description: 'Burger + Fries + Drink',
-  price: 249,
-  originalPrice: 349,
-  discountPercent: 29,
-  imageUrl: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?w=600&auto=format&fit=crop&q=80',
-};

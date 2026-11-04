@@ -86,6 +86,110 @@
   --shadow-strength: 4;
 }
 
+/*
+ * Restaurant panel design system. PanelShell sets data-app="panel" on <html> while the panel is mounted,
+ * so these values (and every shared component that reads the global tokens) apply to the panel only,
+ * including drawers and toasts rendered outside the shell. Colour carries meaning: neutrals for structure,
+ * an ink primary for actions, and six status tones for order/payment state.
+ * `.ui-light` keeps a region (the sign-in pages) on the light palette even in dark mode.
+ */
+html[data-app="panel"],
+html[data-app="panel"] .ui-light {
+  --color-bg: 250 250 250;
+  --color-surface: 255 255 255;
+  --color-surface-alt: 244 244 245;
+  --color-surface-strong: 234 234 236;
+  --color-border: 231 231 234;
+  --color-border-strong: 212 212 216;
+  --color-text: 17 17 19;
+  --color-text-muted: 96 96 104;
+  --color-text-subtle: 140 140 148;
+
+  --color-brand-50: 244 244 245;
+  --color-brand-100: 234 234 236;
+  --color-brand-200: 212 212 216;
+  --color-brand-500: 63 63 70;
+  --color-brand-600: 24 24 27;
+  --color-brand-700: 9 9 11;
+  --color-brand-800: 9 9 11;
+  --color-brand-foreground: 255 255 255;
+
+  --color-success: 21 128 61;
+  --color-success-bg: 240 253 244;
+  --color-warning: 180 83 9;
+  --color-warning-bg: 255 251 235;
+  --color-danger: 185 28 28;
+  --color-danger-bg: 254 242 242;
+  --color-info: 29 78 216;
+  --color-info-bg: 239 246 255;
+
+  --color-inverse: 24 24 27;
+  --color-inverse-fg: 255 255 255;
+  --color-ring: 59 130 246;
+
+  --tone-gray: 113 113 122;    --tone-gray-fg: 82 82 91;     --tone-gray-soft: 244 244 245;  --tone-gray-line: 228 228 231;
+  --tone-blue: 59 130 246;     --tone-blue-fg: 29 78 216;    --tone-blue-soft: 239 246 255;  --tone-blue-line: 207 225 252;
+  --tone-violet: 139 92 246;   --tone-violet-fg: 109 40 217; --tone-violet-soft: 245 243 255; --tone-violet-line: 224 216 253;
+  --tone-green: 22 163 74;     --tone-green-fg: 21 128 61;   --tone-green-soft: 240 253 244; --tone-green-line: 198 235 211;
+  --tone-amber: 245 158 11;    --tone-amber-fg: 180 83 9;    --tone-amber-soft: 255 251 235; --tone-amber-line: 247 224 172;
+  --tone-red: 220 38 38;       --tone-red-fg: 185 28 28;     --tone-red-soft: 254 242 242;   --tone-red-line: 249 207 207;
+
+  --shadow-strength: 1;
+  --radius-input: 8px;
+  --radius-card: 10px;
+  --radius-sheet: 12px;
+}
+
+html[data-app="panel"] .ui-light {
+  color-scheme: light;
+}
+
+/* `.ui-dark` gives any region (the sidebar) the dark palette in both themes, so kit components inside it adapt. */
+html.dark[data-app="panel"],
+html[data-app="panel"] .ui-dark {
+  color-scheme: dark;
+  --color-bg: 9 9 11;
+  --color-surface: 19 19 22;
+  --color-surface-alt: 27 27 31;
+  --color-surface-strong: 37 37 42;
+  --color-border: 38 38 43;
+  --color-border-strong: 56 56 63;
+  --color-text: 237 237 240;
+  --color-text-muted: 160 160 170;
+  --color-text-subtle: 112 112 122;
+
+  --color-brand-50: 27 27 31;
+  --color-brand-100: 37 37 42;
+  --color-brand-200: 56 56 63;
+  --color-brand-500: 160 160 170;
+  --color-brand-600: 63 63 70;
+  --color-brand-700: 82 82 91;
+  --color-brand-800: 237 237 240;
+  --color-brand-foreground: 255 255 255;
+
+  --color-success: 74 222 128;
+  --color-success-bg: 18 40 27;
+  --color-warning: 251 191 36;
+  --color-warning-bg: 45 32 9;
+  --color-danger: 248 113 113;
+  --color-danger-bg: 52 18 18;
+  --color-info: 96 165 250;
+  --color-info-bg: 20 33 58;
+
+  --color-inverse: 237 237 240;
+  --color-inverse-fg: 17 17 19;
+  --color-ring: 96 165 250;
+
+  --tone-gray: 161 161 170;    --tone-gray-fg: 212 212 216;  --tone-gray-soft: 34 34 38;     --tone-gray-line: 50 50 56;
+  --tone-blue: 96 165 250;     --tone-blue-fg: 147 197 253;  --tone-blue-soft: 20 33 58;     --tone-blue-line: 30 55 100;
+  --tone-violet: 167 139 250;  --tone-violet-fg: 196 181 253; --tone-violet-soft: 33 26 58;  --tone-violet-line: 56 42 102;
+  --tone-green: 74 222 128;    --tone-green-fg: 134 239 172; --tone-green-soft: 18 40 27;    --tone-green-line: 27 72 44;
+  --tone-amber: 251 191 36;    --tone-amber-fg: 252 211 77;  --tone-amber-soft: 45 32 9;     --tone-amber-line: 88 61 14;
+  --tone-red: 248 113 113;     --tone-red-fg: 252 165 165;   --tone-red-soft: 52 18 18;      --tone-red-line: 98 30 30;
+
+  --shadow-strength: 3;
+}
+
 /* Optional per-cafe brand theme override helper (expects "R G B" channels) */
 [data-theme="cafe-custom"] {
   --color-brand-600: var(--cafe-brand-primary, 56 82 68);

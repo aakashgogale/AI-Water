@@ -1,21 +1,38 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { storage } from '@/shared/utils/storage';
-import { SHARED_STORAGE_KEYS, RESTAURANT_CONFIG } from '@/shared/constants';
+import { SHARED_STORAGE_KEYS } from '@/shared/constants';
+import { applyStorefrontTheme } from '@/shared/constants/storefrontThemes';
+import { setActiveCafe } from '../services/userApiService';
 
 const UserSessionContext = createContext(null);
 
+const EMPTY_SESSION = {
+  guestName: '',
+  phone: '',
+  countryCode: '+91',
+  cafeId: '',
+  cafeName: '',
+  cafeTagline: '',
+  tableNumber: '',
+  isTableVerified: false,
+  isAcceptingOrders: true,
+  dietaryPreferences: [],
+  // The restaurant's diner-page look from the panel's Storefront page (accent, logo, cover, texts, sections).
+  storefront: null,
+};
+
+function loadSession() {
+  const stored = storage.get(SHARED_STORAGE_KEYS.USER_SESSION, null);
+  if (!stored) return { ...EMPTY_SESSION };
+  // Sessions saved by older builds carried a made-up table 5 and a "verified" flag with no restaurant behind them.
+  if (!stored.cafeId) {
+    return { ...EMPTY_SESSION, guestName: stored.guestName || '', phone: stored.phone || '', dietaryPreferences: stored.dietaryPreferences || [] };
+  }
+  return { ...EMPTY_SESSION, ...stored };
+}
+
 export function UserSessionProvider({ children }) {
-  const [session, setSession] = useState(() =>
-    storage.get(SHARED_STORAGE_KEYS.USER_SESSION, {
-      guestName: '',
-      phone: '',
-      countryCode: '+91',
-      tableNumber: RESTAURANT_CONFIG.DEFAULT_TABLE.number,
-      isTableVerified: RESTAURANT_CONFIG.DEFAULT_TABLE.verified,
-      tableCapacity: RESTAURANT_CONFIG.DEFAULT_TABLE.capacity,
-      dietaryPreferences: ['veg_only'], // Selected by default as in reference image
-    })
-  );
+  const [session, setSession] = useState(loadSession);
 
   const [language, setLanguage] = useState(() =>
     storage.get(SHARED_STORAGE_KEYS.LANGUAGE, 'EN')
@@ -25,9 +42,15 @@ export function UserSessionProvider({ children }) {
     storage.get(SHARED_STORAGE_KEYS.APP_THEME, 'light')
   );
 
+  setActiveCafe(session.cafeId);
+
   useEffect(() => {
     storage.set(SHARED_STORAGE_KEYS.USER_SESSION, session);
   }, [session]);
+
+  useEffect(() => {
+    applyStorefrontTheme(session.storefront?.theme_color);
+  }, [session.storefront?.theme_color]);
 
   useEffect(() => {
     storage.set(SHARED_STORAGE_KEYS.LANGUAGE, language);
@@ -69,6 +92,25 @@ export function UserSessionProvider({ children }) {
     toggleTheme,
   };
 
+  return <UserSessionContext.Provider value={value}>{children}</UserSessionContext.Provider>;
+}
+
+/**
+ * In-memory session for the restaurant panel's Storefront preview: the real diner screens render inside it,
+ * but nothing is read from or written to the diner's stored session. `isPreview` lets screens use the
+ * unsaved storefront it carries instead of what the server has saved.
+ */
+export function PreviewUserSessionProvider({ session, children }) {
+  const noop = () => {};
+  const value = {
+    session: { ...EMPTY_SESSION, ...session, isPreview: true },
+    updateSession: noop,
+    toggleDietaryPreference: noop,
+    language: 'EN',
+    setLanguage: noop,
+    theme: 'light',
+    toggleTheme: noop,
+  };
   return <UserSessionContext.Provider value={value}>{children}</UserSessionContext.Provider>;
 }
 

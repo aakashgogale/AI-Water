@@ -1,7 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  Bell, 
   Sun, 
   Moon, 
   User, 
@@ -12,8 +11,6 @@ import {
 } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
-import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
-import { RESTAURANT_CONFIG } from '@/shared/constants';
 import { cn } from '@/shared/utils/helpers';
 
 export function UserHeader({
@@ -25,22 +22,14 @@ export function UserHeader({
   const navigate = useNavigate();
   const { session, language, setLanguage, theme, toggleTheme } = useUserSession();
   const { cartCount } = useUserCart();
-  const { config } = useStorefrontConfig();
 
-  const brandName = session?.cafeName || config.brandName || RESTAURANT_CONFIG.NAME;
+  const brandName = session?.cafeName || '';
 
   // Screen 1: Welcome Header Top Bar
   if (variant === 'welcome') {
     return (
       <header className="flex items-center justify-between py-3 px-1">
-        {/* Left: Bell notification */}
-        <button
-          type="button"
-          aria-label="Notifications"
-          className="p-2 rounded-full text-zinc-700 hover:bg-zinc-100 transition"
-        >
-          <Bell className="w-5 h-5 stroke-[1.8]" />
-        </button>
+        <span aria-hidden="true" />
 
         {/* Right Actions: Language, Theme, Profile */}
         <div className="flex items-center gap-2.5">

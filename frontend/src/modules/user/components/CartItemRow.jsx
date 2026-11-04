@@ -1,13 +1,14 @@
 import React from 'react';
 import { X, Minus, Plus } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
+import { FoodImage } from './FoodImage';
 
 export function CartItemRow({ item, onUpdateQuantity, onRemove }) {
   return (
     <div className="bg-white rounded-2xl p-3 border border-zinc-200/70 shadow-2xs flex items-center justify-between gap-3">
       {/* Thumbnail + Details */}
       <div className="flex items-center gap-3 min-w-0">
-        <img
+        <FoodImage
           src={item.imageUrl}
           alt={item.name}
           className="w-16 h-16 object-cover rounded-xl bg-zinc-100 shrink-0"

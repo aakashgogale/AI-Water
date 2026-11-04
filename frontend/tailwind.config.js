@@ -1,5 +1,12 @@
 /** @type {import('tailwindcss').Config} */
 const token = (name) => `rgb(var(--color-${name}) / <alpha-value>)`;
+// Status tones for the restaurant panel (defined under html[data-app="panel"] in tokens.css).
+const tone = (name) => ({
+  DEFAULT: `rgb(var(--tone-${name}) / <alpha-value>)`,
+  fg: `rgb(var(--tone-${name}-fg) / <alpha-value>)`,
+  soft: `rgb(var(--tone-${name}-soft) / <alpha-value>)`,
+  line: `rgb(var(--tone-${name}-line) / <alpha-value>)`,
+});
 const shadow = (alpha) => `rgb(var(--color-shadow) / calc(${alpha} * var(--shadow-strength, 1)))`;
 
 export default {
@@ -56,6 +63,26 @@ export default {
           DEFAULT: token('info'),
           bg: token('info-bg'),
         },
+        inverse: {
+          DEFAULT: token('inverse'),
+          fg: token('inverse-fg'),
+        },
+        ring: token('ring'),
+        // The restaurant's chosen accent on the diner pages (src/shared/constants/storefrontThemes.js).
+        // Defaults are the original amber look.
+        diner: {
+          DEFAULT: 'rgb(var(--diner-accent, 251 191 36) / <alpha-value>)',
+          deep: 'rgb(var(--diner-accent-deep, 69 26 3) / <alpha-value>)',
+          fg: 'rgb(var(--diner-accent-fg, 9 9 11) / <alpha-value>)',
+        },
+        tone: {
+          gray: tone('gray'),
+          blue: tone('blue'),
+          violet: tone('violet'),
+          green: tone('green'),
+          amber: tone('amber'),
+          red: tone('red'),
+        },
         primary: {
           50: '#eef2ff',
           100: '#e0e7ff',
@@ -78,10 +105,26 @@ export default {
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
       },
+      keyframes: {
+        'fade-up': {
+          from: { opacity: '0', transform: 'translateY(14px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        float: {
+          '0%, 100%': { transform: 'translateY(0)' },
+          '50%': { transform: 'translateY(-10px)' },
+        },
+      },
+      animation: {
+        'fade-up': 'fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) both',
+        float: 'float 6s ease-in-out infinite',
+      },
       boxShadow: {
         soft: `0 2px 8px -2px ${shadow(0.06)}, 0 1px 4px -1px ${shadow(0.04)}`,
         card: `0 4px 16px -4px ${shadow(0.08)}, 0 2px 6px -2px ${shadow(0.04)}`,
         float: `0 10px 30px -5px ${shadow(0.12)}, 0 4px 10px -2px ${shadow(0.06)}`,
+        hairline: `0 1px 0 0 ${shadow(0.03)}`,
+        pop: `0 0 0 1px ${shadow(0.04)}, 0 8px 24px -6px ${shadow(0.14)}, 0 2px 6px -2px ${shadow(0.06)}`,
       },
     },
   },

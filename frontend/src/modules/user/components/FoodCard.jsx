@@ -1,46 +1,44 @@
-import React, { useState, useEffect } from 'react';
-import { Plus, Minus } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Minus, X } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
-import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
+import { FoodImage } from './FoodImage';
 
 export function FoodCard({ item, displayMode = 'menu' }) {
   // displayMode: 'popular' (icon button +) or 'menu' (pill "Add" / "- 1 +")
-  const { addToCart, updateQuantity, getItemQuantity } = useUserCart();
-  const { config } = useStorefrontConfig();
-  const quantity = getItemQuantity(item.id);
-  const [imgSrc, setImgSrc] = useState(item.imageUrl);
+  const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
+  const [pickingSize, setPickingSize] = useState(false);
+  const hasSizes = (item.variants || []).length > 0;
+  const sizeLines = hasSizes ? getDishLines(item.id).filter((l) => l.variantId) : [];
+  const quantity = hasSizes ? sizeLines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
 
-  useEffect(() => {
-    setImgSrc(item.imageUrl);
-  }, [item.imageUrl]);
+  const addSize = (size) => {
+    addToCart(
+      { ...item, id: `${item.id}::${size.id}`, itemId: item.id, variantId: size.id, name: `${item.name} (${size.name})`, price: size.price },
+      1
+    );
+    setPickingSize(false);
+  };
 
   const handleAdd = (e) => {
     e.stopPropagation();
-    addToCart(item, 1);
+    if (hasSizes) setPickingSize(true);
+    else addToCart(item, 1);
   };
 
   const handleIncrement = (e) => {
     e.stopPropagation();
-    updateQuantity(item.id, quantity + 1);
+    if (hasSizes) setPickingSize(true);
+    else updateQuantity(item.id, quantity + 1);
   };
 
   const handleDecrement = (e) => {
     e.stopPropagation();
-    updateQuantity(item.id, quantity - 1);
-  };
-
-  const handleImageError = () => {
-    if (item.category === 'burgers') {
-      setImgSrc('/assets/categories/burger.jpg');
-    } else if (item.category === 'bhelpuri') {
-      setImgSrc('/assets/categories/bhelpuri.jpg');
-    } else if (item.category === 'chaap') {
-      setImgSrc('/assets/categories/chaap.jpg');
-    } else if (item.category === 'chatpati-chat') {
-      setImgSrc('/assets/categories/chatpati_chat.jpg');
+    if (hasSizes) {
+      const last = sizeLines[sizeLines.length - 1];
+      if (last) updateQuantity(last.id, last.quantity - 1);
     } else {
-      setImgSrc('/assets/food_feast_promo_banner.jpg');
+      updateQuantity(item.id, quantity - 1);
     }
   };
 
@@ -48,10 +46,9 @@ export function FoodCard({ item, displayMode = 'menu' }) {
     <div className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all">
       {/* Food Visual Thumbnail */}
       <div className="flex items-center gap-3.5 min-w-0 flex-1">
-        <img
-          src={imgSrc || '/assets/categories/burger.jpg'}
+        <FoodImage
+          src={item.imageUrl}
           alt={item.name}
-          onError={handleImageError}
           className="w-16 h-16 sm:w-18 sm:h-18 object-cover rounded-xl bg-zinc-100 shrink-0 shadow-2xs"
         />
 
@@ -91,10 +88,10 @@ export function FoodCard({ item, displayMode = 'menu' }) {
               </span>
             )}
             {/* Prep Time Tag */}
-            {config.sections?.showPrepTimes !== false && (
+            {item.prepTime && (
               <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">
                 <span>⏱</span>
-                <span>{item.prepTime || '12-15m'}</span>
+                <span>{item.prepTime}</span>
               </span>
             )}
           </div>
@@ -147,6 +144,36 @@ export function FoodCard({ item, displayMode = 'menu' }) {
           )
         )}
       </div>
+
+      {pickingSize && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center" role="dialog" aria-modal="true" aria-label={`Choose a size for ${item.name}`}>
+          <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40 cursor-pointer" onClick={() => setPickingSize(false)} />
+          <div className="relative w-full max-w-md bg-white rounded-t-3xl p-5 pb-8 shadow-xl">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div className="min-w-0">
+                <h4 className="text-base font-bold text-zinc-900 truncate">{item.name}</h4>
+                <p className="text-xs text-zinc-500 mt-0.5">Choose a size</p>
+              </div>
+              <button type="button" onClick={() => setPickingSize(false)} className="p-1 text-zinc-500 hover:text-zinc-900 cursor-pointer" aria-label="Close">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {item.variants.map((size) => (
+                <button
+                  key={size.id}
+                  type="button"
+                  onClick={() => addSize(size)}
+                  className="w-full flex items-center justify-between rounded-2xl border border-zinc-200 px-4 py-3 text-left hover:border-zinc-900 transition-colors cursor-pointer"
+                >
+                  <span className="text-sm font-semibold text-zinc-900">{size.name}</span>
+                  <span className="text-sm font-extrabold text-zinc-950">{formatCurrency(size.price)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

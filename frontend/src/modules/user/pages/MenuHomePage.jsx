@@ -1,155 +1,179 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle } from 'lucide-react';
 import { FestivalHeroBanner } from '../components/FestivalHeroBanner';
 import { CategoryIcons } from '../components/CategoryIcons';
-import { SpecialComboCard } from '../components/SpecialComboCard';
 import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
-import { userApiService } from '../services/userApiService';
+import { userApiService, describeDeal, fetchPublicMenu } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
+import { EmptyState } from '@/shared/components/EmptyState';
 import { useUserSession } from '../context/UserSessionContext';
-import { useStorefrontConfig } from '@/shared/services/storefrontConfig';
+
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 export function MenuHomePage() {
   const navigate = useNavigate();
-  const { session, toggleDietaryPreference } = useUserSession();
-  const { config } = useStorefrontConfig();
-  const [popularItems, setPopularItems] = useState([]);
-  const [combo, setCombo] = useState(null);
+  const { session, updateSession, toggleDietaryPreference } = useUserSession();
+  const [menu, setMenu] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
-  // Check if veg only preference is currently active
   const isVegMode = session.dietaryPreferences?.includes('veg_only') ?? false;
 
   useEffect(() => {
-    Promise.all([userApiService.getPopularItems(), userApiService.getSpecialCombo()])
-      .then(([popular, special]) => {
-        setPopularItems(popular);
-        setCombo(special);
+    let active = true;
+    setLoading(true);
+    setLoadError('');
+    // The panel's Storefront preview loads that restaurant's live menu without the diner's cache or session.
+    (session.isPreview ? fetchPublicMenu(session.cafeId) : userApiService.getMenuOverview())
+      .then((data) => {
+        if (!active) return;
+        setMenu(data);
+        if (data.cafeName && data.cafeName !== session.cafeName) updateSession({ cafeName: data.cafeName });
+        if (data.storefront) updateSession({ storefront: data.storefront, cafeTagline: data.tagline || session.cafeTagline });
       })
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((err) => active && setLoadError(err.message || 'Could not load the menu.'))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const handleSearch = (query) => {
-    if (query && query.trim()) {
-      navigate(`/user/menu?search=${encodeURIComponent(query.trim())}`);
-    }
+    if (query && query.trim()) navigate(`/user/menu?search=${encodeURIComponent(query.trim())}`);
   };
 
-  const handleToggleVegMode = () => {
-    toggleDietaryPreference('veg_only');
-  };
+  // Look and sections come from the restaurant's Storefront settings (the unsaved draft in the panel preview).
+  const storefront = session.isPreview ? session.storefront : menu?.storefront || session.storefront || null;
+  const tagline = session.isPreview ? session.cafeTagline : menu?.tagline || session.cafeTagline || '';
+  const showSpecials = storefront?.show_specials !== false;
+  const showCategories = storefront?.show_categories !== false;
+  const items = menu?.items ?? [];
+  const deals = menu?.deals ?? [];
+  const announcement = storefront?.announcement || (deals.length > 0 ? describeDeal(deals[0]) : '');
+  const visible = isVegMode ? items.filter((item) => item.isVeg) : items;
+  const specials = showSpecials ? visible.filter((item) => item.isPopular) : [];
+  const specialIds = new Set(specials.map((i) => i.id));
+  const fromMenu = visible.filter((item) => !specialIds.has(item.id)).slice(0, 8);
+  const categories = (menu?.categories ?? []).filter((c) => items.some((i) => norm(i.category) === norm(c.label)));
+  const cafeName = menu?.cafeName || session.cafeName || '';
 
-  // Filter items based on Veg Mode
-  const displayedItems = isVegMode
-    ? popularItems.filter((item) => item.isVeg)
-    : popularItems;
+  const sectionHeader = (title, extra) => (
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-2">
+        <h3 className="text-sm font-bold text-zinc-900 tracking-tight">{title}</h3>
+        {extra}
+      </div>
+      <Link to="/user/menu" className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors">
+        View all
+      </Link>
+    </div>
+  );
+
+  const vegBadge = isVegMode && (
+    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+      Veg Only
+    </span>
+  );
 
   return (
-    <div className="min-h-screen bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start sm:p-4 md:p-6 transition-colors">
-      {/* Mobile Card Container: Edge-to-edge on mobile, sleek elevated card on desktop */}
-      <div className="w-full max-w-md bg-white min-h-screen sm:min-h-0 sm:rounded-3xl sm:border sm:border-zinc-200/80 sm:shadow-xl flex flex-col relative overflow-hidden">
-        {/* Dynamic Top Announcement Ticker */}
-        {config.announcement?.enabled && config.sections?.showAnnouncementTicker && (
-          <div className="bg-amber-400 text-zinc-950 px-4 py-2 text-xs font-bold flex items-center justify-between shadow-xs select-none">
-            <div className="flex items-center gap-2 truncate">
-              <span className="bg-zinc-950 text-amber-400 text-[9px] font-black uppercase px-1.5 py-0.5 rounded tracking-wider">
-                {config.announcement.badge || 'FLASH OFFER'}
-              </span>
-              <span className="truncate text-[11px] font-semibold">{config.announcement.text}</span>
-            </div>
+    <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
+      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col relative overflow-hidden">
+        {announcement && (
+          <div className="bg-diner text-diner-fg px-4 py-2 text-xs font-bold flex items-center gap-2 shadow-xs select-none">
+            <span className="bg-diner-fg text-diner text-[9px] font-black uppercase px-1.5 py-0.5 rounded tracking-wider shrink-0">
+              {storefront?.announcement ? 'News' : 'Offer'}
+            </span>
+            <span className="truncate text-[11px] font-semibold">{announcement}</span>
           </div>
         )}
 
-        {/* Full-bleed Top Hero Banner with curved bottom and generated food offer */}
-        {config.sections?.showHeroBanner !== false && (
-          <FestivalHeroBanner
-            onSearch={handleSearch}
-            onToggleVegMode={handleToggleVegMode}
-            isVegMode={isVegMode}
-          />
-        )}
+        <FestivalHeroBanner
+          deals={deals}
+          cafeName={cafeName}
+          tagline={tagline}
+          storefront={storefront}
+          onSearch={handleSearch}
+          onToggleVegMode={() => toggleDietaryPreference('veg_only')}
+          isVegMode={isVegMode}
+        />
 
-        {/* Content Body with bottom clearance for fixed BottomNav */}
         <div className="p-5 sm:p-7 pt-4 pb-24 space-y-6 flex-1">
-          {/* Circular Category Dish Carousel (Bhelpuri, Burger, Chaap, Chatpati Chat) */}
-          {config.sections?.showCategoryBubbles !== false && (
+          {menu && menu.isAcceptingOrders === false && (
+            <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>This restaurant is not accepting new orders right now. You can still browse the menu.</span>
+            </div>
+          )}
+
+          {showCategories && categories.length > 0 && (
             <section className="space-y-1">
-              <CategoryIcons />
+              <CategoryIcons categories={categories} />
             </section>
           )}
 
-          {/* Section: Today's Special */}
-          {config.sections?.showSpecialCombo !== false && (
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-zinc-900 tracking-tight">
-                    Today's Special
-                  </h3>
-                  {config.specialCombo?.badge && (
-                    <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                      {config.specialCombo.badge}
-                    </span>
-                  )}
-                </div>
-                <Link
-                  to="/user/menu"
-                  className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors"
-                >
-                  View all
-                </Link>
-              </div>
-
-              {loading && !config.specialCombo ? (
-                <Skeleton className="h-24 rounded-2xl" />
-              ) : (
-                <SpecialComboCard combo={config.specialCombo || combo} />
+          {loading ? (
+            <div className="space-y-2.5">
+              <Skeleton className="h-20 rounded-2xl" />
+              <Skeleton className="h-20 rounded-2xl" />
+              <Skeleton className="h-20 rounded-2xl" />
+            </div>
+          ) : loadError ? (
+            <div className="space-y-3">
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">
+                {loadError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setReloadKey((k) => k + 1)}
+                className="text-xs font-bold text-zinc-900 underline cursor-pointer"
+              >
+                Try again
+              </button>
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState
+              title="The menu is being set up"
+              description="This restaurant has not published any dishes yet. Please check back soon or ask the staff."
+            />
+          ) : (
+            <>
+              {specials.length > 0 && (
+                <section className="space-y-2.5">
+                  {sectionHeader("Today's Special", vegBadge)}
+                  <div className="space-y-2.5">
+                    {specials.slice(0, 4).map((item) => (
+                      <FoodCard key={item.id} item={item} displayMode="popular" />
+                    ))}
+                  </div>
+                </section>
               )}
-            </section>
-          )}
 
-          {/* Section: Popular Items */}
-          {config.sections?.showPopularItems !== false && (
-            <section className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-bold text-zinc-900 tracking-tight">
-                    Popular Items
-                  </h3>
-                  {isVegMode && (
-                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      Veg Only
-                    </span>
-                  )}
-                </div>
-                <Link
-                  to="/user/menu"
-                  className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition-colors"
-                >
-                  View all
-                </Link>
-              </div>
-
-              {loading ? (
-                <div className="space-y-2.5">
-                  <Skeleton className="h-20 rounded-2xl" />
-                  <Skeleton className="h-20 rounded-2xl" />
-                  <Skeleton className="h-20 rounded-2xl" />
-                  <Skeleton className="h-20 rounded-2xl" />
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {displayedItems.slice(0, 8).map((item) => (
-                    <FoodCard key={item.id} item={item} displayMode="popular" />
-                  ))}
-                </div>
+              {fromMenu.length > 0 && (
+                <section className="space-y-2.5">
+                  {sectionHeader('From the Menu', specials.length === 0 ? vegBadge : null)}
+                  <div className="space-y-2.5">
+                    {fromMenu.map((item) => (
+                      <FoodCard key={item.id} item={item} displayMode="popular" />
+                    ))}
+                  </div>
+                </section>
               )}
-            </section>
+
+              {specials.length === 0 && fromMenu.length === 0 && (
+                <EmptyState
+                  title="No veg dishes to show"
+                  description="Turn off Veg Mode to see the full menu."
+                  actionLabel="Show everything"
+                  onAction={() => toggleDietaryPreference('veg_only')}
+                />
+              )}
+            </>
           )}
         </div>
 
-        {/* Bottom Navigation seamlessly inside the mobile card */}
         <BottomNav />
       </div>
     </div>
