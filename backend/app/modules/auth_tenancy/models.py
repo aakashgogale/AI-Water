@@ -20,18 +20,29 @@ class StaffUserBase(BaseModel):
 
 class StaffUserCreate(BaseModel):
     email: EmailStr
-    password: str
-    name: str
+    password: str = Field(min_length=6, max_length=128)
+    name: str = Field(min_length=1, max_length=80)
     role: UserRole = UserRole.STAFF
-    cafe_id: str
+    cafe_id: Optional[str] = None
+
+
+class StaffUserUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    role: Optional[UserRole] = None
+    is_active: Optional[bool] = None
+    phone: Optional[str] = Field(default=None, max_length=20)
+
+
+class PasswordResetRequest(BaseModel):
+    password: str = Field(min_length=6, max_length=128)
 
 
 class OwnerRegisterRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=6, description="Password (at least 6 characters)")
-    name: str = Field(description="Owner full name")
+    password: str = Field(min_length=6, max_length=128, description="Password (at least 6 characters)")
+    name: str = Field(min_length=1, max_length=80, description="Owner full name")
     phone: Optional[str] = None
-    cafe_name: str = Field(description="Name of the restaurant or cafe")
+    cafe_name: str = Field(min_length=2, max_length=120, description="Name of the restaurant or cafe")
     cafe_slug: Optional[str] = None
     business_type: Optional[str] = Field(default="restaurant", description="Type: restaurant, cafe, qsr, bakery, bar, cloud_kitchen")
     cuisine: Optional[str] = Field(default="Multi-Cuisine", description="Cuisine specialty")
@@ -58,6 +69,8 @@ class StaffUserResponse(BaseModel):
     role: UserRole
     cafe_id: str
     is_active: bool
+    phone: Optional[str] = None
+    created_at: Optional[datetime] = None
 
 
 class TokenResponse(BaseModel):

@@ -1,9 +1,10 @@
-from typing import Any, Dict, List, Optional
-from bson import ObjectId
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pymongo.errors import DuplicateKeyError
 from app.database import get_database
-from app.modules.auth_tenancy.dependencies import get_current_user, get_customer_session, require_roles
+from app.modules.auth_tenancy.dependencies import get_customer_session, require_roles
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
+from app.modules.cafes.public import public_storefront, resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
 from app.modules.menu.models import (
     DealCreate,
@@ -14,63 +15,38 @@ from app.modules.menu.models import (
     MenuItemResponse,
     MenuItemUpdate,
 )
-from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository
+from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository, hidden_category_names
+from app.modules.menu.serializers import normalize_doc_id, normalize_item, normalize_public_item
 
 router = APIRouter(prefix="/v1", tags=["Menu & Deals"])
 
 
 @router.get("/public/menu")
 async def get_public_menu(
-    cafe_slug: Optional[str] = Query(None, description="Cafe slug identifier"),
-    cafe_id: Optional[str] = Query(None, description="Cafe ID identifier"),
+    cafe_slug: Optional[str] = Query(None, max_length=80, description="Cafe slug identifier"),
+    cafe_id: Optional[str] = Query(None, max_length=64, description="Cafe ID identifier"),
     db=Depends(get_database),
 ):
-    """
-    Public menu query for Diner mobile web ordering.
-    Looks up cafe by slug (e.g. 'crsuh-coffe' or 'the-good-food-house') or latest active cafe,
-    and returns its active categories, published menu items, and active deals.
-    """
-    cafe = None
-    if cafe_slug:
-        cafe = await db.cafes.find_one({"slug": cafe_slug.lower().strip()})
-    if not cafe and cafe_id:
-        try:
-            oid = ObjectId(cafe_id) if ObjectId.is_valid(cafe_id) else None
-            if oid:
-                cafe = await db.cafes.find_one({"_id": oid})
-        except Exception:
-            pass
-    if not cafe:
-        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
-        if not cafe:
-            return {"cafe_id": "", "cafe_name": "Cafe", "categories": [], "items": [], "deals": []}
-
+    """Public menu for diner mobile web: the cafe's active categories, published items and live deals."""
+    cafe = await resolve_public_cafe(db, cafe_slug, cafe_id)
     cid = str(cafe["_id"])
-    menu_repo = MenuRepository(db)
-    cat_repo = MenuCategoryRepository(db)
-    deal_repo = DealRepository(db)
 
-    items = await menu_repo.get_published_menu(cid)
-    categories = await cat_repo.get_categories(cid)
-    deals = await deal_repo.get_active_deals(cid)
-
-    for i in items:
-        i["id"] = str(i.pop("_id", i.get("id", "")))
-        i["price"] = round(i.get("price_paise", 0) / 100, 2)
-        i["isVeg"] = i.get("dietary") == "veg" or "veg" in (i.get("dietary_tags") or [])
-        i["isPopular"] = i.get("is_promoted", False)
-    for c in categories:
-        c["id"] = str(c.pop("_id", c.get("id", "")))
-    for d in deals:
-        d["id"] = str(d.pop("_id", d.get("id", "")))
+    items = await MenuRepository(db).get_published_menu(cid)
+    categories = await MenuCategoryRepository(db).get_categories(cid)
+    deals = await DealRepository(db).get_active_deals(cid)
+    hidden = await hidden_category_names(db, cid)
+    items = [i for i in items if (i.get("category") or "").strip().lower() not in hidden]
 
     return {
         "cafe_id": cid,
         "cafe_name": cafe.get("name"),
         "cafe_slug": cafe.get("slug"),
-        "categories": categories,
-        "items": items,
-        "deals": deals,
+        "is_accepting_orders": cafe.get("is_accepting_orders", True),
+        "tagline": cafe.get("tagline"),
+        "storefront": public_storefront(cafe),
+        "categories": [normalize_doc_id(c) for c in categories],
+        "items": [normalize_public_item(i) for i in items],
+        "deals": [normalize_doc_id(d) for d in deals],
     }
 
 
@@ -80,27 +56,16 @@ async def get_menu(
     db=Depends(get_database),
 ):
     """Customer manual menu view (fallback). Shows published categories, items, and active deals."""
-    menu_repo = MenuRepository(db)
-    cat_repo = MenuCategoryRepository(db)
-    deal_repo = DealRepository(db)
-
-    items = await menu_repo.get_published_menu(session.cafe_id)
-    categories = await cat_repo.get_categories(session.cafe_id)
-    deals = await deal_repo.get_active_deals(session.cafe_id)
-
-    for i in items:
-        i["id"] = str(i.pop("_id", i.get("id", "")))
-    for c in categories:
-        c["id"] = str(c.pop("_id", c.get("id", "")))
-    for d in deals:
-        d["id"] = str(d.pop("_id", d.get("id", "")))
+    items = await MenuRepository(db).get_published_menu(session.cafe_id)
+    categories = await MenuCategoryRepository(db).get_categories(session.cafe_id)
+    deals = await DealRepository(db).get_active_deals(session.cafe_id)
 
     return {
         "cafe_id": session.cafe_id,
         "table_number": session.table_number,
-        "categories": categories,
-        "items": items,
-        "deals": deals,
+        "categories": [normalize_doc_id(c) for c in categories],
+        "items": [normalize_item(i) for i in items],
+        "deals": [normalize_doc_id(d) for d in deals],
     }
 
 
@@ -111,14 +76,11 @@ async def create_menu_item(
     db=Depends(get_database),
 ):
     menu_repo = MenuRepository(db)
-    cafe_repo = CafeRepository(db)
-
     item_id = await menu_repo.create_item(current_user.cafe_id, data.model_dump())
-    await cafe_repo.bump_cache_version(current_user.cafe_id)
+    await CafeRepository(db).bump_cache_version(current_user.cafe_id)
 
     item_doc = await menu_repo.get_item(current_user.cafe_id, item_id)
-    item_doc["id"] = str(item_doc["_id"])
-    return MenuItemResponse(**item_doc)
+    return MenuItemResponse(**normalize_item(item_doc))
 
 
 @router.patch("/menu/items/{item_id}", response_model=MenuItemResponse)
@@ -129,21 +91,17 @@ async def update_menu_item(
     db=Depends(get_database),
 ):
     menu_repo = MenuRepository(db)
-    cafe_repo = CafeRepository(db)
 
     upd_dict = updates.model_dump(exclude_unset=True)
     if not upd_dict:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No update fields specified")
 
-    success = await menu_repo.update_item(current_user.cafe_id, item_id, upd_dict)
-    if not success:
+    if not await menu_repo.update_item(current_user.cafe_id, item_id, upd_dict):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
 
-    await cafe_repo.bump_cache_version(current_user.cafe_id)
-
+    await CafeRepository(db).bump_cache_version(current_user.cafe_id)
     updated_doc = await menu_repo.get_item(current_user.cafe_id, item_id)
-    updated_doc["id"] = str(updated_doc["_id"])
-    return MenuItemResponse(**updated_doc)
+    return MenuItemResponse(**normalize_item(updated_doc))
 
 
 @router.post("/menu/categories", response_model=MenuCategoryResponse)
@@ -155,8 +113,7 @@ async def create_category(
     cat_repo = MenuCategoryRepository(db)
     cat_id = await cat_repo.create_category(current_user.cafe_id, data.model_dump())
     cat_doc = await cat_repo.find_by_id(current_user.cafe_id, cat_id)
-    cat_doc["id"] = str(cat_doc["_id"])
-    return MenuCategoryResponse(**cat_doc)
+    return MenuCategoryResponse(**normalize_doc_id(cat_doc))
 
 
 @router.post("/menu/deals", response_model=DealResponse)
@@ -166,7 +123,33 @@ async def create_deal(
     db=Depends(get_database),
 ):
     deal_repo = DealRepository(db)
-    deal_id = await deal_repo.insert_one(current_user.cafe_id, data.model_dump())
+    try:
+        deal_id = await deal_repo.insert_one(current_user.cafe_id, data.model_dump())
+    except DuplicateKeyError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"A deal with code '{data.code}' already exists")
     deal_doc = await deal_repo.find_by_id(current_user.cafe_id, deal_id)
-    deal_doc["id"] = str(deal_doc["_id"])
-    return DealResponse(**deal_doc)
+    return DealResponse(**normalize_doc_id(deal_doc))
+
+
+@router.get("/public/cafe-info")
+async def get_public_cafe_info(
+    cafe_slug: str = Query(..., min_length=1, max_length=80),
+    table_number: Optional[str] = Query(None, max_length=10),
+    db=Depends(get_database),
+):
+    """What the diner welcome screen shows: the real cafe identity and whether the table in the link exists."""
+    cafe = await resolve_public_cafe(db, cafe_slug)
+    table_valid: Optional[bool] = None
+    if table_number:
+        table = await db.tables.find_one({"cafe_id": str(cafe["_id"]), "number": table_number.strip()}, {"is_active": 1})
+        table_valid = bool(table and table.get("is_active", True))
+    return {
+        "cafe_name": cafe.get("name"),
+        "cafe_slug": cafe.get("slug"),
+        "tagline": cafe.get("tagline"),
+        "cuisine": cafe.get("cuisine"),
+        "is_accepting_orders": cafe.get("is_accepting_orders", True),
+        "table_number": table_number.strip() if table_number else None,
+        "table_valid": table_valid,
+        "storefront": public_storefront(cafe),
+    }

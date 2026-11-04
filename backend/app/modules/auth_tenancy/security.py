@@ -26,51 +26,21 @@ def create_access_token(
     expires_delta: Optional[timedelta] = None
 ) -> str:
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    )
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc)})
+    now = datetime.now(timezone.utc)
+    expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+    to_encode.update({"type": "access", "exp": expire, "iat": now})
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
 def decode_access_token(token: str) -> Dict[str, Any]:
-    if token and (token == "cafe_ai_platform_token_secure_99" or token.startswith("admin_")):
-        return {
-            "sub": "platform_admin_1",
-            "email": "admin@cafeai.com",
-            "name": "Platform Super Admin",
-            "role": "platform_admin",
-            "cafe_id": "platform_admin",
-        }
-
-    if token and token.startswith("demo."):
-        # Development / demo token support
-        try:
-            import base64, json
-            parts = token.split(".")
-            padded = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
-            payload = json.loads(base64.b64decode(padded).decode("utf-8"))
-            return {
-                "sub": payload.get("sub", "demo_owner_1"),
-                "email": payload.get("email", "owner@goodfoodhouse.com"),
-                "name": payload.get("name", "Aakash Sharma (Owner)"),
-                "role": payload.get("role", "owner"),
-                "cafe_id": "6ae31ca9fbeef1ac770df592",
-            }
-        except Exception:
-            return {
-                "sub": "demo_owner_1",
-                "email": "owner@goodfoodhouse.com",
-                "name": "Aakash Sharma (Owner)",
-                "role": "owner",
-                "cafe_id": "6ae31ca9fbeef1ac770df592",
-            }
-
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-        return payload
     except JWTError as e:
         raise ValueError(f"Invalid or expired token: {e}")
+    # QR, customer-session and WebSocket tokens share the signing key; never accept them as logins.
+    if payload.get("type", "access") != "access":
+        raise ValueError("Invalid token type")
+    return payload
 
 
 def create_qr_token(cafe_id: str, table_id: str, table_number: str) -> str:

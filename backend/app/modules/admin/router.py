@@ -1,40 +1,63 @@
-from datetime import datetime, timezone
 import re
+import secrets
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-import uuid
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from app.database import get_database
+from app.modules.admin import analytics
 from app.modules.admin.models import (
     AdminCafeCreate,
     AdminCafeResponse,
     AdminCafeUpdate,
-    AdminCategoryUpdate,
+    AdminCustomerUpdate,
     AdminMarkPaidRequest,
+    AdminOrderList,
+    AdminOrderStatusRequest,
     AdminOrderSummary,
-    AdminTableUpdate,
     CafeStatus,
-    DashboardOverview,
-    ReportSummary,
-    StaffCallResponse,
-    StaffCallStatus,
 )
-from app.modules.admin.repository import AdminCafeRepository, StaffCallRepository
-from app.modules.auth_tenancy.dependencies import get_current_user, require_roles
+from app.modules.admin.repository import AdminCafeRepository
+from app.modules.admin.scope import ensure_same_tenant, resolve_scope
+from app.modules.auth_tenancy.dependencies import invalidate_account_cache, require_platform_admin, require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
-from app.modules.auth_tenancy.security import create_qr_token, hash_password
-from app.modules.cafes.models import TableResponse
-from app.modules.cafes.repository import CafeRepository, TableRepository
-from app.modules.menu.models import MenuCategoryResponse, MenuItemResponse
+from app.modules.auth_tenancy.security import hash_password
+from app.modules.bills.service import BillService, render_bill_html
+from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
+from app.modules.cafes.public import table_qr_url
+from app.modules.cafes.repository import CafeRepository
+from app.modules.cart.repository import CartRepository
+from app.modules.menu.repository import MenuRepository
 from app.modules.orders.models import OrderResponse, OrderStatus, PaymentStatus, StatusHistoryEntry
+from app.modules.orders.repository import OrderRepository
+from app.modules.orders.service import OrderService, normalize_utr, make_order_no
+from app.modules.platform.service import audit, get_plan_by_key, oid, resolve_commission_rate
 from app.modules.realtime.event_bus import EventBus
+from app.timeutil import parse_range
 
 router = APIRouter(prefix="/v1/admin", tags=["Admin Platform"])
 
+ORDER_ACCESS = (UserRole.OWNER, UserRole.STAFF, UserRole.PLATFORM_ADMIN)
+PENDING_STATES = {"pending", "pending_approval"}
 
-def _to_oid(val: str):
-    return ObjectId(val) if ObjectId.is_valid(val) else val
+
+# ----------------------------------------------------------------------------- helpers
+
+def _cafe_status(cafe: Dict[str, Any]) -> CafeStatus:
+    raw = str(
+        cafe.get("platform_status")
+        or cafe.get("status")
+        or ("approved" if cafe.get("platform_is_active", False) else "pending_approval")
+    ).lower()
+    if raw == "pending":
+        raw = "pending_approval"
+    try:
+        return CafeStatus(raw)
+    except ValueError:
+        return CafeStatus.PENDING_APPROVAL
 
 
 def _build_cafe_response(
@@ -42,33 +65,25 @@ def _build_cafe_response(
     owner: Optional[Dict[str, Any]] = None,
     metrics: Optional[Dict[str, Any]] = None,
 ) -> AdminCafeResponse:
-    cid = str(cafe["_id"])
     m = metrics or {}
-    status_str = cafe.get("platform_status") or cafe.get("status") or ("approved" if cafe.get("platform_is_active", False) else "pending_approval")
-    try:
-        c_status = CafeStatus(status_str.lower())
-    except ValueError:
-        c_status = CafeStatus.PENDING_APPROVAL
-
-    resolved_owner_name = owner.get("name") if owner else cafe.get("owner_name")
     resolved_email = owner.get("email") if owner else (cafe.get("owner_email") or cafe.get("email"))
     resolved_phone = owner.get("phone") if owner else (cafe.get("owner_phone") or cafe.get("phone"))
-    rev_paise = m.get("total_revenue_paise", cafe.get("total_revenue_paise", 0))
+    rev_paise = int(m.get("total_revenue_paise", cafe.get("total_revenue_paise", 0)))
 
     return AdminCafeResponse(
-        id=cid,
+        id=str(cafe["_id"]),
         name=cafe.get("name", ""),
         slug=cafe.get("slug", ""),
         business_type=cafe.get("business_type", "restaurant"),
         cuisine=cafe.get("cuisine", "Multi-Cuisine"),
         tagline=cafe.get("tagline"),
-        owner_name=resolved_owner_name,
+        owner_name=owner.get("name") if owner else cafe.get("owner_name"),
         owner_email=resolved_email,
         owner_phone=resolved_phone,
         phone=resolved_phone,
         email=resolved_email,
         plan=cafe.get("plan", "free"),
-        status=c_status,
+        status=_cafe_status(cafe),
         platform_is_active=cafe.get("platform_is_active", True),
         commission_rate=float(cafe.get("commission_rate", 5.0)),
         city=cafe.get("city"),
@@ -83,144 +98,220 @@ def _build_cafe_response(
         total_orders=m.get("total_orders", 0),
         total_revenue_paise=rev_paise,
         total_gmv=round(rev_paise / 100, 2),
+        active_tables_now=m.get("active_tables_now", 0),
+        is_accepting_orders=cafe.get("is_accepting_orders", True),
         created_at=cafe.get("created_at"),
         updated_at=cafe.get("updated_at"),
     )
 
 
-# 1. Platform Dashboard Overview
+async def _cafe_detail(db, cafe_id: str) -> AdminCafeResponse:
+    repo = AdminCafeRepository(db)
+    cafe = await repo.get_cafe_by_id(cafe_id)
+    if not cafe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
+    cid = str(cafe["_id"])
+    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
+    metrics = await repo.get_cafe_metrics(cid)
+    active = (await repo.active_tables_by_cafe([cid])).get(cid, 0)
+    response = _build_cafe_response(cafe, owner=owner, metrics={**metrics, "active_tables_now": active})
+
+    tables = await db.tables.find({"cafe_id": cid}).to_list(length=500)
+    occupied = {
+        str(o["_id"]) for o in await db.orders.aggregate([
+            {"$match": {"cafe_id": cid, "order_status": {"$in": ["awaiting_payment", "new", "preparing", "ready", "served"]}}},
+            {"$group": {"_id": "$table_number"}},
+        ]).to_list(length=500)
+    }
+    tables.sort(key=lambda t: (len(str(t.get("number"))), str(t.get("number"))))
+    response.tables = [
+        {
+            "id": str(t["_id"]),
+            "name": t.get("name") or f"Table {t.get('number')}",
+            "number": str(t.get("number")),
+            "capacity": t.get("capacity", 4),
+            "section": t.get("section", "Main Floor"),
+            "is_active": t.get("is_active", True),
+            "status": "occupied" if str(t.get("number")) in occupied else "free",
+            "qr_url": table_qr_url(cafe.get("slug"), t.get("number")),
+        }
+        for t in tables
+    ]
+    staff = await db.staff_users.find({"cafe_id": cid}, {"hashed_password": 0}).to_list(length=200)
+    response.staff = [
+        {"id": str(s["_id"]), "name": s.get("name"), "role": s.get("role"), "phone": s.get("phone"), "email": s.get("email"), "is_active": s.get("is_active", True)}
+        for s in staff
+    ]
+    return response
+
+
+async def _apply_cafe_state(db, cafe_id: str, target: CafeStatus) -> None:
+    """Single place that flips a cafe's lifecycle state and keeps its staff logins in sync."""
+    approved = target == CafeStatus.APPROVED
+    await AdminCafeRepository(db).update_cafe(
+        cafe_id,
+        {
+            "platform_status": target.value,
+            "status": target.value,
+            "platform_is_active": approved,
+            "is_active": approved,
+        },
+    )
+    await db.staff_users.update_many(
+        {"cafe_id": cafe_id},
+        {"$set": {"is_active": approved, "status": target.value if not approved else "approved"}},
+    )
+    invalidate_account_cache()
+    analytics.reset_overview_cache()
+
+
+async def _transition_cafe(
+    db, actor: StaffUserResponse, cafe_id: str, target: CafeStatus, allowed_from: set, action: str
+) -> AdminCafeResponse:
+    cafe = await AdminCafeRepository(db).get_cafe_by_id(cafe_id)
+    if not cafe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
+    current = _cafe_status(cafe).value
+    if current not in allowed_from:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot {action} a cafe that is {current.replace('_', ' ')}",
+        )
+    await _apply_cafe_state(db, str(cafe["_id"]), target)
+    await audit(db, actor, f"cafe.{action}", "cafe", str(cafe["_id"]), {"from": current, "to": target.value})
+    return await _cafe_detail(db, str(cafe["_id"]))
+
+
+def _summarize_order(o: Dict[str, Any], cafe_name: Optional[str]) -> AdminOrderSummary:
+    payments = o.get("payments") or []
+    items = [
+        {**i, "price": round(i.get("unit_price_paise", 0) / 100, 2)}
+        for i in (o.get("items") or [])
+    ]
+    return AdminOrderSummary(
+        id=str(o["_id"]),
+        order_no=o.get("order_no") or make_order_no(o["_id"]),
+        cafe_id=o.get("cafe_id", ""),
+        cafe_name=cafe_name or "Unknown Cafe",
+        table_number=str(o.get("table_number", "")),
+        order_status=str(o.get("order_status", "")),
+        payment_status=str(o.get("payment_status", "")),
+        payment_method=(payments[-1].get("method") if payments else None) or o.get("payment_method"),
+        utr_number=next((p.get("utr") for p in reversed(payments) if p.get("utr")), None),
+        items=items,
+        items_summary=", ".join(f"{i.get('quantity', 1)}x {i.get('name', '')}" for i in items),
+        subtotal_paise=int(o.get("subtotal_paise", 0)),
+        discount_paise=int(o.get("discount_paise", 0)),
+        tax_paise=int(o.get("tax_paise", 0)),
+        service_charge_paise=int(o.get("service_charge_paise", 0)),
+        total_paise=int(o.get("total_paise", 0)),
+        payments=payments,
+        notes=o.get("special_instructions"),
+        customer_name=o.get("customer_name"),
+        customer_phone=o.get("customer_phone"),
+        created_at=o.get("created_at", datetime.now(timezone.utc)),
+        updated_at=o.get("updated_at"),
+    )
+
+
+def _order_service(db) -> OrderService:
+    return OrderService(
+        order_repo=OrderRepository(db),
+        cart_repo=CartRepository(db),
+        menu_repo=MenuRepository(db),
+        cafe_repo=CafeRepository(db),
+    )
+
+
+async def _load_order(db, user: StaffUserResponse, order_id: str) -> Dict[str, Any]:
+    if not ObjectId.is_valid(order_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    return ensure_same_tenant(user, await db.orders.find_one({"_id": ObjectId(order_id)}), "Order")
+
+
+# ----------------------------------------------------------------------------- overview
+
 @router.get("/overview")
 async def get_dashboard_overview(
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
     db=Depends(get_database),
 ):
-    """Platform / Cafe dashboard stats (gross sales, orders today, active orders, open calls)."""
+    """Platform dashboard for admins; today's cafe numbers (IST business day) for owners and staff."""
     if current_user.role == UserRole.PLATFORM_ADMIN:
-        admin_repo = AdminCafeRepository(db)
-        stats = await admin_repo.get_dashboard_overview()
-        return stats
-
-    # Cafe-specific overview for Restaurant Owner / Staff
-    cafe_id = current_user.cafe_id
-    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    
-    # Orders today
-    today_orders = await db.orders.find({
-        "cafe_id": cafe_id,
-        "created_at": {"$gte": today_start}
-    }).to_list(length=1000)
-
-    gross_sales = sum(o.get("total_paise", 0) for o in today_orders if o.get("order_status") != "cancelled")
-    collected = sum(o.get("total_paise", 0) for o in today_orders if o.get("payment_status") == "paid")
-    outstanding = gross_sales - collected
-
-    # Active breakdown
-    active_cursor = db.orders.find({
-        "cafe_id": cafe_id,
-        "order_status": {"$in": ["new", "preparing", "ready", "served", "awaiting_payment"]}
-    })
-    active_orders = await active_cursor.to_list(length=500)
-    
-    active_map = {"new": 0, "preparing": 0, "ready": 0, "served": 0, "awaiting_payment": 0}
-    for o in active_orders:
-        st = o.get("order_status", "new")
-        if st in active_map:
-            active_map[st] += 1
-
-    open_calls = await db.staff_calls.count_documents({"cafe_id": cafe_id, "status": "open"})
-    avg_val = int(gross_sales / max(1, len(today_orders))) if today_orders else 0
-
-    return {
-        "gross_sales_paise": gross_sales,
-        "orders": len(today_orders),
-        "collected_paise": collected,
-        "outstanding_paise": max(0, outstanding),
-        "avg_order_value_paise": avg_val,
-        "avg_prep_minutes": 12,
-        "cancelled": sum(1 for o in today_orders if o.get("order_status") == "cancelled"),
-        "active": active_map,
-        "payments_to_verify": sum(1 for o in today_orders if o.get("payment_status") == "verification_required"),
-        "open_calls": open_calls,
-        "total_revenue_today_paise": gross_sales,
-        "total_orders_today": len(today_orders),
-    }
+        return await analytics.platform_overview(db)
+    return await analytics.cafe_overview(db, current_user.cafe_id)
 
 
-# 2. List all cafes with pagination
+# ----------------------------------------------------------------------------- cafes (platform admin)
+
 @router.get("/cafes", response_model=List[AdminCafeResponse])
 async def list_cafes(
-    status: Optional[str] = Query(None, description="Filter by status: pending, approved, suspended, rejected, all"),
-    plan: Optional[str] = Query(None, description="Filter by subscription plan"),
-    q: Optional[str] = Query(None, description="Search cafes by name, slug, email, phone, city"),
+    response: Response,
+    status_filter: Optional[str] = Query(None, alias="status", description="pending, approved, suspended, rejected or all"),
+    plan: Optional[str] = Query(None),
+    q: Optional[str] = Query(None, max_length=100),
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    limit: int = Query(100, ge=1, le=200),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """List all cafes with pagination, enriched with owner contact info and metrics."""
+    """Cafes enriched with owner contact info and metrics. Total match count is in X-Total-Count."""
     admin_repo = AdminCafeRepository(db)
-    cafes = await admin_repo.get_all_cafes(
-        status_filter=status,
-        plan_filter=plan,
-        search=q,
-        skip=skip,
-        limit=limit,
-    )
+    cafes = await admin_repo.get_all_cafes(status_filter=status_filter, plan_filter=plan, search=q, skip=skip, limit=limit)
     if not cafes:
+        response.headers["X-Total-Count"] = "0"
         return []
 
     cafe_ids = [str(c["_id"]) for c in cafes]
-
-    # Batch query owners
-    owners_cursor = db.staff_users.find({"cafe_id": {"$in": cafe_ids}, "role": UserRole.OWNER.value})
-    owners_list = await owners_cursor.to_list(length=len(cafe_ids))
-    owners_map = {str(o["cafe_id"]): o for o in owners_list}
-
-    # Batch query metrics
+    owners = await db.staff_users.find({"cafe_id": {"$in": cafe_ids}, "role": UserRole.OWNER.value}).to_list(length=len(cafe_ids) * 2)
+    owners_map = {str(o["cafe_id"]): o for o in owners}
     metrics_map = await admin_repo.get_batch_cafe_metrics(cafe_ids)
+    active_map = await admin_repo.active_tables_by_cafe(cafe_ids)
 
+    response.headers["X-Total-Count"] = str(await admin_repo.count_matching(status_filter, plan, q))
     return [
         _build_cafe_response(
             c,
             owner=owners_map.get(str(c["_id"])),
-            metrics=metrics_map.get(str(c["_id"])),
+            metrics={**metrics_map.get(str(c["_id"]), {}), "active_tables_now": active_map.get(str(c["_id"]), 0)},
         )
         for c in cafes
     ]
 
 
-# 3. Register new cafe by admin
 @router.post("/cafes", response_model=AdminCafeResponse, status_code=status.HTTP_201_CREATED)
 async def create_cafe(
     data: AdminCafeCreate,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """Register new cafe by admin (creates cafe + owner account + default tables)."""
+    """Registers a cafe on behalf of an owner: approved immediately, with tables, starter menu and owner login."""
     clean_email = data.owner_email.lower().strip()
-    existing_user = await db.staff_users.find_one({"email": clean_email})
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"An account with email '{clean_email}' already exists",
-        )
+    if await db.staff_users.find_one({"email": clean_email}, {"_id": 1}):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"An account with email '{clean_email}' already exists")
+    plan_key = data.plan.lower().strip()
+    if not await get_plan_by_key(db, plan_key):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown plan '{data.plan}'")
 
-    cafe_repo = CafeRepository(db)
-    table_repo = TableRepository(db)
-
-    # Unique slug generation
-    base_slug = re.sub(r"[^a-z0-9]+", "-", data.name.lower()).strip("-") or "cafe"
-    slug = base_slug
-    counter = 1
-    while await cafe_repo.get_by_slug(slug):
-        slug = f"{base_slug}-{counter}"
-        counter += 1
-
-    now = datetime.now(timezone.utc)
+    password = data.owner_password or secrets.token_urlsafe(9)
     cafe_doc = {
         "name": data.name.strip(),
-        "slug": slug,
-        "upi_id": "cafe@upi",
+        "slug": await unique_slug(db, data.name),
+        "business_type": data.business_type.strip().lower(),
+        "cuisine": data.cuisine,
+        "tagline": data.tagline or f"{data.name.strip()} - Cafe & Dine-in",
+        "owner_name": data.owner_name.strip(),
+        "owner_email": clean_email,
+        "email": clean_email,
+        "phone": data.owner_phone,
+        "address": data.address,
+        "city": data.city,
+        "fssai_no": data.fssai_no,
+        "gstin": data.gstin,
+        "upi_id": data.upi_id or "cafe@upi",
+        "bank_name": data.bank_name,
+        "opening_time": data.opening_time or "10:00 AM",
+        "closing_time": data.closing_time or "11:00 PM",
         "payment_mode": "pay_now",
         "upsell_level": "normal",
         "tax_config": {
@@ -230,86 +321,59 @@ async def create_cafe(
             "is_composition_scheme": False,
             "gstin": data.gstin,
         },
-        "auto_expire_unpaid_minutes": 15,
-        "phone": data.owner_phone,
-        "address": data.address,
-        "city": data.city,
-        "currency": "INR",
-        "plan": data.plan,
+        "plan": plan_key,
         "platform_status": CafeStatus.APPROVED.value,
+        "status": CafeStatus.APPROVED.value,
         "platform_is_active": True,
-        "commission_rate": data.commission_rate,
-        "fssai_no": data.fssai_no,
-        "gstin": data.gstin,
-        "owner_name": data.owner_name.strip(),
-        "owner_email": clean_email,
-        "created_at": now,
-        "updated_at": now,
     }
-
-    cafe_id = await cafe_repo.create(cafe_doc)
-
-    # Create initial tables (1 to tables_count)
-    for t_num in range(1, data.tables_count + 1):
-        await table_repo.create_table(
-            cafe_id,
-            {
-                "number": str(t_num),
-                "name": f"Table {t_num}",
-                "capacity": 4,
-                "is_active": True,
-            },
-        )
-
-    # Create Owner staff user
-    owner_doc = {
-        "email": clean_email,
-        "name": data.owner_name.strip(),
-        "hashed_password": hash_password(data.owner_password),
-        "role": UserRole.OWNER.value,
-        "cafe_id": cafe_id,
-        "phone": data.owner_phone,
-        "is_active": True,
-        "created_at": now,
-    }
-    await db.staff_users.insert_one(owner_doc)
-
-    created_cafe = await cafe_repo.get_by_id(cafe_id)
-    return _build_cafe_response(
-        created_cafe,
-        owner=owner_doc,
-        metrics={"tables_count": data.tables_count, "total_orders": 0, "total_revenue_paise": 0},
+    cafe_doc["commission_rate"] = (
+        data.commission_rate if data.commission_rate is not None else await resolve_commission_rate(db, plan_key)
     )
 
+    cafe_id = await provision_cafe(db, cafe_doc, data.tables_count)
+    try:
+        await db.staff_users.insert_one({
+            "email": clean_email,
+            "name": data.owner_name.strip(),
+            "hashed_password": hash_password(password),
+            "role": UserRole.OWNER.value,
+            "cafe_id": cafe_id,
+            "phone": data.owner_phone,
+            "is_active": True,
+            "status": "approved",
+            "created_at": datetime.now(timezone.utc),
+        })
+    except Exception as exc:
+        await rollback_cafe(db, cafe_id)
+        if isinstance(exc, DuplicateKeyError):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="An account with this email already exists")
+        raise
 
-# 4. Get single cafe details
+    await audit(db, current_user, "cafe.create", "cafe", cafe_id, {"plan": plan_key})
+    analytics.reset_overview_cache()
+    detail = await _cafe_detail(db, cafe_id)
+    if not data.owner_password:
+        detail.temporary_password = password  # shown once so the admin can hand it to the owner
+    return detail
+
+
 @router.get("/cafes/{cafe_id}", response_model=AdminCafeResponse)
 async def get_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """Get single cafe details with full operational and owner info."""
-    admin_repo = AdminCafeRepository(db)
-    cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    if not cafe:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
-
-    cid = str(cafe["_id"])
-    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
-    metrics = await admin_repo.get_cafe_metrics(cid)
-    return _build_cafe_response(cafe, owner=owner, metrics=metrics)
+    return await _cafe_detail(db, cafe_id)
 
 
-# 5. Update cafe
 @router.patch("/cafes/{cafe_id}", response_model=AdminCafeResponse)
 async def update_cafe(
     cafe_id: str,
     updates: AdminCafeUpdate,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """Update cafe subscription plan, platform status, or commission rate."""
+    """Change a cafe's plan, commission rate or lifecycle state."""
     admin_repo = AdminCafeRepository(db)
     cafe = await admin_repo.get_cafe_by_id(cafe_id)
     if not cafe:
@@ -319,732 +383,304 @@ async def update_cafe(
     if not update_dict:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update")
 
-    # Map status to platform_status in DB
-    if "status" in update_dict and update_dict["status"] is not None:
-        status_val = update_dict.pop("status")
-        update_dict["platform_status"] = status_val.value if isinstance(status_val, CafeStatus) else status_val
+    target_status = update_dict.pop("status", None)
+    active_flag = update_dict.pop("platform_is_active", None)
+    if "plan" in update_dict:
+        update_dict["plan"] = update_dict["plan"].lower().strip()
+        if not await get_plan_by_key(db, update_dict["plan"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown plan '{updates.plan}'")
+    if update_dict:
+        await admin_repo.update_cafe(str(cafe["_id"]), update_dict)
 
-    await admin_repo.update_cafe(cafe_id, update_dict)
-    updated_cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    cid = str(updated_cafe["_id"])
-    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
-    metrics = await admin_repo.get_cafe_metrics(cid)
-    return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
+    if target_status is not None:
+        await _apply_cafe_state(db, str(cafe["_id"]), CafeStatus(target_status))
+    elif active_flag is not None:
+        await _apply_cafe_state(db, str(cafe["_id"]), CafeStatus.APPROVED if active_flag else CafeStatus.SUSPENDED)
+
+    await audit(db, current_user, "cafe.update", "cafe", str(cafe["_id"]), updates.model_dump(exclude_unset=True, mode="json"))
+    analytics.reset_overview_cache()
+    return await _cafe_detail(db, str(cafe["_id"]))
 
 
-# 6. Approve cafe onboarding
 @router.post("/cafes/{cafe_id}/approve", response_model=AdminCafeResponse)
 async def approve_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """Approve cafe onboarding (sets platform_status=approved, platform_is_active=True and activates owner account)."""
-    admin_repo = AdminCafeRepository(db)
-    cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    if not cafe:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
-
-    cid = str(cafe["_id"])
-    await admin_repo.update_cafe(
-        cid,
-        {
-            "platform_status": CafeStatus.APPROVED.value,
-            "status": CafeStatus.APPROVED.value,
-            "platform_is_active": True,
-            "is_active": True,
-        },
-    )
-    # Activate owner & staff in MongoDB so they can log in
-    await db.staff_users.update_many(
-        {"cafe_id": cid},
-        {"$set": {"is_active": True, "status": "approved"}},
+    """Approves onboarding (or re-activates a suspended/rejected cafe) and enables its owner and staff logins."""
+    return await _transition_cafe(
+        db, current_user, cafe_id, CafeStatus.APPROVED,
+        {"pending", "pending_approval", "suspended", "rejected"}, "approve",
     )
 
-    updated_cafe = await admin_repo.get_cafe_by_id(cid)
-    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
-    metrics = await admin_repo.get_cafe_metrics(cid)
-    return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
 
-
-# 7. Reject cafe onboarding
 @router.post("/cafes/{cafe_id}/reject", response_model=AdminCafeResponse)
 async def reject_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """Reject cafe onboarding application."""
-    admin_repo = AdminCafeRepository(db)
-    cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    if not cafe:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
-
-    cid = str(cafe["_id"])
-    await admin_repo.update_cafe(
-        cid,
-        {
-            "platform_status": CafeStatus.REJECTED.value,
-            "status": CafeStatus.REJECTED.value,
-            "platform_is_active": False,
-            "is_active": False,
-        },
-    )
-    await db.staff_users.update_many(
-        {"cafe_id": cid},
-        {"$set": {"is_active": False, "status": "rejected"}},
-    )
-
-    updated_cafe = await admin_repo.get_cafe_by_id(cid)
-    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
-    metrics = await admin_repo.get_cafe_metrics(cid)
-    return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
+    return await _transition_cafe(db, current_user, cafe_id, CafeStatus.REJECTED, PENDING_STATES, "reject")
 
 
-# 8. Suspend cafe
 @router.post("/cafes/{cafe_id}/suspend", response_model=AdminCafeResponse)
 async def suspend_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_platform_admin),
     db=Depends(get_database),
 ):
-    """Suspend cafe operations on platform."""
-    admin_repo = AdminCafeRepository(db)
-    cafe = await admin_repo.get_cafe_by_id(cafe_id)
-    if not cafe:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
-
-    cid = str(cafe["_id"])
-    await admin_repo.update_cafe(
-        cid,
-        {
-            "platform_status": CafeStatus.SUSPENDED.value,
-            "status": CafeStatus.SUSPENDED.value,
-            "platform_is_active": False,
-            "is_active": False,
-        },
-    )
-    await db.staff_users.update_many(
-        {"cafe_id": cid},
-        {"$set": {"is_active": False, "status": "suspended"}},
-    )
-
-    updated_cafe = await admin_repo.get_cafe_by_id(cid)
-    owner = await db.staff_users.find_one({"cafe_id": cid, "role": UserRole.OWNER.value})
-    metrics = await admin_repo.get_cafe_metrics(cid)
-    return _build_cafe_response(updated_cafe, owner=owner, metrics=metrics)
+    return await _transition_cafe(db, current_user, cafe_id, CafeStatus.SUSPENDED, {"approved"}, "suspend")
 
 
-# 8. List orders across all cafes or for a specific cafe
-@router.get("/orders", response_model=List[AdminOrderSummary])
+# ----------------------------------------------------------------------------- orders
+
+@router.get("/orders", response_model=AdminOrderList)
 async def list_admin_orders(
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    status: Optional[str] = Query(None, description="Filter by order status"),
+    cafe_id: Optional[str] = Query(None, description="Platform admins: narrow to one cafe"),
+    legacy_status: Optional[str] = Query(None, alias="status", description="Legacy single order status filter"),
+    order_status: Optional[str] = Query(None, description="Comma separated order statuses"),
+    payment_status: Optional[str] = Query(None, description="Comma separated payment statuses"),
+    table_number: Optional[str] = Query(None, max_length=10),
+    q: Optional[str] = Query(None, max_length=60, description="Customer name, phone or order number"),
+    date_from: Optional[str] = Query(None, description="YYYY-MM-DD (IST day) or ISO timestamp"),
+    date_to: Optional[str] = Query(None, description="YYYY-MM-DD (inclusive IST day) or ISO timestamp"),
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=100),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
+    limit: int = Query(50, ge=1, le=200),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
     db=Depends(get_database),
 ):
-    """List orders across all cafes or for a specific cafe."""
-    target_cafe_id = current_user.cafe_id if current_user.role in (UserRole.OWNER, UserRole.STAFF) else (cafe_id or current_user.cafe_id)
-    admin_repo = AdminCafeRepository(db)
-    orders = await admin_repo.get_all_orders(cafe_id=target_cafe_id, status=status, skip=skip, limit=limit)
+    query: Dict[str, Any] = {}
+    scope = resolve_scope(current_user, cafe_id)
+    if scope:
+        query["cafe_id"] = scope
+
+    statuses = [s.strip().lower() for s in (order_status or legacy_status or "").split(",") if s.strip() and s.strip().lower() != "all"]
+    if statuses:
+        query["order_status"] = {"$in": statuses} if len(statuses) > 1 else statuses[0]
+    pay_statuses = [s.strip().lower() for s in (payment_status or "").split(",") if s.strip()]
+    if pay_statuses:
+        query["payment_status"] = {"$in": pay_statuses} if len(pay_statuses) > 1 else pay_statuses[0]
+    if table_number:
+        query["table_number"] = table_number.strip()
+    if q:
+        pattern = re.escape(q.strip())
+        ors: List[Dict[str, Any]] = [
+            {"customer_name": {"$regex": pattern, "$options": "i"}},
+            {"customer_phone": {"$regex": pattern, "$options": "i"}},
+            {"order_no": {"$regex": pattern, "$options": "i"}},
+        ]
+        if ObjectId.is_valid(q.strip()):
+            ors.append({"_id": ObjectId(q.strip())})
+        query["$or"] = ors
+    try:
+        start, end = parse_range(date_from, end=False), parse_range(date_to, end=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    if start or end:
+        query["created_at"] = {k: v for k, v in (("$gte", start), ("$lt", end)) if v}
+
+    cursor = db.orders.find(query, {"status_history": 0, "public_token": 0}).sort("created_at", -1).skip(skip).limit(limit)
+    orders = await cursor.to_list(length=limit)
+    total = await db.orders.count_documents(query)
     if not orders:
-        return []
+        return AdminOrderList(orders=[], total=total)
 
-    # Map unique cafe IDs to cafe names
-    unique_cids = list({o["cafe_id"] for o in orders if o.get("cafe_id")})
-    obj_cids = [_to_oid(cid) for cid in unique_cids]
-    cafes_cursor = db.cafes.find({"_id": {"$in": obj_cids}}, {"name": 1})
-    cafes_list = await cafes_cursor.to_list(length=len(unique_cids))
-    cafe_names = {str(c["_id"]): c.get("name", "Unknown") for c in cafes_list}
-
-    summaries = []
-    for o in orders:
-        summaries.append(
-            AdminOrderSummary(
-                id=str(o["_id"]),
-                cafe_id=o.get("cafe_id", ""),
-                cafe_name=cafe_names.get(o.get("cafe_id"), "Unknown Cafe"),
-                table_number=str(o.get("table_number", "")),
-                order_status=str(o.get("order_status", "")),
-                payment_status=str(o.get("payment_status", "")),
-                total_paise=int(o.get("total_paise", 0)),
-                customer_name=o.get("customer_name"),
-                customer_phone=o.get("customer_phone"),
-                created_at=o.get("created_at", datetime.now(timezone.utc)),
-            )
-        )
-    return summaries
+    cafe_ids = list({o["cafe_id"] for o in orders if o.get("cafe_id")})
+    cafes = await db.cafes.find({"_id": {"$in": [oid(c) for c in cafe_ids]}}, {"name": 1}).to_list(length=len(cafe_ids))
+    names = {str(c["_id"]): c.get("name", "Unknown") for c in cafes}
+    return AdminOrderList(orders=[_summarize_order(o, names.get(o.get("cafe_id"))) for o in orders], total=total)
 
 
-# 9. Get single order
 @router.get("/orders/{order_id}", response_model=OrderResponse)
 async def get_admin_order(
     order_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
     db=Depends(get_database),
 ):
-    """Get complete order details by order ID."""
-    order = await db.orders.find_one({"_id": _to_oid(order_id)})
-    if not order:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    order = await _load_order(db, current_user, order_id)
     order["id"] = str(order["_id"])
     return OrderResponse(**order)
 
 
-# 10. Force-mark order as paid
+@router.post("/orders/{order_id}/status", response_model=OrderResponse)
+async def set_admin_order_status(
+    order_id: str,
+    data: AdminOrderStatusRequest,
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
+    db=Depends(get_database),
+):
+    """Moves an order through the kitchen state machine on behalf of any cafe (platform admin) or the user's own."""
+    order = await _load_order(db, current_user, order_id)
+    try:
+        target = OrderStatus(data.status.lower().strip())
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown order status '{data.status}'")
+    try:
+        updated = await _order_service(db).transition_order(
+            cafe_id=order["cafe_id"],
+            order_id=order_id,
+            to_status=target,
+            actor_type="platform_admin" if current_user.role == UserRole.PLATFORM_ADMIN else "staff",
+            actor_id=current_user.id,
+            actor_name=current_user.name,
+            notes=data.notes,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    await EventBus(db).publish(
+        cafe_id=order["cafe_id"],
+        event_type="order.status_changed",
+        data={
+            "order_id": order_id,
+            "session_id": updated.get("session_id"),
+            "order_status": updated.get("order_status"),
+            "to_status": target.value,
+        },
+    )
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
+
+
 @router.post("/orders/{order_id}/mark-paid", response_model=OrderResponse)
 async def mark_order_paid(
     order_id: str,
     data: AdminMarkPaidRequest,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
     db=Depends(get_database),
 ):
-    """Admin force-marks an order as paid (overrides payment check, advances to new)."""
-    oid = _to_oid(order_id)
-    order = await db.orders.find_one({"_id": oid})
-    if not order:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    """Records a payment collected outside the verified UPI flow (cash, card, or confirmed UPI)."""
+    order = await _load_order(db, current_user, order_id)
+    method = data.method.lower().strip()
+    try:
+        utr = normalize_utr(data.utr) if method == "manual_upi" else None
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
-    cafe_id = order["cafe_id"]
     now = datetime.now(timezone.utc)
-    payment_method = data.method.lower().strip() or "manual_upi"
-
+    actor = current_user.name or current_user.email
     payment_entry = {
-        "attempt_id": str(uuid.uuid4())[:8],
-        "method": payment_method,
+        "attempt_id": secrets.token_hex(4),
+        "method": method,
         "amount_paise": order.get("total_paise", 0),
-        "utr": f"ADMIN-OVERRIDE-{current_user.id[:6]}",
+        "utr": utr,  # None for cash/card: the unique UTR index only covers real references
         "submitted_at": now,
-        "verified_by": current_user.name or current_user.email,
+        "verified_by": actor,
         "verified_at": now,
     }
-
-    history_entry = StatusHistoryEntry(
+    history = StatusHistoryEntry(
         status="payment:paid",
-        actor_type="platform_admin",
+        actor_type="platform_admin" if current_user.role == UserRole.PLATFORM_ADMIN else "staff",
         actor_id=current_user.id,
         actor_name=current_user.name,
         timestamp=now,
-        notes=f"Force marked as paid via {payment_method} by platform admin",
+        notes=f"Marked as paid via {method} by {actor}",
     ).model_dump()
 
     set_fields: Dict[str, Any] = {
         "payment_status": PaymentStatus.PAID.value,
+        "payment_method": method,
         "updated_at": now,
     }
-    if order.get("order_status") in [OrderStatus.AWAITING_PAYMENT.value, "awaiting_payment"]:
+    pushes: Dict[str, Any] = {"payments": payment_entry, "status_history": history}
+    released = order.get("order_status") == OrderStatus.AWAITING_PAYMENT.value
+    if released:
         set_fields["order_status"] = OrderStatus.NEW.value
 
-    from pymongo import ReturnDocument
-
-    updated = await db.orders.find_one_and_update(
-        {"_id": oid},
-        {
-            "$set": set_fields,
-            "$push": {
-                "payments": payment_entry,
-                "status_history": history_entry,
+    try:
+        # Guarded compare-and-set: a double click or a concurrent verification cannot record two payments.
+        updated = await db.orders.find_one_and_update(
+            {
+                "_id": order["_id"],
+                "payment_status": {"$nin": [PaymentStatus.PAID.value, PaymentStatus.VERIFIED.value]},
+                "order_status": {"$nin": [OrderStatus.CANCELLED.value, OrderStatus.EXPIRED.value]},
             },
-        },
-        return_document=ReturnDocument.AFTER,
-    )
+            {"$set": set_fields, "$push": pushes},
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This UTR has already been used for another order")
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Order is already paid, cancelled or expired")
 
-    # Publish realtime notification
-    event_bus = EventBus(db)
-    await event_bus.publish(
-        cafe_id=cafe_id,
+    await audit(db, current_user, "order.mark_paid", "order", order_id, {"method": method, "amount_paise": order.get("total_paise", 0)})
+    await EventBus(db).publish(
+        cafe_id=order["cafe_id"],
         event_type="payment.approved",
         data={
             "order_id": order_id,
             "session_id": updated.get("session_id"),
             "order_status": updated.get("order_status"),
             "payment_status": updated.get("payment_status"),
-            "forced_by_admin": True,
+            "forced_by_admin": current_user.role == UserRole.PLATFORM_ADMIN,
         },
     )
-
     updated["id"] = str(updated["_id"])
     return OrderResponse(**updated)
 
 
-# 11. Revenue analytics report
-@router.get("/reports/summary", response_model=ReportSummary)
-async def get_reports_summary(
-    date_from: Optional[datetime] = Query(None, description="Start date (ISO-8601)"),
-    date_to: Optional[datetime] = Query(None, description="End date (ISO-8601)"),
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """Platform / Cafe revenue and order volume analytics report."""
-    target_cafe_id = current_user.cafe_id if current_user.role == UserRole.OWNER else (cafe_id or current_user.cafe_id)
-    admin_repo = AdminCafeRepository(db)
-
-    rev_stats = await admin_repo.get_revenue_stats(cafe_id=target_cafe_id, date_from=date_from, date_to=date_to)
-    orders_by_day = await admin_repo.get_orders_by_day(cafe_id=target_cafe_id, date_from=date_from, date_to=date_to)
-    top_items = await admin_repo.get_top_menu_items(cafe_id=target_cafe_id, limit=10)
-
-    # Count completed and cancelled
-    match_query: Dict[str, Any] = {}
-    if target_cafe_id:
-        match_query["cafe_id"] = target_cafe_id
-    if date_from or date_to:
-        match_query["created_at"] = {}
-        if date_from:
-            match_query["created_at"]["$gte"] = date_from
-        if date_to:
-            match_query["created_at"]["$lte"] = date_to
-
-    total_orders_count = await db.orders.count_documents(match_query)
-
-    completed_query = dict(match_query)
-    completed_query["order_status"] = OrderStatus.COMPLETED.value
-    completed_count = await db.orders.count_documents(completed_query)
-
-    cancelled_query = dict(match_query)
-    cancelled_query["order_status"] = OrderStatus.CANCELLED.value
-    cancelled_count = await db.orders.count_documents(cancelled_query)
-
-    return ReportSummary(
-        date_from=date_from,
-        date_to=date_to,
-        cafe_id=target_cafe_id,
-        total_orders=total_orders_count,
-        completed_orders=completed_count,
-        cancelled_orders=cancelled_count,
-        total_revenue_paise=rev_stats.get("total_revenue", 0),
-        average_order_value_paise=rev_stats.get("avg_order_value", 0),
-        top_items=top_items,
-        orders_by_day=orders_by_day,
-    )
-
-
-# 12. List customers with DPDP consent
-@router.get("/customers")
-async def list_customers(
-    q: Optional[str] = Query(None, description="Search by customer name or phone"),
-    consent_only: bool = Query(False, description="Filter only customers who granted marketing consent"),
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    limit: int = Query(50, ge=1, le=200),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """List customer records across platform or for specific cafe."""
-    target_cafe_id = current_user.cafe_id if current_user.role == UserRole.OWNER else (cafe_id or current_user.cafe_id)
-    query: Dict[str, Any] = {}
-    if target_cafe_id:
-        query["cafe_id"] = target_cafe_id
-    if q:
-        query["$or"] = [
-            {"name": {"$regex": q, "$options": "i"}},
-            {"phone": {"$regex": q, "$options": "i"}},
-        ]
-
-    customers = await db.customers.find(query).sort("created_at", -1).limit(limit).to_list(length=limit)
-    result = []
-    for c in customers:
-        cid = str(c["_id"])
-        phone = c.get("phone", "")
-        cafe_key = c.get("cafe_id", "")
-
-        # Look up latest consent record
-        consent_doc = await db.consents.find_one(
-            {"cafe_id": cafe_key, "phone": phone},
-            sort=[("timestamp", -1)],
-        )
-        has_consent = bool(consent_doc and consent_doc.get("marketing_consent"))
-
-        if consent_only and not has_consent:
-            continue
-
-        result.append({
-            "id": cid,
-            "cafe_id": cafe_key,
-            "name": c.get("name"),
-            "phone": phone,
-            "marketing_consent": has_consent,
-            "consent_timestamp": consent_doc.get("timestamp") if consent_doc else None,
-            "created_at": c.get("created_at"),
-        })
-
-    return result
-
-
-# 13. List all staff users across platform or cafe
-@router.get("/staff", response_model=List[StaffUserResponse])
-async def list_staff(
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    role: Optional[str] = Query(None, description="Filter by role: owner, staff, platform_admin"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """List staff accounts across platform or scoped to cafe."""
-    target_cafe_id = current_user.cafe_id if current_user.role == UserRole.OWNER else (cafe_id or current_user.cafe_id)
-    query: Dict[str, Any] = {}
-    if target_cafe_id:
-        query["cafe_id"] = target_cafe_id
-    if role:
-        query["role"] = role.lower().strip()
-
-    cursor = db.staff_users.find(query, {"hashed_password": 0}).sort("created_at", -1)
-    staff_list = await cursor.to_list(length=200)
-    for s in staff_list:
-        s["id"] = str(s["_id"])
-    return [StaffUserResponse(**s) for s in staff_list]
-
-
-# 14. List open staff calls across all cafes (or single cafe)
-@router.get("/staff-calls", response_model=List[StaffCallResponse])
-async def list_staff_calls(
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    status: Optional[str] = Query("open", description="Filter by call status: open, acknowledged, resolved, all"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """List staff calls across cafes (Platform Admin) or for current cafe (Owner)."""
-    target_cafe_id = cafe_id
-    if current_user.role == UserRole.OWNER:
-        target_cafe_id = current_user.cafe_id
-
-    repo = StaffCallRepository(db)
-    calls = await repo.get_all_calls_unscoped(
-        cafe_id=target_cafe_id,
-        status=status,
-        limit=100,
-    )
-    for c in calls:
-        c["id"] = str(c["_id"])
-    return [StaffCallResponse(**c) for c in calls]
-
-
-# 15. List all tables
-@router.get("/tables", response_model=List[TableResponse])
-async def list_tables(
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
-    db=Depends(get_database),
-):
-    """List registered cafe tables for this cafe or all cafes (Platform Admin)."""
-    target_cafe_id = current_user.cafe_id if current_user.role in (UserRole.OWNER, UserRole.STAFF) else (cafe_id or current_user.cafe_id)
-    query = {"cafe_id": target_cafe_id} if target_cafe_id else {}
-    cursor = db.tables.find(query).sort([("cafe_id", 1), ("number", 1)])
-    tables = await cursor.to_list(length=300)
-    for t in tables:
-        t["id"] = str(t["_id"])
-    return [TableResponse(**t) for t in tables]
-
-
-# 16. Live table occupancy for a cafe
-@router.get("/tables/live")
-async def get_live_table_occupancy(
-    cafe_id: Optional[str] = Query(None, description="Cafe ID for live floor occupancy"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
-    db=Depends(get_database),
-):
-    """Live floor occupancy overview: combines tables, active orders, and open staff calls."""
-    target_cafe_id = cafe_id or current_user.cafe_id
-    if current_user.role == UserRole.OWNER and target_cafe_id != current_user.cafe_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Owners can only access live tables for their own cafe",
-        )
-
-    # 1. Fetch tables
-    tables = await db.tables.find({"cafe_id": target_cafe_id}).sort("number", 1).to_list(length=200)
-
-    # 2. Fetch active orders
-    active_statuses = [
-        OrderStatus.AWAITING_PAYMENT.value,
-        OrderStatus.NEW.value,
-        OrderStatus.PREPARING.value,
-        OrderStatus.READY.value,
-        OrderStatus.SERVED.value,
-    ]
-    active_orders = await db.orders.find(
-        {"cafe_id": target_cafe_id, "order_status": {"$in": active_statuses}}
-    ).sort("created_at", -1).to_list(length=200)
-
-    # 3. Fetch open staff calls
-    open_calls = await db.staff_calls.find(
-        {"cafe_id": target_cafe_id, "status": "open"}
-    ).sort("created_at", 1).to_list(length=100)
-
-    # Index orders and calls by table_number
-    orders_by_table: Dict[str, List[Dict[str, Any]]] = {}
-    for o in active_orders:
-        t_num = str(o.get("table_number", ""))
-        orders_by_table.setdefault(t_num, []).append({
-            "order_id": str(o["_id"]),
-            "order_status": o.get("order_status"),
-            "payment_status": o.get("payment_status"),
-            "total_paise": o.get("total_paise", 0),
-            "customer_name": o.get("customer_name"),
-            "created_at": o.get("created_at"),
-            "items_count": len(o.get("items", [])),
-        })
-
-    calls_by_table: Dict[str, List[Dict[str, Any]]] = {}
-    for c in open_calls:
-        t_num = str(c.get("table_number", ""))
-        calls_by_table.setdefault(t_num, []).append({
-            "call_id": str(c["_id"]),
-            "reason": c.get("reason"),
-            "created_at": c.get("created_at"),
-        })
-
-    result = []
-    for t in tables:
-        t_num = str(t.get("number", ""))
-        table_orders = orders_by_table.get(t_num, [])
-        table_calls = calls_by_table.get(t_num, [])
-        result.append({
-            "table_id": str(t["_id"]),
-            "table_number": t_num,
-            "name": t.get("name") or f"Table {t_num}",
-            "capacity": t.get("capacity", 4),
-            "is_active": t.get("is_active", True),
-            "is_occupied": bool(table_orders),
-            "active_orders": table_orders,
-            "has_staff_call": bool(table_calls),
-            "staff_calls": table_calls,
-        })
-
-    return {
-        "cafe_id": target_cafe_id,
-        "total_tables": len(tables),
-        "occupied_tables": sum(1 for r in result if r["is_occupied"]),
-        "tables": result,
-    }
-
-
-# 17. Update a table
-@router.patch("/tables/{table_id}", response_model=TableResponse)
-async def update_table(
-    table_id: str,
-    updates: AdminTableUpdate,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """Update table capacity, name, or active status."""
-    oid = _to_oid(table_id)
-    table = await db.tables.find_one({"_id": oid})
-    if not table:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
-
-    if current_user.role == UserRole.OWNER and table["cafe_id"] != current_user.cafe_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot edit tables of another cafe")
-
-    update_dict = updates.model_dump(exclude_unset=True)
-    if not update_dict:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update")
-
-    from pymongo import ReturnDocument
-
-    updated = await db.tables.find_one_and_update(
-        {"_id": oid},
-        {"$set": update_dict},
-        return_document=ReturnDocument.AFTER,
-    )
-    updated["id"] = str(updated["_id"])
-    return TableResponse(**updated)
-
-
-# 18. Regenerate QR token for a table
-@router.post("/tables/{table_id}/regenerate-qr", response_model=TableResponse)
-async def regenerate_table_qr(
-    table_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """Regenerates signed cryptographic QR token for table sticker reprinting."""
-    oid = _to_oid(table_id)
-    table = await db.tables.find_one({"_id": oid})
-    if not table:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Table not found")
-
-    if current_user.role == UserRole.OWNER and table["cafe_id"] != current_user.cafe_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify tables of another cafe")
-
-    new_qr = create_qr_token(
-        cafe_id=table["cafe_id"],
-        table_id=table_id,
-        table_number=str(table["number"]),
-    )
-
-    from pymongo import ReturnDocument
-
-    updated = await db.tables.find_one_and_update(
-        {"_id": oid},
-        {"$set": {"qr_token": new_qr, "updated_at": datetime.now(timezone.utc)}},
-        return_document=ReturnDocument.AFTER,
-    )
-    updated["id"] = str(updated["_id"])
-    return TableResponse(**updated)
-
-
-# 19. List full menu (items, categories, deals)
-@router.get("/menu")
-async def list_admin_menu(
-    cafe_id: Optional[str] = Query(None, description="Filter by cafe ID"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
-    db=Depends(get_database),
-):
-    """List full menu (categories, items, deals) for current cafe or specified cafe."""
-    target_cafe_id = current_user.cafe_id if current_user.role in (UserRole.OWNER, UserRole.STAFF) else (cafe_id or current_user.cafe_id)
-    query = {"cafe_id": target_cafe_id} if target_cafe_id else {}
-    items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=500)
-    for i in items:
-        i["id"] = str(i.pop("_id", i.get("id", "")))
-        if "category_id" in i and i["category_id"]:
-            i["category_id"] = str(i["category_id"])
-    categories = await db.menu_categories.find(query).sort("sort_order", 1).to_list(length=100)
-    for c in categories:
-        c["id"] = str(c.pop("_id", c.get("id", "")))
-    deals = await db.deals.find(query).sort("created_at", -1).to_list(length=100)
-    for d in deals:
-        d["id"] = str(d.pop("_id", d.get("id", "")))
-    return {
-        "categories": categories,
-        "items": items,
-        "deals": deals,
-    }
-
-
-# 19b. Printable Bill for Back-office
 @router.get("/bills/{order_id}/print")
 async def get_admin_printable_bill(
     order_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF, UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
     db=Depends(get_database),
 ):
-    from app.modules.bills.service import BillService
-    from app.modules.cafes.repository import CafeRepository
-    from app.modules.orders.repository import OrderRepository
-    from fastapi.responses import Response
-
+    order = await _load_order(db, current_user, order_id)
     bill_service = BillService(db=db, order_repo=OrderRepository(db), cafe_repo=CafeRepository(db))
-    bill = await bill_service.get_or_generate_bill(current_user.cafe_id, order_id)
-    items_html = "".join([
-        f"<tr><td>{i['name']} x{i['quantity']}</td><td style='text-align:right'>₹{i['line_total_paise']/100:.2f}</td></tr>"
-        for i in bill.get("items", [])
-    ])
-    html = f"""<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>Bill #{bill['bill_number']}</title>
-    <style>
-        body {{ font-family: monospace; max-width: 320px; margin: 20px auto; padding: 10px; border: 1px solid #ccc; }}
-        h2, h3 {{ text-align: center; margin: 5px 0; }}
-        table {{ width: 100%; border-collapse: collapse; margin-top: 10px; }}
-        td {{ padding: 4px 0; }}
-        .divider {{ border-top: 1px dashed #333; margin: 10px 0; }}
-        .total {{ font-weight: bold; font-size: 1.1em; }}
-    </style>
-</head>
-<body onload="window.print()">
-    <h2>{bill['cafe_name']}</h2>
-    <h3>Table #{bill['table_number']}</h3>
-    <p>Bill: {bill['bill_number']}<br>Date: {bill['created_at'].strftime('%Y-%m-%d %H:%M')}</p>
-    <div class="divider"></div>
-    <table>
-        {items_html}
-    </table>
-    <div class="divider"></div>
-    <table>
-        <tr><td>Subtotal</td><td style="text-align:right">₹{bill['subtotal_paise']/100:.2f}</td></tr>
-        <tr><td>Taxes & Charges</td><td style="text-align:right">₹{bill['tax_breakdown']['total_tax_paise']/100:.2f}</td></tr>
-        <tr class="total"><td>Total</td><td style="text-align:right">₹{bill['total_paise']/100:.2f}</td></tr>
-    </table>
-    <div class="divider"></div>
-    <p style="text-align:center">Thank you for dining with us!</p>
-</body>
-</html>"""
-    return Response(content=html, media_type="text/html")
+    try:
+        bill = await bill_service.get_or_generate_bill(order["cafe_id"], order_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    return Response(content=render_bill_html(bill), media_type="text/html")
 
 
-# 20. Delete menu item
-@router.delete("/menu/items/{item_id}")
-async def delete_menu_item(
-    item_id: str,
+# ----------------------------------------------------------------------------- reports
+
+@router.get("/reports/summary")
+async def get_reports_summary(
+    date_from: Optional[str] = Query(None, description="YYYY-MM-DD (IST day) or ISO timestamp"),
+    date_to: Optional[str] = Query(None, description="YYYY-MM-DD (inclusive IST day) or ISO timestamp"),
+    cafe_id: Optional[str] = Query(None, description="Platform admins: narrow to one cafe"),
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """Delete a menu item and bump cache version."""
-    oid = _to_oid(item_id)
-    item = await db.menu_items.find_one({"_id": oid})
-    if not item:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
-
-    if current_user.role == UserRole.OWNER and item["cafe_id"] != current_user.cafe_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot delete items belonging to another cafe")
-
-    cafe_id = item["cafe_id"]
-    await db.menu_items.delete_one({"_id": oid})
-
-    cafe_repo = CafeRepository(db)
-    await cafe_repo.bump_cache_version(cafe_id)
-
-    return {"deleted": True, "item_id": item_id}
+    try:
+        start, end = parse_range(date_from, end=False), parse_range(date_to, end=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return await analytics.report_summary(db, resolve_scope(current_user, cafe_id), start, end)
 
 
-# 21. Update category
-@router.patch("/menu/categories/{cat_id}", response_model=MenuCategoryResponse)
-async def update_category(
-    cat_id: str,
-    updates: AdminCategoryUpdate,
+# ----------------------------------------------------------------------------- customers
+
+@router.get("/customers")
+async def list_customers(
+    q: Optional[str] = Query(None, max_length=60, description="Search by customer name or phone"),
+    consent_only: bool = Query(False, description="Only customers who granted marketing consent"),
+    cafe_id: Optional[str] = Query(None, description="Platform admins: narrow to one cafe"),
+    limit: int = Query(100, ge=1, le=500),
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """Update menu category name, sort order, or active status."""
-    oid = _to_oid(cat_id)
-    cat = await db.menu_categories.find_one({"_id": oid})
-    if not cat:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
+    rows = await analytics.customer_directory(db, resolve_scope(current_user, cafe_id), q, consent_only, limit)
+    return rows
 
-    if current_user.role == UserRole.OWNER and cat["cafe_id"] != current_user.cafe_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify categories of another cafe")
 
-    upd_dict = updates.model_dump(exclude_unset=True)
-    if not upd_dict:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update")
-
-    from pymongo import ReturnDocument
-
-    updated = await db.menu_categories.find_one_and_update(
-        {"_id": oid},
-        {"$set": upd_dict},
+@router.patch("/customers/{customer_id}")
+async def update_customer(
+    customer_id: str,
+    data: AdminCustomerUpdate,
+    current_user: StaffUserResponse = Depends(require_platform_admin),
+    db=Depends(get_database),
+):
+    """Blocks (inactive) or re-enables a diner: blocked phone numbers cannot place new public orders."""
+    updated = await db.customers.find_one_and_update(
+        {"_id": oid(customer_id)},
+        {"$set": {"status": data.status, "updated_at": datetime.now(timezone.utc)}},
         return_document=ReturnDocument.AFTER,
     )
-    cafe_repo = CafeRepository(db)
-    await cafe_repo.bump_cache_version(cat["cafe_id"])
-
-    updated["id"] = str(updated["_id"])
-    return MenuCategoryResponse(**updated)
-
-
-# 22. Delete category
-@router.delete("/menu/categories/{cat_id}")
-async def delete_category(
-    cat_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
-    db=Depends(get_database),
-):
-    """Delete a menu category and bump cache version."""
-    oid = _to_oid(cat_id)
-    cat = await db.menu_categories.find_one({"_id": oid})
-    if not cat:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
-
-    if current_user.role == UserRole.OWNER and cat["cafe_id"] != current_user.cafe_id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot delete categories belonging to another cafe")
-
-    cafe_id = cat["cafe_id"]
-    await db.menu_categories.delete_one({"_id": oid})
-
-    cafe_repo = CafeRepository(db)
-    await cafe_repo.bump_cache_version(cafe_id)
-
-    return {"deleted": True, "cat_id": cat_id}
+    if not updated:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    await audit(db, current_user, "customer.status", "customer", customer_id, {"status": data.status})
+    return {"id": str(updated["_id"]), "name": updated.get("name"), "phone": updated.get("phone"), "status": updated["status"]}

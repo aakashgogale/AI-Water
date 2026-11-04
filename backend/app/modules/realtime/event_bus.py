@@ -1,9 +1,11 @@
 import asyncio
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 from app.logging import logger
+
+_PENDING_TASKS: set = set()
 
 
 class DomainEvent:
@@ -25,16 +27,20 @@ class DomainEvent:
 
 
 class EventBus:
+    # Shared by every EventBus instance in this process. Routers build a fresh bus per request, so
+    # subscribers (the WebSocket hub) must live on the class or they would never see published events.
+    _subscribers: List[Callable[[DomainEvent], Any]] = []
+
     def __init__(self, db: AsyncIOMotorDatabase):
         self.db = db
-        self._subscribers: List[Callable[[DomainEvent], Any]] = []
 
     def subscribe(self, callback: Callable[[DomainEvent], Any]) -> None:
-        self._subscribers.append(callback)
+        if callback not in EventBus._subscribers:
+            EventBus._subscribers.append(callback)
 
     def unsubscribe(self, callback: Callable[[DomainEvent], Any]) -> None:
-        if callback in self._subscribers:
-            self._subscribers.remove(callback)
+        if callback in EventBus._subscribers:
+            EventBus._subscribers.remove(callback)
 
     async def _get_next_seq(self, cafe_id: str) -> int:
         counter = await self.db.counters.find_one_and_update(
@@ -63,11 +69,13 @@ class EventBus:
             logger.error(f"Failed to persist event to store: {e}")
 
         # 2. Local in-process fanout to active WebSocket connections
-        for callback in list(self._subscribers):
+        for callback in list(EventBus._subscribers):
             try:
                 res = callback(event)
                 if asyncio.iscoroutine(res):
-                    asyncio.create_task(res)
+                    task = asyncio.create_task(res)
+                    _PENDING_TASKS.add(task)  # hold a reference so the task cannot be garbage collected mid-flight
+                    task.add_done_callback(_PENDING_TASKS.discard)
             except Exception as e:
                 logger.warning(f"Error in event subscriber: {e}")
 

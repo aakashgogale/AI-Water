@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from html import escape
+from typing import Any, Dict
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 from app.modules.auth_tenancy.repository import TenantRepository
-from app.modules.bills.models import BillResponse, BillTaxBreakdown
 from app.modules.cafes.repository import CafeRepository
 from app.modules.orders.repository import OrderRepository
 
@@ -99,3 +99,46 @@ class BillService(TenantRepository):
         bill_id = await self.insert_one(cafe_id, bill_doc)
         bill_doc["_id"] = bill_id
         return bill_doc
+
+
+def render_bill_html(bill: Dict[str, Any]) -> str:
+    """Print-friendly receipt. Every stored string is escaped: item and cafe names are user-controlled."""
+    rows = "".join(
+        f"<tr><td>{escape(str(i.get('name', '')))} x{int(i.get('quantity', 1))}</td>"
+        f"<td style='text-align:right'>&#8377;{i.get('line_total_paise', 0) / 100:.2f}</td></tr>"
+        for i in bill.get("items", [])
+    )
+    tax = bill.get("tax_breakdown", {})
+    created = bill.get("created_at")
+    when = created.strftime("%Y-%m-%d %H:%M") if hasattr(created, "strftime") else ""
+    gstin = f"<br>GSTIN: {escape(str(bill['gstin']))}" if bill.get("gstin") else ""
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Bill #{escape(str(bill.get('bill_number', '')))}</title>
+    <style>
+        body {{ font-family: monospace; max-width: 320px; margin: 20px auto; padding: 10px; border: 1px solid #ccc; }}
+        h2, h3 {{ text-align: center; margin: 5px 0; }}
+        table {{ width: 100%; border-collapse: collapse; margin-top: 10px; }}
+        td {{ padding: 4px 0; }}
+        .divider {{ border-top: 1px dashed #333; margin: 10px 0; }}
+        .total {{ font-weight: bold; font-size: 1.1em; }}
+    </style>
+</head>
+<body onload="window.print()">
+    <h2>{escape(str(bill.get('cafe_name', '')))}</h2>
+    <h3>Table #{escape(str(bill.get('table_number', '')))}</h3>
+    <p>Bill: {escape(str(bill.get('bill_number', '')))}<br>Date: {when}{gstin}</p>
+    <div class="divider"></div>
+    <table>{rows}</table>
+    <div class="divider"></div>
+    <table>
+        <tr><td>Subtotal</td><td style="text-align:right">&#8377;{bill.get('subtotal_paise', 0) / 100:.2f}</td></tr>
+        <tr><td>Taxes &amp; Charges</td><td style="text-align:right">&#8377;{tax.get('total_tax_paise', 0) / 100:.2f}</td></tr>
+        <tr class="total"><td>Total</td><td style="text-align:right">&#8377;{bill.get('total_paise', 0) / 100:.2f}</td></tr>
+    </table>
+    <div class="divider"></div>
+    <p style="text-align:center">Thank you for dining with us!</p>
+</body>
+</html>"""

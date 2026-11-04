@@ -1,7 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class AllergenType(str, Enum):
@@ -35,21 +35,32 @@ class AddOnOption(BaseModel):
     price_paise: int  # in paise
 
 
+class ItemVariant(BaseModel):
+    """A portion or size with its own price, e.g. Half / Full or Small / Large."""
+    id: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=1, max_length=40)
+    price_paise: int = Field(ge=0, le=10_000_000)
+
+
 class MenuItemStatus(str, Enum):
     DRAFT = "draft"
     PUBLISHED = "published"
+    PENDING_APPROVAL = "pending_approval"
+    REJECTED = "rejected"
 
 
 class MenuItemBase(BaseModel):
-    name: str
-    description: str = ""
-    category: str
-    price_paise: int = Field(ge=0, description="Price in Indian Paise (e.g., 25000 = Rs 250.00)")
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    category: str = Field(min_length=1, max_length=80)
+    price_paise: int = Field(ge=0, le=10_000_000, description="Price in Indian Paise (e.g., 25000 = Rs 250.00)")
     is_available: bool = True
     is_promoted: bool = False
     dietary_tags: List[str] = Field(default_factory=list)  # ["veg", "vegan", "non-veg", "jain"]
     allergens: AllergenInfo = Field(default_factory=AllergenInfo)
     add_ons: List[AddOnOption] = Field(default_factory=list)
+    variants: List[ItemVariant] = Field(default_factory=list, max_length=12)
+    preparation_time: Optional[str] = Field(default=None, max_length=30)
     image_url: Optional[str] = None
     status: MenuItemStatus = MenuItemStatus.PUBLISHED
 
@@ -59,15 +70,17 @@ class MenuItemCreate(MenuItemBase):
 
 
 class MenuItemUpdate(BaseModel):
-    name: Optional[str] = None
-    description: Optional[str] = None
-    category: Optional[str] = None
-    price_paise: Optional[int] = Field(default=None, ge=0)
+    name: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    category: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    price_paise: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     is_available: Optional[bool] = None
     is_promoted: Optional[bool] = None
     dietary_tags: Optional[List[str]] = None
     allergens: Optional[AllergenInfo] = None
     add_ons: Optional[List[AddOnOption]] = None
+    variants: Optional[List[ItemVariant]] = Field(default=None, max_length=12)
+    preparation_time: Optional[str] = Field(default=None, max_length=30)
     image_url: Optional[str] = None
     status: Optional[MenuItemStatus] = None
 
@@ -83,6 +96,7 @@ class MenuCategoryBase(BaseModel):
     name: str
     sort_order: int = 0
     is_active: bool = True
+    image_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class MenuCategoryCreate(MenuCategoryBase):
@@ -104,21 +118,59 @@ class DealDiscountType(str, Enum):
     FLAT_PAISE = "flat_paise"
 
 
+def _normalise_code(value: str) -> str:
+    code = value.strip().upper()
+    if not code or len(code) > 32 or not code.replace("_", "").replace("-", "").isalnum():
+        raise ValueError("Deal code must be 1-32 letters, digits, '-' or '_'")
+    return code
+
+
 class DealBase(BaseModel):
-    title: str
-    description: str = ""
+    title: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=300)
     code: str
     discount_type: DealDiscountType = DealDiscountType.PERCENTAGE
-    discount_value: int  # percentage (e.g. 10 for 10%) or flat paise (e.g. 5000 for Rs 50)
-    max_discount_paise: Optional[int] = None
+    discount_value: int = Field(ge=0, le=10_000_000)  # percentage (e.g. 10 for 10%) or flat paise (e.g. 5000 for Rs 50)
+    max_discount_paise: Optional[int] = Field(default=None, ge=0)
     condition: DealCondition = Field(default_factory=DealCondition)
     is_active: bool = True
     valid_from: Optional[datetime] = None
     valid_until: Optional[datetime] = None
 
+    @field_validator("code")
+    @classmethod
+    def _code(cls, v: str) -> str:
+        return _normalise_code(v)
+
+    @model_validator(mode="after")
+    def _check_discount(self):
+        if self.discount_type == DealDiscountType.PERCENTAGE and self.discount_value > 100:
+            raise ValueError("A percentage discount cannot exceed 100")
+        if self.valid_from and self.valid_until and self.valid_until < self.valid_from:
+            raise ValueError("valid_until must be after valid_from")
+        return self
+
 
 class DealCreate(DealBase):
     pass
+
+
+class DealUpdate(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=300)
+    code: Optional[str] = None
+    discount_type: Optional[DealDiscountType] = None
+    discount_value: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    max_discount_paise: Optional[int] = Field(default=None, ge=0)
+    condition: Optional[DealCondition] = None
+    is_active: Optional[bool] = None
+    valid_from: Optional[datetime] = None
+    valid_until: Optional[datetime] = None
+
+    @field_validator("code")
+    @classmethod
+    def _code(cls, v: Optional[str]) -> Optional[str]:
+        return _normalise_code(v) if v is not None else v
 
 
 class DealResponse(DealBase):

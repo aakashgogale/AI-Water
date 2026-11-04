@@ -80,10 +80,13 @@ async def test_full_api_ordering_journey(async_db, cafe_a_id):
 
 
 @pytest.mark.asyncio
-async def test_owner_registration_flow(async_db):
-    app.dependency_overrides[get_database] = lambda: async_db
+async def test_owner_registration_requires_admin_approval(async_db):
+    from app.database import seed_initial_data
+    from app.modules.auth_tenancy.security import create_access_token
 
+    app.dependency_overrides[get_database] = lambda: async_db
     try:
+        await seed_initial_data(async_db)
         transport = ASGITransport(app=app)
         async with AsyncClient(transport=transport, base_url="http://test") as client:
             payload = {
@@ -98,25 +101,32 @@ async def test_owner_registration_flow(async_db):
             res = await client.post("/v1/auth/register-owner", json=payload)
             assert res.status_code == 200
             data = res.json()
-
             assert data["role"] == "owner"
-            assert data["name"] == "Priya Sharma"
-            assert "access_token" in data
-            assert len(data["cafe_id"]) > 0
+            assert data["status"] == "pending_approval"
+            assert data["access_token"] == ""  # no token until a platform admin approves
+            cafe_id = data["cafe_id"]
 
-            # Duplicate email registration must be rejected
             res_dup = await client.post("/v1/auth/register-owner", json=payload)
             assert res_dup.status_code == 400
             assert "already exists" in res_dup.json()["detail"]
 
-            # Owner can log in with registered credentials
-            login_res = await client.post("/v1/auth/login", json={
-                "email": "priya@roastery.com",
-                "password": "secretpassword123",
+            creds = {"email": "priya@roastery.com", "password": "secretpassword123"}
+            assert (await client.post("/v1/auth/login", json=creds)).status_code == 403
+
+            admin = await async_db.staff_users.find_one({"role": "platform_admin"})
+            admin_token = create_access_token({
+                "sub": str(admin["_id"]), "email": admin["email"], "name": admin["name"],
+                "role": "platform_admin", "cafe_id": "platform_admin",
             })
+            approve = await client.post(
+                f"/v1/admin/cafes/{cafe_id}/approve", headers={"Authorization": f"Bearer {admin_token}"}
+            )
+            assert approve.status_code == 200
+            assert approve.json()["status"] == "approved"
+
+            login_res = await client.post("/v1/auth/login", json=creds)
             assert login_res.status_code == 200
             assert login_res.json()["role"] == "owner"
-
+            assert login_res.json()["access_token"]
     finally:
         app.dependency_overrides.clear()
-

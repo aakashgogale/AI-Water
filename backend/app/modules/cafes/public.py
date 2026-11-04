@@ -1,0 +1,62 @@
+from typing import Any, Dict, Optional
+from urllib.parse import quote
+from bson import ObjectId
+from fastapi import HTTPException, status
+from app.config import settings
+
+_BLOCKED_STATES = {"pending", "pending_approval", "rejected", "suspended", "inactive"}
+
+
+def cafe_is_live(cafe: Dict[str, Any]) -> bool:
+    """A cafe is visible to diners only when the platform has approved it and it is active."""
+    state = str(cafe.get("platform_status") or cafe.get("status") or "approved").lower()
+    return state not in _BLOCKED_STATES and bool(cafe.get("platform_is_active", True))
+
+
+def public_storefront(cafe: Dict[str, Any]) -> Dict[str, Any]:
+    """The restaurant's diner-page look, with defaults filled in for cafes that never customised it."""
+    from app.modules.cafes.models import StorefrontConfig
+
+    try:
+        return StorefrontConfig(**(cafe.get("storefront") or {})).model_dump()
+    except Exception:
+        return StorefrontConfig().model_dump()
+
+
+def table_qr_url(slug: Optional[str], table_number: Any) -> str:
+    base = settings.PUBLIC_APP_URL.rstrip("/")
+    return f"{base}/user/welcome?cafe={quote(str(slug or ''))}&table={quote(str(table_number))}"
+
+
+async def resolve_public_cafe(
+    db,
+    cafe_slug: Optional[str] = None,
+    cafe_id: Optional[str] = None,
+    *,
+    for_orders: bool = False,
+) -> Dict[str, Any]:
+    """
+    Resolves the cafe a diner is talking to. Unknown identifiers are a 404 (never silently another
+    tenant). With no identifier, development falls back to the newest live cafe; production requires one.
+    """
+    cafe = None
+    if cafe_slug:
+        cafe = await db.cafes.find_one({"slug": cafe_slug.lower().strip()})
+    elif cafe_id:
+        cafe = await db.cafes.find_one({"_id": ObjectId(cafe_id) if ObjectId.is_valid(cafe_id) else cafe_id})
+    elif not settings.is_production:
+        cafe = await db.cafes.find_one(
+            {"platform_is_active": {"$ne": False}, "platform_status": {"$nin": list(_BLOCKED_STATES)}},
+            sort=[("created_at", -1)],
+        )
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="cafe_slug is required")
+
+    if not cafe or not cafe_is_live(cafe):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found")
+    if for_orders and not cafe.get("is_accepting_orders", True):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This restaurant is not accepting orders right now",
+        )
+    return cafe

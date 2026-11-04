@@ -1,6 +1,8 @@
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
 import certifi
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from pymongo.errors import OperationFailure
 from app.config import settings
 from app.logging import logger
 
@@ -11,12 +13,26 @@ db: Optional[AsyncIOMotorDatabase] = None
 async def connect_to_mongodb() -> AsyncIOMotorDatabase:
     global client, db
     masked_uri = settings.MONGODB_URI.split("@")[-1] if "@" in settings.MONGODB_URI else "local"
-    logger.info(f"Connecting to MongoDB Atlas cluster at {masked_uri} (db: {settings.MONGODB_DB_NAME})")
-    try:
-        client = AsyncIOMotorClient(settings.MONGODB_URI, tlsCAFile=certifi.where())
-    except Exception:
-        client = AsyncIOMotorClient(settings.MONGODB_URI)
+    logger.info(f"Connecting to MongoDB at {masked_uri} (db: {settings.MONGODB_DB_NAME})")
+    options: Dict[str, Any] = {
+        "tz_aware": True,  # datetimes round-trip as aware UTC so API timestamps carry an offset
+        "maxPoolSize": 50,
+        "serverSelectionTimeoutMS": 8000,
+    }
+    uri = settings.MONGODB_URI.lower()
+    # A CA bundle implicitly enables TLS, so only pass it for TLS deployments (Atlas / explicit tls=true).
+    if uri.startswith("mongodb+srv://") or "tls=true" in uri or "ssl=true" in uri:
+        options["tlsCAFile"] = certifi.where()
+    client = AsyncIOMotorClient(settings.MONGODB_URI, **options)
     db = client[settings.MONGODB_DB_NAME]
+    # Fail fast with a clear error instead of spending minutes timing out on every index.
+    try:
+        await client.admin.command("ping")
+    except Exception as exc:
+        client.close()
+        client = None
+        db = None
+        raise RuntimeError(f"Cannot reach MongoDB at {masked_uri}: {exc}") from exc
     return db
 
 
@@ -34,108 +50,156 @@ def get_database() -> AsyncIOMotorDatabase:
     return db
 
 
-async def init_db_indexes(database: AsyncIOMotorDatabase) -> None:
-    """Ensure required indexes are created for performance and tenant isolation."""
+IndexSpec = Tuple[str, List[Tuple[str, int]], Dict[str, Any]]
+
+_STRING = {"$type": "string"}
+
+# Unique indexes on optional fields must be PARTIAL, not sparse: sparse still indexes explicit nulls
+# (and empty arrays), which makes the second order without a value collide with the first.
+INDEX_SPECS: List[IndexSpec] = [
+    # Cafes
+    ("cafes", [("slug", 1)], {"unique": True, "sparse": True}),
+    ("cafes", [("platform_status", 1)], {}),
+    ("cafes", [("plan", 1)], {}),
+    ("cafes", [("owner_email", 1)], {}),
+    ("cafes", [("created_at", -1)], {}),
+    # Tables
+    ("tables", [("cafe_id", 1), ("number", 1)], {"unique": True}),
+    ("tables", [("cafe_id", 1), ("qr_token", 1)], {"unique": True}),
+    # Staff users
+    ("staff_users", [("email", 1)], {"unique": True}),
+    ("staff_users", [("cafe_id", 1), ("role", 1)], {}),
+    # Menu
+    ("menu_items", [("cafe_id", 1), ("status", 1), ("category", 1)], {}),
+    ("menu_items", [("cafe_id", 1), ("is_available", 1)], {}),
+    ("menu_items", [("cafe_id", 1), ("category_id", 1), ("sort_order", 1)], {}),
+    ("menu_items", [("status", 1), ("created_at", -1)], {}),
+    ("menu_categories", [("cafe_id", 1), ("sort_order", 1)], {}),
+    ("menu_imports", [("cafe_id", 1), ("status", 1), ("created_at", -1)], {}),
+    ("deals", [("cafe_id", 1), ("is_active", 1)], {}),
+    ("deals", [("cafe_id", 1), ("code", 1)], {"unique": True}),
+    # Carts
+    ("carts", [("session_id", 1)], {"unique": True}),
+    ("carts", [("cafe_id", 1), ("session_id", 1)], {}),
+    ("carts", [("updated_at", 1)], {"expireAfterSeconds": 86400}),
+    # Orders
+    ("orders", [("cafe_id", 1), ("order_status", 1), ("created_at", -1)], {}),
+    ("orders", [("cafe_id", 1), ("table_id", 1), ("created_at", -1)], {}),
+    ("orders", [("cafe_id", 1), ("session_id", 1), ("created_at", -1)], {}),
+    ("orders", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("orders", [("created_at", -1)], {}),
+    ("orders", [("order_status", 1), ("payment_status", 1), ("created_at", 1)], {}),
+    ("orders", [("idempotency_key", 1)], {"unique": True, "partialFilterExpression": {"idempotency_key": _STRING}}),
+    ("orders", [("cafe_id", 1), ("payments.utr", 1)], {"unique": True, "partialFilterExpression": {"payments.utr": _STRING}}),
+    ("orders", [("public_token", 1)], {"sparse": True}),
+    # Bills
+    ("bills", [("cafe_id", 1), ("order_id", 1)], {"unique": True}),
+    ("bills", [("cafe_id", 1), ("bill_number", 1)], {"unique": True}),
+    # Realtime events & counters
+    ("events", [("cafe_id", 1), ("seq", 1)], {"unique": True}),
+    ("events", [("created_at", 1)], {"expireAfterSeconds": 172800}),
+    ("counters", [("cafe_id", 1), ("key", 1)], {"unique": True}),
+    # Sessions
+    ("sessions", [("session_id", 1)], {"unique": True}),
+    ("sessions", [("expires_at", 1)], {"expireAfterSeconds": 0}),
+    # Staff calls
+    ("staff_calls", [("cafe_id", 1), ("status", 1), ("created_at", 1)], {}),
+    ("staff_calls", [("cafe_id", 1), ("session_id", 1)], {}),
+    ("staff_calls", [("created_at", 1)], {"expireAfterSeconds": 86400, "name": "staff_calls_ttl"}),
+    # Customers & consent
+    ("customers", [("cafe_id", 1), ("phone", 1)], {"unique": True}),
+    ("customers", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("consents", [("cafe_id", 1), ("phone", 1), ("timestamp", -1)], {}),
+    # Platform
+    ("plans", [("key", 1)], {"unique": True}),
+    ("settlements", [("cafe_id", 1), ("period", 1)], {"unique": True}),
+    ("settlements", [("status", 1), ("created_at", -1)], {}),
+    ("settlements", [("utr", 1)], {"unique": True, "partialFilterExpression": {"utr": _STRING}}),
+    ("addons", [("name_lower", 1)], {"unique": True}),
+    ("platform_categories", [("name_lower", 1)], {"unique": True}),
+    ("ai_conversations", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("ai_conversations", [("created_at", -1)], {}),
+    ("audit_logs", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
+    ("audit_logs", [("target_type", 1), ("target_id", 1)], {}),
+    ("qr_scans", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 90}),
+    ("qr_scans", [("cafe_id", 1), ("created_at", -1)], {}),
+]
+
+
+def _default_index_name(keys: List[Tuple[str, int]]) -> str:
+    return "_".join(f"{field}_{direction}" for field, direction in keys)
+
+
+async def _ensure_index(database: AsyncIOMotorDatabase, spec: IndexSpec) -> None:
+    collection, keys, options = spec
     try:
-        # Cafes
-        await database.cafes.create_index([("slug", 1)], unique=True, sparse=True)
+        await database[collection].create_index(keys, **options)
+    except OperationFailure as exc:
+        # 85 = IndexOptionsConflict, 86 = IndexKeySpecsConflict: an older definition exists with
+        # different options (e.g. the previous sparse unique index). Rebuild it with the new options.
+        if exc.code in (85, 86):
+            name = options.get("name") or _default_index_name(keys)
+            logger.warning(f"Rebuilding index {collection}.{name} with updated options")
+            try:
+                await database[collection].drop_index(name)
+                await database[collection].create_index(keys, **options)
+            except Exception as rebuild_exc:
+                logger.error(f"Could not rebuild index {collection}.{name}: {rebuild_exc}")
+        else:
+            logger.error(f"Index creation failed for {collection} {keys}: {exc}")
+    except Exception as exc:
+        logger.warning(f"Index creation skipped for {collection} {keys}: {exc}")
 
-        # Tables
-        await database.tables.create_index([("cafe_id", 1), ("number", 1)], unique=True)
-        await database.tables.create_index([("cafe_id", 1), ("qr_token", 1)], unique=True)
 
-        # Staff Users
-        await database.staff_users.create_index([("email", 1)], unique=True)
-        await database.staff_users.create_index([("cafe_id", 1), ("role", 1)])
-
-        # Menu Items
-        await database.menu_items.create_index([("cafe_id", 1), ("status", 1), ("category", 1)])
-        await database.menu_items.create_index([("cafe_id", 1), ("is_available", 1)])
-
-        # Menu Categories
-        await database.menu_categories.create_index([("cafe_id", 1), ("sort_order", 1)])
-
-        # Carts (TTL on updated_at: 24h)
-        await database.carts.create_index([("session_id", 1)], unique=True)
-        await database.carts.create_index([("cafe_id", 1), ("session_id", 1)])
-        await database.carts.create_index([("updated_at", 1)], expireAfterSeconds=86400)
-
-        # Orders
-        await database.orders.create_index([("cafe_id", 1), ("order_status", 1), ("created_at", -1)])
-        await database.orders.create_index([("cafe_id", 1), ("table_id", 1), ("created_at", -1)])
-        await database.orders.create_index([("cafe_id", 1), ("session_id", 1), ("created_at", -1)])
-        await database.orders.create_index([("idempotency_key", 1)], unique=True, sparse=True)
-        # Partial unique index for UTR when provided
-        await database.orders.create_index(
-            [("cafe_id", 1), ("payments.utr", 1)],
-            unique=True,
-            sparse=True
-        )
-
-        # Bills
-        await database.bills.create_index([("cafe_id", 1), ("order_id", 1)], unique=True)
-        await database.bills.create_index([("cafe_id", 1), ("bill_number", 1)], unique=True)
-
-        # Events (domain event store with sequence)
-        await database.events.create_index([("cafe_id", 1), ("seq", 1)], unique=True)
-        await database.events.create_index([("created_at", 1)], expireAfterSeconds=172800)  # 48h TTL
-
-        # Counters (atomic bill numbers and sequence numbers)
-        await database.counters.create_index([("cafe_id", 1), ("key", 1)], unique=True)
-
-        # Customer Sessions
-        await database.sessions.create_index([("session_id", 1)], unique=True)
-        await database.sessions.create_index([("expires_at", 1)], expireAfterSeconds=0)
-
-        # Staff Calls
-        await database.staff_calls.create_index([("cafe_id", 1), ("status", 1), ("created_at", 1)])
-        await database.staff_calls.create_index([("cafe_id", 1), ("session_id", 1)])
-        await database.staff_calls.create_index([("created_at", 1)], expireAfterSeconds=86400, name="staff_calls_ttl")
-
-        # Admin platform fields on cafes
-        await database.cafes.create_index([("platform_status", 1)])
-        await database.cafes.create_index([("plan", 1)])
-        await database.cafes.create_index([("owner_email", 1)])
-
-        # Customers
-        await database.customers.create_index([("cafe_id", 1), ("phone", 1)], unique=True)
-        await database.customers.create_index([("cafe_id", 1), ("created_at", -1)])
-
-        # Consents
-        await database.consents.create_index([("cafe_id", 1), ("phone", 1), ("timestamp", -1)])
-
-        # Deals
-        await database.deals.create_index([("cafe_id", 1), ("is_active", 1)])
-        await database.deals.create_index([("cafe_id", 1), ("code", 1)], unique=True)
-
-        # Menu Items additional
-        await database.menu_items.create_index([("cafe_id", 1), ("category_id", 1), ("sort_order", 1)])
-
-        logger.info("MongoDB indexes verified successfully.")
+async def init_db_indexes(database: AsyncIOMotorDatabase) -> None:
+    """Creates indexes (each isolated, so one failure never blocks the rest) and seeds platform data."""
+    for spec in INDEX_SPECS:
+        await _ensure_index(database, spec)
+    logger.info("MongoDB index verification finished.")
+    try:
         await seed_initial_data(database)
-    except Exception as e:
-        logger.warning(f"Index initialization warning (could be running without live replica set): {e}")
+    except Exception as exc:
+        logger.error(f"Initial data seeding failed: {exc}")
 
 
 async def seed_initial_data(database: AsyncIOMotorDatabase) -> None:
-    """Auto-seeds default platform super admin and initial demo cafe if database is newly initialized."""
-    from datetime import datetime, timezone
-    from app.modules.auth_tenancy.security import create_qr_token, hash_password
-    from bson import ObjectId
+    """Seeds the platform admin, subscription plans and global settings if they are missing."""
+    from app.modules.auth_tenancy.security import hash_password
+    from app.modules.platform.service import (
+        DEFAULT_PLANS,
+        DEFAULT_SETTINGS,
+        PLATFORM_SETTINGS_ID,
+    )
 
     now = datetime.now(timezone.utc)
 
-    # 1. Seed Super Admin (admin@cafeai.com / adminpassword123)
-    admin_user = await database.staff_users.find_one({"role": "platform_admin"})
-    if not admin_user:
-        logger.info("No platform admin found. Seeding default Platform Super Admin...")
-        await database.staff_users.insert_one({
-            "email": "admin@cafeai.com",
-            "name": "Platform Super Admin",
-            "hashed_password": hash_password("adminpassword123"),
-            "role": "platform_admin",
-            "cafe_id": "platform_admin",
-            "is_active": True,
-            "created_at": now,
-        })
-        logger.info("Default Platform Admin created: admin@cafeai.com / adminpassword123")
+    for plan in DEFAULT_PLANS:
+        await database.plans.update_one({"_id": plan["_id"]}, {"$setOnInsert": plan}, upsert=True)
+    await database.platform_settings.update_one(
+        {"_id": PLATFORM_SETTINGS_ID}, {"$setOnInsert": dict(DEFAULT_SETTINGS)}, upsert=True
+    )
+
+    if await database.staff_users.find_one({"role": "platform_admin"}):
+        return
+
+    email = (settings.ADMIN_SEED_EMAIL or "").strip().lower()
+    password = settings.ADMIN_SEED_PASSWORD or ""
+    if not email or not password:
+        if settings.is_production:
+            logger.warning(
+                "No platform admin exists. Set ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD and restart to create one."
+            )
+            return
+        email, password = "admin@cafeai.com", "adminpassword123"
+        logger.warning("Development mode: seeding default platform admin admin@cafeai.com (set ADMIN_SEED_* to change).")
+
+    await database.staff_users.insert_one({
+        "email": email,
+        "name": settings.ADMIN_SEED_NAME,
+        "hashed_password": hash_password(password),
+        "role": "platform_admin",
+        "cafe_id": "platform_admin",
+        "is_active": True,
+        "created_at": now,
+    })
+    logger.info(f"Platform admin created: {email}")

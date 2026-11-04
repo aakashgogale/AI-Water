@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
-from typing import Any, Dict
 import uuid
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_current_user, get_customer_session, require_roles
 from app.modules.auth_tenancy.models import (
@@ -23,68 +23,68 @@ from app.modules.auth_tenancy.security import (
     verify_password,
     verify_qr_token,
 )
-from app.modules.cafes.repository import CafeRepository, TableRepository
+from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
+from app.modules.cafes.public import cafe_is_live, resolve_public_cafe
+from app.modules.cafes.repository import CafeRepository
+from app.ratelimit import login_rate_limit, public_write_rate_limit, register_rate_limit
 
 router = APIRouter(prefix="/v1", tags=["Authentication & Tenancy"])
 
+# Verifying against a real hash for unknown emails keeps response time uniform (no user enumeration).
+_DUMMY_HASH = hash_password("not-a-real-password")
+
+PENDING_MESSAGE = (
+    "Aapka restaurant registration verification ke liye pending hai. "
+    "Platform Admin ke approval ke baad hi aap login kar payenge."
+)
+
 
 class LoginRequest(BaseModel):
-    email: str
-    password: str
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
 
 
 class SessionCreateRequest(BaseModel):
-    qr_token: str
+    qr_token: str = Field(max_length=2048)
 
 
-import re
+class PublicSessionRequest(BaseModel):
+    cafe_slug: str = Field(min_length=1, max_length=80)
+    table_number: str = Field(min_length=1, max_length=10)
+
 
 class WSTicketResponse(BaseModel):
     ticket: str
     expires_in_seconds: int = 60
 
 
-@router.post("/auth/register-owner", response_model=TokenResponse)
+def _oid(value: str):
+    return ObjectId(value) if ObjectId.is_valid(value) else value
+
+
+@router.post("/auth/register-owner", response_model=TokenResponse, dependencies=[Depends(register_rate_limit)])
 async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
     """
-    Onboards and registers a new Cafe Owner.
-    Atomically creates the Cafe, default Table 1, and the Owner account, returning an immediate JWT token.
+    Onboards a new Cafe Owner. Atomically-ish creates the cafe, its tables, a starter menu and the owner
+    account. No token is issued: the owner can only sign in after a platform admin approves the cafe.
     """
     clean_email = data.email.lower().strip()
-    existing_user = await db.staff_users.find_one({"email": clean_email})
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="An account with this email address already exists",
-        )
+    if await db.staff_users.find_one({"email": clean_email}, {"_id": 1}):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="An account with this email address already exists")
 
-    cafe_repo = CafeRepository(db)
-    table_repo = TableRepository(db)
-
-    # Generate unique slug
-    raw_slug = data.cafe_slug or data.cafe_name
-    base_slug = re.sub(r"[^a-z0-9]+", "-", raw_slug.lower()).strip("-") or "cafe"
-    slug = base_slug
-    counter = 1
-    while await cafe_repo.get_by_slug(slug):
-        slug = f"{base_slug}-{counter}"
-        counter += 1
-
-    now = datetime.now(timezone.utc)
-    # Default 8 tables provisioned automatically without asking user during onboarding
-    tables_count = 8
+    slug = await unique_slug(db, data.cafe_slug or data.cafe_name)
     business_type = (data.business_type or "restaurant").strip().lower()
-    cuisine = (data.cuisine or "Multi-Cuisine").strip()
-    tagline = (data.tagline or f"Artisan {business_type.capitalize()} & Handcrafted Dining").strip()
+    now = datetime.now(timezone.utc)
 
     cafe_doc = {
         "name": data.cafe_name.strip(),
         "slug": slug,
         "business_type": business_type,
-        "cuisine": cuisine,
-        "tagline": tagline,
+        "cuisine": (data.cuisine or "Multi-Cuisine").strip(),
+        "tagline": (data.tagline or f"Artisan {business_type.capitalize()} & Handcrafted Dining").strip(),
         "owner_name": data.name.strip(),
         "email": clean_email,
+        "owner_email": clean_email,
         "phone": data.phone,
         "city": (data.city or "Bengaluru").strip(),
         "address": data.address,
@@ -104,131 +104,34 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
             "is_composition_scheme": False,
             "gstin": data.gstin,
         },
-        "auto_expire_unpaid_minutes": 15,
-        "currency": "INR",
         "plan": data.plan or "free",
-        "tables_count": tables_count,
         "opening_time": data.opening_time or "10:00 AM",
         "closing_time": data.closing_time or "11:00 PM",
         "platform_status": "pending_approval",
         "status": "pending_approval",
         "platform_is_active": False,
-        "created_at": now,
-        "updated_at": now,
     }
-    cafe_id = await cafe_repo.create(cafe_doc)
 
-    # Provision all tables with pre-signed QR tokens
-    for i in range(1, tables_count + 1):
-        await table_repo.create_table(cafe_id, {
-            "number": str(i),
-            "name": f"Table {i}",
-            "capacity": 4 if i <= 4 else 6,
-            "is_active": True,
-        })
-
-    # Seed initial starter menu categories & items for immediate live ordering
-    starter_categories = [
-        {"name": "Beverages & Brews", "sort_order": 1},
-        {"name": "Burgers & Wraps", "sort_order": 2},
-        {"name": "Quick Bites & Snacks", "sort_order": 3},
-    ]
-    cat_map = {}
-    for c in starter_categories:
-        cat_res = await db.menu_categories.insert_one({
+    cafe_id = await provision_cafe(db, cafe_doc, data.tables_count or 8)
+    try:
+        await db.staff_users.insert_one({
+            "email": clean_email,
+            "name": data.name.strip(),
+            "hashed_password": hash_password(data.password),
+            "role": UserRole.OWNER.value,
             "cafe_id": cafe_id,
-            "name": c["name"],
-            "sort_order": c["sort_order"],
-            "is_active": True,
+            "phone": data.phone,
+            "is_active": False,
+            "status": "pending_approval",
             "created_at": now,
         })
-        cat_map[c["name"]] = str(cat_res.inserted_id)
+    except DuplicateKeyError:
+        await rollback_cafe(db, cafe_id)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="An account with this email address already exists")
+    except Exception:
+        await rollback_cafe(db, cafe_id)
+        raise
 
-    starter_items = [
-        {
-            "name": "Classic Cold Coffee",
-            "category": "Beverages & Brews",
-            "description": "Chilled slow-drip espresso blended with whole milk and vanilla ice cream.",
-            "price_paise": 12000,
-            "dietary": "veg",
-            "is_available": True,
-            "status": "published",
-            "image_url": "/assets/categories/coffee.jpg",
-            "sort_order": 1,
-        },
-        {
-            "name": "Signature Crispy Burger",
-            "category": "Burgers & Wraps",
-            "description": "Herb seasoned patty with crisp lettuce, pickled gherkins and secret sauce.",
-            "price_paise": 15900,
-            "dietary": "veg",
-            "is_available": True,
-            "status": "published",
-            "image_url": "/assets/categories/burger.jpg",
-            "sort_order": 2,
-        },
-        {
-            "name": "Paneer Tikka Roll",
-            "category": "Burgers & Wraps",
-            "description": "Char-grilled tandoori paneer wrapped in flaky lachha paratha with mint spread.",
-            "price_paise": 18900,
-            "dietary": "veg",
-            "is_available": True,
-            "status": "published",
-            "image_url": "/assets/categories/chaap.jpg",
-            "sort_order": 3,
-        },
-        {
-            "name": "Masala French Fries",
-            "category": "Quick Bites & Snacks",
-            "description": "Crispy golden cut fries tossed in peri-peri peri and zesty chat seasoning.",
-            "price_paise": 9900,
-            "dietary": "veg",
-            "is_available": True,
-            "status": "published",
-            "image_url": "/assets/categories/chaat.jpg",
-            "sort_order": 4,
-        },
-    ]
-    for item in starter_items:
-        await db.menu_items.insert_one({
-            "cafe_id": cafe_id,
-            "category_id": cat_map.get(item["category"]),
-            **item,
-            "created_at": now,
-            "updated_at": now,
-        })
-
-    # Seed starter welcome deal
-    await db.deals.insert_one({
-        "cafe_id": cafe_id,
-        "code": "WELCOME50",
-        "title": "Welcome Special - 50% Off",
-        "description": "Enjoy 50% off up to Rs 100 on your first order",
-        "discount_type": "percentage",
-        "discount_value": 50,
-        "min_order_paise": 20000,
-        "max_discount_paise": 10000,
-        "is_active": True,
-        "created_at": now,
-        "updated_at": now,
-    })
-
-    # Create Owner in staff_users collection with is_active=False until platform admin approves
-    owner_user = {
-        "email": clean_email,
-        "name": data.name.strip(),
-        "hashed_password": hash_password(data.password),
-        "role": UserRole.OWNER.value,
-        "cafe_id": cafe_id,
-        "phone": data.phone,
-        "is_active": False,
-        "status": "pending_approval",
-        "created_at": now,
-    }
-    result = await db.staff_users.insert_one(owner_user)
-
-    # Note: Access token is withheld until platform admin explicitly reviews and approves the restaurant
     return TokenResponse(
         access_token="",
         role=UserRole.OWNER,
@@ -238,46 +141,41 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         cafe_slug=slug,
         business_type=business_type,
         status="pending_approval",
-        message="Aapka restaurant registration safaltapurvak submit ho gaya hai. Platform Admin ke verification aur approval ke baad hi aap login kar payenge.",
+        message=PENDING_MESSAGE,
     )
 
 
-@router.post("/auth/login", response_model=TokenResponse)
+@router.post("/auth/login", response_model=TokenResponse, dependencies=[Depends(login_rate_limit)])
 async def login(data: LoginRequest, db=Depends(get_database)):
     user = await db.staff_users.find_one({"email": data.email.lower().strip()})
-    if not user or not verify_password(data.password, user.get("hashed_password", "")):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-        )
+    password_ok = verify_password(data.password, (user or {}).get("hashed_password") or _DUMMY_HASH)
+    if not user or not password_ok:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
 
-    # Check cafe status and verification approval
     cafe = None
     if user.get("cafe_id") and user["cafe_id"] != "platform_admin":
-        cafe = await db.cafes.find_one({"_id": ObjectId(user["cafe_id"]) if ObjectId.is_valid(user["cafe_id"]) else user["cafe_id"]})
+        cafe = await db.cafes.find_one({"_id": _oid(user["cafe_id"])})
         if cafe:
             platform_status = (cafe.get("platform_status") or cafe.get("status") or "pending_approval").lower()
-            if platform_status in ["pending", "pending_approval"]:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Aapka restaurant registration verification ke liye pending hai. Platform Admin ke approval ke baad hi aap login kar payenge.",
-                )
+            if platform_status in ("pending", "pending_approval"):
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=PENDING_MESSAGE)
             if platform_status == "rejected":
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Aapka restaurant registration Platform Admin dwara reject kar diya gaya hai. Kripya support se sampark karein.",
                 )
-            if platform_status in ["suspended", "inactive"] or not cafe.get("platform_is_active", True):
+            if not cafe_is_live(cafe):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Aapka restaurant account inactive ya suspended hai. Admin se sampark karein.",
                 )
 
-    if not user.get("is_active", True) or user.get("status") in ["pending", "pending_approval"]:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Aapka restaurant registration verification ke liye pending hai. Platform Admin ke approval ke baad hi aap login kar payenge.",
-        )
+    if user.get("status") in ("pending", "pending_approval"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=PENDING_MESSAGE)
+    if not user.get("is_active", True):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been deactivated. Please contact your manager.")
+
+    await db.staff_users.update_one({"_id": user["_id"]}, {"$set": {"last_login_at": datetime.now(timezone.utc)}})
 
     token = create_access_token({
         "sub": str(user["_id"]),
@@ -305,43 +203,46 @@ async def create_staff(
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    # Enforce that owner can only create staff for their own cafe
-    if current_user.role == UserRole.OWNER and data.cafe_id != current_user.cafe_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Owners cannot create staff for another cafe",
-        )
+    # Owners can only add floor staff to their own cafe; they can never mint owners or admins.
+    if current_user.role == UserRole.OWNER:
+        if data.cafe_id and data.cafe_id != current_user.cafe_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owners cannot create staff for another cafe")
+        if data.role != UserRole.STAFF:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owners can only create staff accounts")
+        cafe_id = current_user.cafe_id
+    else:
+        cafe_id = data.cafe_id or current_user.cafe_id
+        if data.role != UserRole.PLATFORM_ADMIN and not await CafeRepository(db).get_by_id(cafe_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
 
-    existing = await db.staff_users.find_one({"email": data.email.lower().strip()})
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="User with this email already exists",
-        )
-
+    email = data.email.lower().strip()
     doc = {
-        "email": data.email.lower().strip(),
+        "email": email,
         "hashed_password": hash_password(data.password),
-        "name": data.name,
+        "name": data.name.strip(),
         "role": data.role.value,
-        "cafe_id": data.cafe_id,
+        "cafe_id": "platform_admin" if data.role == UserRole.PLATFORM_ADMIN else cafe_id,
         "is_active": True,
         "created_at": datetime.now(timezone.utc),
     }
-    result = await db.staff_users.insert_one(doc)
+    try:
+        result = await db.staff_users.insert_one(doc)
+    except DuplicateKeyError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User with this email already exists")
     return StaffUserResponse(
         id=str(result.inserted_id),
-        email=doc["email"],
+        email=email,
         name=doc["name"],
         role=data.role,
         cafe_id=doc["cafe_id"],
         is_active=True,
+        created_at=doc["created_at"],
     )
 
 
 @router.post("/sessions", response_model=CustomerSessionResponse)
 async def create_customer_session(data: SessionCreateRequest, db=Depends(get_database)):
-    """Customer table entry: validates QR token and issues signed session token."""
+    """Customer table entry: validates the QR token against the table's current QR and issues a session."""
     try:
         qr_payload = verify_qr_token(data.qr_token)
     except ValueError as e:
@@ -351,12 +252,20 @@ async def create_customer_session(data: SessionCreateRequest, db=Depends(get_dat
     table_id = qr_payload["table_id"]
     table_number = qr_payload["table_number"]
 
-    # Verify table and cafe exist
-    cafe_repo = CafeRepository(db)
-    cafe = await cafe_repo.get_by_id(cafe_id)
-    if not cafe:
+    cafe = await CafeRepository(db).get_by_id(cafe_id)
+    if not cafe or not cafe_is_live(cafe):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
 
+    # A regenerated QR replaces the stored token, so stickers that were reprinted stop working.
+    table = await db.tables.find_one({"_id": _oid(table_id), "cafe_id": cafe_id})
+    if not table or table.get("qr_token") != data.qr_token or not table.get("is_active", True):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This QR code is no longer valid. Please ask the staff for the current one.")
+
+    return await _issue_customer_session(db, cafe, table_id, table_number)
+
+
+async def _issue_customer_session(db, cafe, table_id: str, table_number: str) -> CustomerSessionResponse:
+    cafe_id = str(cafe["_id"])
     session_id = str(uuid.uuid4())
     session_token = create_customer_session_token(
         session_id=session_id,
@@ -364,6 +273,7 @@ async def create_customer_session(data: SessionCreateRequest, db=Depends(get_dat
         table_id=table_id,
         table_number=table_number,
     )
+    await db.qr_scans.insert_one({"cafe_id": cafe_id, "table_id": table_id, "created_at": datetime.now(timezone.utc)})
 
     return CustomerSessionResponse(
         session_token=session_token,
@@ -375,11 +285,25 @@ async def create_customer_session(data: SessionCreateRequest, db=Depends(get_dat
     )
 
 
+@router.post("/public/sessions", response_model=CustomerSessionResponse, dependencies=[Depends(public_write_rate_limit)])
+async def create_public_session(data: PublicSessionRequest, db=Depends(get_database)):
+    """
+    Session for diners who arrive through the table link (?cafe=<slug>&table=<n>) rather than by scanning a
+    signed QR token. It unlocks the AI waiter, cart and bill endpoints for that one table.
+    """
+    cafe = await resolve_public_cafe(db, data.cafe_slug)
+    cafe_id = str(cafe["_id"])
+    table = await db.tables.find_one({"cafe_id": cafe_id, "number": data.table_number.strip()})
+    if not table or not table.get("is_active", True):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown table. Please rescan the QR code.")
+    return await _issue_customer_session(db, cafe, str(table["_id"]), str(table["number"]))
+
+
 @router.post("/ws-ticket", response_model=WSTicketResponse)
 async def issue_staff_ws_ticket(
     current_user: StaffUserResponse = Depends(get_current_user),
 ):
-    """Issues single-use WebSocket ticket for staff connection."""
+    """Issues a short-lived WebSocket ticket for staff connection."""
     ticket = create_ws_ticket(
         cafe_id=current_user.cafe_id,
         role=current_user.role.value,
@@ -392,11 +316,10 @@ async def issue_staff_ws_ticket(
 async def issue_customer_ws_ticket(
     customer: CustomerSessionInfo = Depends(get_customer_session),
 ):
-    """Issues single-use WebSocket ticket for customer session."""
+    """Issues a short-lived WebSocket ticket for a customer session."""
     ticket = create_ws_ticket(
         cafe_id=customer.cafe_id,
         role="customer",
         session_id=customer.session_id,
     )
     return WSTicketResponse(ticket=ticket)
-

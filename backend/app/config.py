@@ -1,6 +1,20 @@
-from typing import Optional, Any
-from pydantic import Field, field_validator
+from typing import Any, List, Optional
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+INSECURE_DEFAULT_SECRET = "dev-secret-key-change-in-production-cafe-ai-waiter-32chars-min"
+
+
+def _parse_bool(v: Any, default: bool = False) -> bool:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        val = v.strip().lower()
+        if val in ("true", "1", "yes", "debug", "dev", "development"):
+            return True
+        if val in ("false", "0", "no", "release", "prod", "production"):
+            return False
+    return default
 
 
 class Settings(BaseSettings):
@@ -19,32 +33,43 @@ class Settings(BaseSettings):
     @field_validator("DEBUG", mode="before")
     @classmethod
     def parse_debug_bool(cls, v: Any) -> bool:
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, str):
-            val = v.strip().lower()
-            if val in ("true", "1", "yes", "debug", "dev", "development"):
-                return True
-            if val in ("false", "0", "no", "release", "prod", "production"):
-                return False
-        return False
+        return _parse_bool(v)
 
     @field_validator("REDIS_ENABLED", mode="before")
     @classmethod
     def parse_redis_bool(cls, v: Any) -> bool:
-        if isinstance(v, bool):
-            return v
-        if isinstance(v, str):
-            val = v.strip().lower()
-            return val in ("true", "1", "yes")
-        return False
+        return _parse_bool(v)
 
     # Security & Tokens
-    SECRET_KEY: str = Field(default="dev-secret-key-change-in-production-cafe-ai-waiter-32chars-min", description="JWT & session secret key")
+    SECRET_KEY: str = Field(default=INSECURE_DEFAULT_SECRET, description="JWT & session secret key")
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
     CUSTOMER_SESSION_EXPIRE_MINUTES: int = 60 * 4  # 4 hours
     WS_TICKET_EXPIRE_SECONDS: int = 60
+
+    # CORS: comma separated origins, or "*" (development only)
+    CORS_ORIGINS: str = "*"
+
+    # Platform super admin bootstrap. In production both must be provided to seed one.
+    ADMIN_SEED_EMAIL: Optional[str] = None
+    ADMIN_SEED_PASSWORD: Optional[str] = None
+    ADMIN_SEED_NAME: str = "Platform Super Admin"
+
+    # Public diner app base URL used when generating table QR links
+    PUBLIC_APP_URL: str = "http://localhost:3000"
+
+    # Abuse protection (requests per window, per client)
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
+    RATE_LIMIT_REGISTER_PER_HOUR: int = 10
+    RATE_LIMIT_PUBLIC_WRITE_PER_MINUTE: int = 30
+    # Menu photo imports per restaurant per hour (each one is a paid AI vision request).
+    RATE_LIMIT_MENU_IMPORT_PER_HOUR: int = 20
+
+    @field_validator("RATE_LIMIT_ENABLED", mode="before")
+    @classmethod
+    def parse_rate_limit_bool(cls, v: Any) -> bool:
+        return _parse_bool(v, default=True)
 
     # MongoDB
     MONGODB_URI: str = "mongodb://localhost:27017"
@@ -61,6 +86,11 @@ class Settings(BaseSettings):
     AI_FALLBACK_BASE_URL: Optional[str] = None
     AI_FALLBACK_API_KEY: Optional[str] = None
     AI_FALLBACK_MODEL: Optional[str] = None
+    # Menu import: AI photos for imported dishes and categories (Gemini image model; needs a paid Google AI plan).
+    AI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
+    MENU_IMPORT_IMAGES_ENABLED: bool = True
+    MENU_IMPORT_IMAGE_CONCURRENCY: int = 6
+    MENU_IMPORT_MAX_IMAGES: int = 120
 
     # Storage (Cloudflare R2)
     R2_ENDPOINT_URL: Optional[str] = None
@@ -69,6 +99,32 @@ class Settings(BaseSettings):
     R2_PRIVATE_BUCKET: str = "cafe-private-uploads"
     R2_PUBLIC_BUCKET: str = "cafe-public-assets"
     R2_PUBLIC_URL_BASE: Optional[str] = None
+
+    @property
+    def ai_configured(self) -> bool:
+        """The AI waiter needs a provider key; without one every chat turn would fail upstream."""
+        return bool((self.AI_API_KEY or "").strip() or (self.AI_FALLBACK_API_KEY or "").strip())
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() in ("production", "prod")
+
+    @property
+    def cors_origin_list(self) -> List[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def enforce_production_safety(self) -> "Settings":
+        if not self.is_production:
+            return self
+        problems = []
+        if self.SECRET_KEY == INSECURE_DEFAULT_SECRET or len(self.SECRET_KEY) < 32:
+            problems.append("SECRET_KEY must be a unique random value of at least 32 characters")
+        if "*" in self.cors_origin_list:
+            problems.append("CORS_ORIGINS must list explicit origins (no '*')")
+        if problems:
+            raise ValueError("Unsafe production configuration: " + "; ".join(problems))
+        return self
 
 
 settings = Settings()

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from pymongo import ReturnDocument
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_customer_session
@@ -19,7 +19,7 @@ async def register_customer_contact(
     Captures optional customer name and phone number with explicit DPDP-compliant marketing consent.
     Called optionally at checkout or bill delivery.
     """
-    cleaned_phone = data.phone.strip().replace(" ", "").replace("-", "")
+    cleaned_phone = data.phone  # normalised by the model validator
     now = datetime.now(timezone.utc)
 
     # 1. Upsert customer in cafe-scoped customers collection

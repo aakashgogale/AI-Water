@@ -19,18 +19,25 @@ class StaffCallStatus(str, Enum):
 
 
 class AdminCafeCreate(BaseModel):
-    name: str = Field(..., description="Cafe business name")
-    owner_name: str = Field(..., description="Full name of cafe owner")
+    name: str = Field(..., min_length=2, max_length=120, description="Cafe business name")
+    owner_name: str = Field(..., min_length=1, max_length=80, description="Full name of cafe owner")
     owner_email: EmailStr = Field(..., description="Owner login email")
-    owner_password: str = Field(..., min_length=6, description="Owner initial password")
-    owner_phone: Optional[str] = Field(default=None, description="Owner phone number")
-    address: Optional[str] = Field(default=None, description="Cafe physical address")
-    city: Optional[str] = Field(default=None, description="City")
-    plan: str = Field(default="free", description="Subscription plan: free, pro, enterprise")
+    owner_password: Optional[str] = Field(default=None, min_length=6, max_length=128, description="Initial password; a temporary one is generated when omitted")
+    owner_phone: Optional[str] = Field(default=None, max_length=20, description="Owner phone number")
+    business_type: str = Field(default="restaurant", max_length=30)
+    cuisine: Optional[str] = Field(default="Multi-Cuisine", max_length=120)
+    tagline: Optional[str] = Field(default=None, max_length=160)
+    address: Optional[str] = Field(default=None, max_length=300, description="Cafe physical address")
+    city: Optional[str] = Field(default=None, max_length=80, description="City")
+    plan: str = Field(default="free", description="Subscription plan key: free, pro, enterprise")
     tables_count: int = Field(default=8, ge=1, le=200, description="Initial default tables to generate")
-    commission_rate: float = Field(default=5.0, ge=0.0, le=100.0, description="Platform commission percentage")
-    fssai_no: Optional[str] = Field(default=None, description="FSSAI food license number")
-    gstin: Optional[str] = Field(default=None, description="GSTIN tax number")
+    commission_rate: Optional[float] = Field(default=None, ge=0.0, le=100.0, description="Platform commission percentage; defaults from the plan")
+    fssai_no: Optional[str] = Field(default=None, max_length=20, description="FSSAI food license number")
+    gstin: Optional[str] = Field(default=None, max_length=20, description="GSTIN tax number")
+    upi_id: Optional[str] = Field(default=None, max_length=80)
+    bank_name: Optional[str] = Field(default=None, max_length=200)
+    opening_time: Optional[str] = Field(default=None, max_length=20)
+    closing_time: Optional[str] = Field(default=None, max_length=20)
 
 
 class AdminCafeResponse(BaseModel):
@@ -61,28 +68,51 @@ class AdminCafeResponse(BaseModel):
     total_orders: int = 0
     total_revenue_paise: int = 0
     total_gmv: float = 0.0
+    rating: Optional[float] = None
+    active_tables_now: int = 0
+    is_accepting_orders: bool = True
+    tables: Optional[List[Dict[str, Any]]] = None
+    staff: Optional[List[Dict[str, Any]]] = None
+    temporary_password: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
 
 class AdminCafeUpdate(BaseModel):
-    plan: Optional[str] = None
-    commission_rate: Optional[float] = None
+    plan: Optional[str] = Field(default=None, max_length=30)
+    commission_rate: Optional[float] = Field(default=None, ge=0, le=100)
     platform_is_active: Optional[bool] = None
     status: Optional[CafeStatus] = None
 
 
 class AdminOrderSummary(BaseModel):
     id: str
+    order_no: str
     cafe_id: str
     cafe_name: Optional[str] = None
     table_number: str
     order_status: str
     payment_status: str
+    payment_method: Optional[str] = None
+    utr_number: Optional[str] = None
+    items: List[Dict[str, Any]] = Field(default_factory=list)
+    items_summary: str = ""
+    subtotal_paise: int = 0
+    discount_paise: int = 0
+    tax_paise: int = 0
+    service_charge_paise: int = 0
     total_paise: int
+    payments: List[Dict[str, Any]] = Field(default_factory=list)
+    notes: Optional[str] = None
     customer_name: Optional[str] = None
     customer_phone: Optional[str] = None
     created_at: datetime
+    updated_at: Optional[datetime] = None
+
+
+class AdminOrderList(BaseModel):
+    orders: List[AdminOrderSummary]
+    total: int
 
 
 class DashboardOverview(BaseModel):
@@ -96,23 +126,11 @@ class DashboardOverview(BaseModel):
     platform_commission_paise: int
 
 
-class ReportSummary(BaseModel):
-    date_from: Optional[datetime] = None
-    date_to: Optional[datetime] = None
-    cafe_id: Optional[str] = None
-    total_orders: int = 0
-    completed_orders: int = 0
-    cancelled_orders: int = 0
-    total_revenue_paise: int = 0
-    average_order_value_paise: int = 0
-    top_items: List[Dict[str, Any]] = Field(default_factory=list)
-    orders_by_day: List[Dict[str, Any]] = Field(default_factory=list)
-
-
 class StaffCallCreate(BaseModel):
-    table_number: str = Field(..., description="Table number initiating the call")
-    reason: str = Field(default="Need Assistance", description="Reason for staff call")
-    session_id: str = Field(..., description="Customer session ID")
+    table_number: Optional[str] = Field(default=None, max_length=10, description="Ignored for sessions; the session's table is used")
+    reason: str = Field(default="Need Assistance", max_length=100, description="Reason for staff call")
+    session_id: Optional[str] = Field(default=None, description="Ignored; taken from the signed session")
+    notes: Optional[str] = Field(default=None, max_length=300)
 
 
 class StaffCallResponse(BaseModel):
@@ -120,9 +138,12 @@ class StaffCallResponse(BaseModel):
     cafe_id: str
     table_number: str
     reason: str
+    note: Optional[str] = None
     status: StaffCallStatus = StaffCallStatus.OPEN
-    session_id: str
+    session_id: str = ""
     created_at: datetime
+    acknowledged_at: Optional[datetime] = None
+    acknowledged_by: Optional[str] = None
     resolved_at: Optional[datetime] = None
     resolved_by: Optional[str] = None
 
@@ -135,16 +156,27 @@ class UploadedFileResponse(BaseModel):
 
 
 class AdminMarkPaidRequest(BaseModel):
-    method: str = Field(default="manual_upi", description="Payment method used: manual_upi, cash, card")
+    method: str = Field(default="manual_upi", pattern="^(manual_upi|cash|card)$", description="Payment method used: manual_upi, cash, card")
+    utr: Optional[str] = Field(default=None, max_length=30, description="UPI reference, required evidence for manual_upi when known")
+
+
+class AdminOrderStatusRequest(BaseModel):
+    status: str = Field(description="Target order status")
+    notes: Optional[str] = Field(default=None, max_length=300)
 
 
 class AdminTableUpdate(BaseModel):
-    name: Optional[str] = None
-    capacity: Optional[int] = None
+    name: Optional[str] = Field(default=None, max_length=40)
+    capacity: Optional[int] = Field(default=None, ge=1, le=50)
     is_active: Optional[bool] = None
 
 
 class AdminCategoryUpdate(BaseModel):
-    name: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=1, max_length=80)
     sort_order: Optional[int] = None
     is_active: Optional[bool] = None
+    image_url: Optional[str] = Field(default=None, max_length=500)
+
+
+class AdminCustomerUpdate(BaseModel):
+    status: str = Field(pattern="^(active|inactive)$")

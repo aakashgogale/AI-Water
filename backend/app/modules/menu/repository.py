@@ -5,6 +5,12 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.modules.auth_tenancy.repository import TenantRepository
 
 
+async def hidden_category_names(db: AsyncIOMotorDatabase, cafe_id: str) -> set:
+    """Lower-cased names of the cafe's switched-off categories; their dishes are not offered to diners."""
+    docs = await db.menu_categories.find({"cafe_id": cafe_id, "is_active": False}, {"name": 1}).to_list(length=200)
+    return {str(d.get("name") or "").strip().lower() for d in docs}
+
+
 class MenuRepository(TenantRepository):
     def __init__(self, db: AsyncIOMotorDatabase):
         super().__init__(db, "menu_items")
@@ -70,4 +76,8 @@ class DealRepository(TenantRepository):
         return await self.find_all(cafe_id, query)
 
     async def get_by_code(self, cafe_id: str, code: str) -> Optional[Dict[str, Any]]:
-        return await self.find_one(cafe_id, {"code": code.upper().strip(), "is_active": True})
+        """Only returns deals that are active AND inside their validity window."""
+        from app.modules.menu.deals import deal_is_current
+
+        deal = await self.find_one(cafe_id, {"code": code.upper().strip(), "is_active": True})
+        return deal if deal and deal_is_current(deal) else None

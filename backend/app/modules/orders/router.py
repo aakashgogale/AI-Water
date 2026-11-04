@@ -1,48 +1,87 @@
-from typing import Any, Dict, List, Optional
+import secrets
 from datetime import datetime, timezone
-import uuid
+from typing import Any, Dict, List, Optional
 from bson import ObjectId
-from pydantic import BaseModel
-from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_current_user, get_customer_session, require_roles
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
+from app.modules.bills.service import BillService, render_bill_html
+from app.modules.cafes.public import resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.repository import CartRepository
-from app.modules.menu.repository import MenuRepository
+from app.modules.customers.phone import clean_phone
+from app.modules.menu.deals import deal_discount, deal_min_total
+from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
 from app.modules.orders.models import (
     OrderCreate,
     OrderResponse,
     OrderTransitionRequest,
+    PaymentAttempt,
+    PaymentMethod,
     PaymentSubmissionRequest,
     PaymentVerificationRequest,
 )
 from app.modules.orders.repository import OrderRepository
-from app.modules.orders.service import OrderService
+from app.modules.orders.service import (
+    OrderService,
+    OrderingUnavailableError,
+    compute_totals,
+    make_order_no,
+    normalize_utr,
+)
 from app.modules.realtime.event_bus import EventBus
+from app.ratelimit import public_write_rate_limit
 
 router = APIRouter(prefix="/v1", tags=["Orders & Kanban"])
 
+PUBLIC_PAYMENT_METHODS = {
+    "counter": "cash",
+    "cash": "cash",
+    "upi": "manual_upi",
+    "online_upi": "manual_upi",
+    "manual_upi": "manual_upi",
+    "card": "card",
+}
+METHOD_LABELS = {"cash": "cash at the counter", "manual_upi": "UPI", "card": "card"}
+STATUS_LABELS = {
+    "awaiting_payment": "Awaiting Payment",
+    "new": "Received",
+    "preparing": "Preparing",
+    "ready": "Ready",
+    "served": "Served",
+    "completed": "Completed",
+    "cancelled": "Cancelled",
+    "expired": "Expired",
+}
+
 
 class PublicOrderItem(BaseModel):
-    id: Optional[str] = None
-    name: str
-    price: float = 0.0
-    quantity: int = 1
-    specialInstructions: Optional[str] = None
+    id: str = Field(min_length=1, max_length=64)
+    variant_id: Optional[str] = Field(default=None, max_length=40)
+    quantity: int = Field(default=1, ge=1, le=50)
+    specialInstructions: Optional[str] = Field(default=None, max_length=200)
 
 
 class PublicOrderCreate(BaseModel):
-    cafe_slug: Optional[str] = None
-    cafe_id: Optional[str] = None
-    table_number: str = "1"
-    guest_name: Optional[str] = "Guest"
-    phone: Optional[str] = None
-    items: List[PublicOrderItem] = []
-    total_amount: float = 0.0
-    payment_method: Optional[str] = "counter"
-    payment_status: Optional[str] = "Pending at Counter"
-    special_instructions: Optional[str] = None
+    cafe_slug: Optional[str] = Field(default=None, max_length=80)
+    cafe_id: Optional[str] = Field(default=None, max_length=64)
+    table_number: str = Field(default="1", min_length=1, max_length=10)
+    guest_name: Optional[str] = Field(default="Guest", max_length=80)
+    phone: Optional[str] = Field(default=None, max_length=24)
+    items: List[PublicOrderItem] = Field(min_length=1, max_length=60)
+    payment_method: Optional[str] = Field(default="counter", max_length=20)
+    utr: Optional[str] = Field(default=None, max_length=30)
+    special_instructions: Optional[str] = Field(default=None, max_length=300)
+    marketing_consent: Optional[bool] = None
+    deal_code: Optional[str] = Field(default=None, max_length=32)
+
+
+class PublicPaymentSubmission(BaseModel):
+    token: str = Field(min_length=8, max_length=64)
+    utr: str = Field(min_length=6, max_length=30)
 
 
 def get_order_service(db=Depends(get_database)) -> OrderService:
@@ -53,6 +92,31 @@ def get_order_service(db=Depends(get_database)) -> OrderService:
         cafe_repo=CafeRepository(db),
     )
 
+
+def public_order_payload(order: Dict[str, Any], cafe_name: Optional[str] = None) -> Dict[str, Any]:
+    order_status = order.get("order_status", "new")
+    return {
+        "id": str(order["_id"]),
+        "orderId": order.get("order_no") or make_order_no(order["_id"]),
+        "status": STATUS_LABELS.get(order_status, order_status),
+        "orderStatus": order_status,
+        "paymentStatus": order.get("payment_status"),
+        "paymentMethod": order.get("payment_method"),
+        "totalAmount": round(order.get("total_paise", 0) / 100, 2),
+        "discount": round(order.get("discount_paise", 0) / 100, 2),
+        "dealCode": order.get("applied_deal_code"),
+        "tableNumber": order.get("table_number"),
+        "items": [
+            {"name": i.get("name"), "quantity": i.get("quantity"), "price": round(i.get("unit_price_paise", 0) / 100, 2)}
+            for i in order.get("items", [])
+        ],
+        "createdAt": order.get("created_at"),
+        "updatedAt": order.get("updated_at"),
+        "cafeName": cafe_name,
+    }
+
+
+# ----------------------------------------------------------------------------- customer (QR session)
 
 @router.post("/orders", response_model=OrderResponse)
 async def create_order(
@@ -72,25 +136,26 @@ async def create_order(
             customer_name=data.customer_name,
             customer_phone=data.customer_phone,
         )
-
-        event_bus = EventBus(db)
-        await event_bus.publish(
-            cafe_id=session.cafe_id,
-            event_type="order.created",
-            data={
-                "order_id": str(order["_id"]),
-                "table_number": session.table_number,
-                "total_paise": order["total_paise"],
-                "order_status": order["order_status"],
-                "payment_status": order["payment_status"],
-                "session_id": session.session_id,
-            },
-        )
-
-        order["id"] = str(order["_id"])
-        return OrderResponse(**order)
+    except OrderingUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    await EventBus(db).publish(
+        cafe_id=session.cafe_id,
+        event_type="order.created",
+        data={
+            "order_id": str(order["_id"]),
+            "table_number": session.table_number,
+            "total_paise": order["total_paise"],
+            "order_status": order["order_status"],
+            "payment_status": order["payment_status"],
+            "session_id": session.session_id,
+        },
+    )
+
+    order["id"] = str(order["_id"])
+    return OrderResponse(**order)
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse)
@@ -101,7 +166,7 @@ async def get_order(
 ):
     repo = OrderRepository(db)
     order = await repo.get_by_id(session.cafe_id, order_id)
-    if not order:
+    if not order or order.get("session_id") != session.session_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     order["id"] = str(order["_id"])
     return OrderResponse(**order)
@@ -127,6 +192,9 @@ async def submit_payment(
     order_service: OrderService = Depends(get_order_service),
     db=Depends(get_database),
 ):
+    owned = await OrderRepository(db).get_by_id(session.cafe_id, order_id)
+    if not owned or owned.get("session_id") != session.session_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     try:
         updated = await order_service.submit_manual_payment(
             cafe_id=session.cafe_id,
@@ -134,24 +202,25 @@ async def submit_payment(
             utr=data.utr,
             screenshot_url=data.screenshot_url,
         )
-
-        event_bus = EventBus(db)
-        await event_bus.publish(
-            cafe_id=session.cafe_id,
-            event_type="payment.submitted",
-            data={
-                "order_id": order_id,
-                "table_number": updated.get("table_number"),
-                "utr": data.utr,
-                "amount_paise": updated.get("total_paise"),
-            },
-        )
-
-        updated["id"] = str(updated["_id"])
-        return OrderResponse(**updated)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
+    await EventBus(db).publish(
+        cafe_id=session.cafe_id,
+        event_type="payment.submitted",
+        data={
+            "order_id": order_id,
+            "table_number": updated.get("table_number"),
+            "utr": normalize_utr(data.utr),
+            "amount_paise": updated.get("total_paise"),
+        },
+    )
+
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
+
+
+# ----------------------------------------------------------------------------- staff
 
 @router.post("/orders/{order_id}/verify-payment", response_model=OrderResponse)
 async def verify_payment(
@@ -170,25 +239,23 @@ async def verify_payment(
             staff_user_id=current_user.id,
             rejection_reason=data.rejection_reason,
         )
-
-        event_bus = EventBus(db)
-        event_type = "payment.approved" if is_approved else "payment.rejected"
-        await event_bus.publish(
-            cafe_id=current_user.cafe_id,
-            event_type=event_type,
-            data={
-                "order_id": order_id,
-                "session_id": updated.get("session_id"),
-                "order_status": updated.get("order_status"),
-                "payment_status": updated.get("payment_status"),
-                "rejection_reason": data.rejection_reason,
-            },
-        )
-
-        updated["id"] = str(updated["_id"])
-        return OrderResponse(**updated)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    await EventBus(db).publish(
+        cafe_id=current_user.cafe_id,
+        event_type="payment.approved" if is_approved else "payment.rejected",
+        data={
+            "order_id": order_id,
+            "session_id": updated.get("session_id"),
+            "order_status": updated.get("order_status"),
+            "payment_status": updated.get("payment_status"),
+            "rejection_reason": data.rejection_reason,
+        },
+    )
+
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
 
 
 @router.post("/orders/{order_id}/transition", response_model=OrderResponse)
@@ -209,23 +276,22 @@ async def transition_order(
             actor_name=current_user.name,
             notes=data.notes,
         )
-
-        event_bus = EventBus(db)
-        await event_bus.publish(
-            cafe_id=current_user.cafe_id,
-            event_type="order.status_changed",
-            data={
-                "order_id": order_id,
-                "session_id": updated.get("session_id"),
-                "order_status": updated.get("order_status"),
-                "to_status": data.to_status.value,
-            },
-        )
-
-        updated["id"] = str(updated["_id"])
-        return OrderResponse(**updated)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    await EventBus(db).publish(
+        cafe_id=current_user.cafe_id,
+        event_type="order.status_changed",
+        data={
+            "order_id": order_id,
+            "session_id": updated.get("session_id"),
+            "order_status": updated.get("order_status"),
+            "to_status": data.to_status.value,
+        },
+    )
+
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
 
 
 @router.get("/board")
@@ -234,198 +300,308 @@ async def get_kanban_board(
     db=Depends(get_database),
 ):
     """Staff Kanban board: lists active orders with authoritative sequence number for resync."""
-    repo = OrderRepository(db)
-    orders = await repo.get_kanban_orders(current_user.cafe_id)
+    orders = await OrderRepository(db).get_kanban_orders(current_user.cafe_id)
 
     counter = await db.counters.find_one({"cafe_id": current_user.cafe_id, "key": "event_seq"})
     as_of_seq = counter.get("seq", 0) if counter else 0
 
     for o in orders:
         o["id"] = str(o.pop("_id", o.get("id", "")))
+        o.pop("public_token", None)
+        o.setdefault("order_no", make_order_no(o["id"]))
 
-    return {
-        "as_of_seq": as_of_seq,
-        "orders": orders,
-    }
+    return {"as_of_seq": as_of_seq, "orders": orders}
 
 
-@router.post("/public/orders")
+# ----------------------------------------------------------------------------- public (diner QR page, no login)
+
+@router.post("/public/orders", dependencies=[Depends(public_write_rate_limit)])
 async def create_public_table_order(
     data: PublicOrderCreate,
     db=Depends(get_database),
 ):
     """
-    Public table ordering endpoint invoked by Diner QR scan.
-    Creates authoritative MongoDB order, persists snapshots, and broadcasts
-    order.created event over WebSockets to KDS in real-time.
+    Public table ordering invoked from the diner QR page. Prices, availability and taxes are always
+    recomputed from the cafe's own menu: nothing the browser sends about money is trusted.
     """
-    cafe = None
-    if data.cafe_slug:
-        cafe = await db.cafes.find_one({"slug": data.cafe_slug.lower().strip()})
-    if not cafe and data.cafe_id:
-        try:
-            oid = ObjectId(data.cafe_id) if ObjectId.is_valid(data.cafe_id) else None
-            if oid:
-                cafe = await db.cafes.find_one({"_id": oid})
-        except Exception:
-            pass
-    if not cafe:
-        # Fallback to demo cafe or latest active cafe
-        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
-        if not cafe:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cafe found")
-
+    cafe = await resolve_public_cafe(db, data.cafe_slug, data.cafe_id, for_orders=True)
     cafe_id = str(cafe["_id"])
-    now = datetime.now(timezone.utc)
-    total_paise = int(round(data.total_amount * 100)) if data.total_amount else 0
+    service = OrderService(
+        order_repo=OrderRepository(db),
+        cart_repo=CartRepository(db),
+        menu_repo=MenuRepository(db),
+        cafe_repo=CafeRepository(db),
+    )
+    try:
+        await service.assert_accepting_orders(cafe)
+    except OrderingUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
-    item_snapshots = []
-    calc_subtotal = 0
-    for it in data.items:
-        u_paise = int(round(it.price * 100))
-        l_paise = u_paise * max(1, it.quantity)
-        calc_subtotal += l_paise
-        item_snapshots.append({
-            "item_id": it.id or str(uuid.uuid4()),
-            "name": it.name,
-            "quantity": max(1, it.quantity),
-            "unit_price_paise": u_paise,
-            "line_total_paise": l_paise,
-            "special_instructions": it.specialInstructions,
+    method = PUBLIC_PAYMENT_METHODS.get((data.payment_method or "counter").lower().strip())
+    if method is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported payment method")
+    try:
+        utr = normalize_utr(data.utr)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    table = await db.tables.find_one({"cafe_id": cafe_id, "number": str(data.table_number).strip()})
+    if not table or not table.get("is_active", True):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown table. Please rescan the QR code.")
+
+    # Merge duplicate lines (same dish and size), then price everything from the database.
+    wanted: Dict[tuple, PublicOrderItem] = {}
+    for line in data.items:
+        key = (line.id, line.variant_id or "")
+        if key in wanted:
+            wanted[key].quantity = min(50, wanted[key].quantity + line.quantity)
+        else:
+            wanted[key] = line.model_copy()
+    item_ids = {item_id for item_id, _ in wanted}
+    if not all(ObjectId.is_valid(i) for i in item_ids):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Menu changed. Please refresh and re-add your items.")
+    menu_docs = await db.menu_items.find(
+        {"cafe_id": cafe_id, "_id": {"$in": [ObjectId(i) for i in item_ids]}}
+    ).to_list(length=len(item_ids))
+    menu = {str(d["_id"]): d for d in menu_docs}
+    hidden = await hidden_category_names(db, cafe_id)
+
+    snapshots: List[Dict[str, Any]] = []
+    subtotal = 0
+    for (item_id, variant_id), line in wanted.items():
+        doc = menu.get(item_id)
+        if (
+            not doc
+            or doc.get("status", "published") != "published"
+            or (doc.get("category") or "").strip().lower() in hidden
+        ):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="An item in your cart is no longer on the menu. Please refresh.")
+        if not doc.get("is_available", True):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"'{doc['name']}' has just sold out.")
+        name = doc["name"]
+        unit = int(doc["price_paise"])
+        variant_name = None
+        if variant_id:
+            variant = next((v for v in doc.get("variants") or [] if str(v.get("id")) == variant_id), None)
+            if not variant:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"The size you picked for '{name}' is no longer offered. Please re-add it.",
+                )
+            unit = int(variant["price_paise"])
+            variant_name = variant["name"]
+            name = f"{name} ({variant_name})"
+        line_total = unit * line.quantity
+        subtotal += line_total
+        snapshots.append({
+            "item_id": item_id,
+            "name": name,
+            "variant_id": variant_id or None,
+            "variant_name": variant_name,
+            "quantity": line.quantity,
+            "unit_price_paise": unit,
+            "line_total_paise": line_total,
+            "special_instructions": line.specialInstructions,
             "selected_add_ons": [],
         })
 
-    if not total_paise:
-        total_paise = calc_subtotal
+    discount = 0
+    applied_code = None
+    if data.deal_code and data.deal_code.strip():
+        deal = await DealRepository(db).get_by_code(cafe_id, data.deal_code)
+        if not deal:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid or expired promo code: {data.deal_code.strip().upper()}")
+        if subtotal < deal_min_total(deal):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Order total must be at least ₹{deal_min_total(deal) / 100:.2f} to use {deal['code']}",
+            )
+        discount = deal_discount(deal, subtotal)
+        applied_code = deal["code"]
 
-    is_paid = "paid" in (data.payment_status or "").lower() or data.payment_method == "online_upi"
+    totals = compute_totals(cafe, subtotal, discount)
+    phone = clean_phone(data.phone)
+    guest = (data.guest_name or "Guest").strip() or "Guest"
+    now = datetime.now(timezone.utc)
+
+    if phone:
+        known = await db.customers.find_one({"cafe_id": cafe_id, "phone": phone}, {"status": 1})
+        if known and known.get("status") == "inactive":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Orders from this number are currently disabled. Please speak to the staff.")
+
+    order_id = ObjectId()
+    payments: List[Dict[str, Any]] = []
+    payment_status = "unpaid"
+    if utr and method != "cash":
+        payments.append(
+            PaymentAttempt(
+                attempt_id=secrets.token_hex(4),
+                method=PaymentMethod(method),
+                amount_paise=totals["total_paise"],
+                utr=utr,
+            ).model_dump()
+        )
+        payment_status = "submitted"
+
     order_doc = {
+        "_id": order_id,
+        "order_no": make_order_no(order_id),
         "cafe_id": cafe_id,
-        "table_id": f"tbl_{data.table_number}",
-        "table_number": str(data.table_number),
-        "session_id": str(uuid.uuid4()),
+        "table_id": str(table["_id"]),
+        "table_number": str(table["number"]),
+        "session_id": secrets.token_hex(12),
+        "public_token": secrets.token_urlsafe(18),
+        "source": "public_qr",
         "order_status": "new",
-        "payment_status": "paid" if is_paid else "unpaid",
-        "items": item_snapshots,
-        "subtotal_paise": total_paise,
-        "discount_paise": 0,
-        "tax_paise": 0,
-        "service_charge_paise": 0,
-        "total_paise": total_paise,
+        "payment_status": payment_status,
+        "payment_method": method,
+        "items": snapshots,
+        "subtotal_paise": subtotal,
+        "discount_paise": discount,
+        "applied_deal_code": applied_code,
+        "tax_paise": totals["tax_paise"],
+        "service_charge_paise": totals["service_charge_paise"],
+        "total_paise": totals["total_paise"],
         "special_instructions": data.special_instructions,
-        "customer_name": data.guest_name or "Guest",
-        "customer_phone": data.phone or "",
+        "customer_name": guest,
+        "customer_phone": phone,
         "staff_called": False,
-        "payments": [],
-        "status_history": [
-            {
-                "status": "order:new",
-                "actor_type": "customer",
-                "actor_name": data.guest_name or "Table Guest",
-                "timestamp": now,
-                "notes": f"Table {data.table_number} QR instant order",
-            }
-        ],
+        "payments": payments,
+        "status_history": [{
+            "status": "order:new",
+            "actor_type": "customer",
+            "actor_name": guest,
+            "timestamp": now,
+            "notes": f"Ordered from the table QR · pays by {METHOD_LABELS.get(method, method)}",
+        }],
         "created_at": now,
         "updated_at": now,
     }
+    try:
+        await db.orders.insert_one(order_doc)
+    except DuplicateKeyError:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This UTR has already been used for another order")
 
-    res = await db.orders.insert_one(order_doc)
-    order_id = str(res.inserted_id)
+    if phone:
+        await db.customers.update_one(
+            {"cafe_id": cafe_id, "phone": phone},
+            {"$set": {"name": guest, "updated_at": now}, "$setOnInsert": {"created_at": now, "status": "active"}},
+            upsert=True,
+        )
+        if data.marketing_consent is not None:
+            await db.consents.insert_one({
+                "cafe_id": cafe_id, "phone": phone, "session_id": order_doc["session_id"],
+                "table_number": order_doc["table_number"], "marketing_consent": data.marketing_consent,
+                "wording_version": "public-v1", "timestamp": now,
+            })
 
-    # Broadcast realtime event to Kitchen KDS
-    event_bus = EventBus(db)
-    await event_bus.publish(
-        cafe_id=cafe_id,
-        event_type="order.created",
-        data={
-            "order_id": order_id,
-            "table_number": str(data.table_number),
-            "total_paise": total_paise,
-            "order_status": "new",
-            "payment_status": order_doc["payment_status"],
-            "customer_name": data.guest_name or "Guest",
-        },
-    )
-
-    return {
-        "orderId": f"ORD-{order_id[-6:].upper()}",
-        "id": order_id,
-        "status": "Preparing",
-        "totalAmount": data.total_amount,
-        "tableNumber": data.table_number,
-        "createdAt": now.isoformat(),
-        "cafeName": cafe.get("name"),
+    event_data = {
+        "order_id": str(order_id),
+        "table_number": order_doc["table_number"],
+        "total_paise": order_doc["total_paise"],
+        "order_status": "new",
+        "payment_status": payment_status,
+        "customer_name": guest,
     }
+    bus = EventBus(db)
+    await bus.publish(cafe_id=cafe_id, event_type="order.created", data=event_data)
+    if payment_status == "submitted":
+        await bus.publish(
+            cafe_id=cafe_id,
+            event_type="payment.submitted",
+            data={"order_id": str(order_id), "table_number": order_doc["table_number"], "utr": utr, "amount_paise": order_doc["total_paise"]},
+        )
+
+    payload = public_order_payload(order_doc, cafe.get("name"))
+    payload["trackingToken"] = order_doc["public_token"]
+    return payload
 
 
-class PublicStaffCallRequest(BaseModel):
-    cafe_slug: Optional[str] = None
-    cafe_id: Optional[str] = None
-    table_number: str = "1"
-    reason: Optional[str] = "water"
-    notes: Optional[str] = None
+async def _load_public_order(db, order_id: str, token: str) -> Dict[str, Any]:
+    if not ObjectId.is_valid(order_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    order = await db.orders.find_one({"_id": ObjectId(order_id)})
+    stored = (order or {}).get("public_token") or ""
+    if not order or not stored or not secrets.compare_digest(stored, token or ""):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    return order
 
 
-@router.post("/public/staff-calls")
-async def create_public_staff_call_alias(
-    data: PublicStaffCallRequest,
+@router.get("/public/orders/{order_id}")
+async def track_public_order(
+    order_id: str,
+    token: str = Query(..., min_length=8, max_length=64),
     db=Depends(get_database),
 ):
-    from app.modules.admin.repository import StaffCallRepository
-    cafe = None
-    if data.cafe_slug:
-        cafe = await db.cafes.find_one({"slug": data.cafe_slug.lower().strip()})
-    if not cafe and data.cafe_id:
-        try:
-            oid = ObjectId(data.cafe_id) if ObjectId.is_valid(data.cafe_id) else None
-            if oid:
-                cafe = await db.cafes.find_one({"_id": oid})
-        except Exception:
-            pass
-    if not cafe:
-        cafe = await db.cafes.find_one(sort=[("created_at", -1)])
-        if not cafe:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No active cafe found")
+    """Live status for the diner's own order; the unguessable tracking token acts as the credential."""
+    order = await _load_public_order(db, order_id, token)
+    cafe = await CafeRepository(db).get_by_id(order["cafe_id"])
+    return public_order_payload(order, cafe.get("name") if cafe else None)
 
-    cafe_id = str(cafe["_id"])
-    repo = StaffCallRepository(db)
-    reason = data.reason or "other"
 
-    call_id = await repo.create_call(
-        cafe_id=cafe_id,
+@router.post("/public/orders/{order_id}/payment-submission", dependencies=[Depends(public_write_rate_limit)])
+async def submit_public_payment(
+    order_id: str,
+    data: PublicPaymentSubmission,
+    db=Depends(get_database),
+):
+    order = await _load_public_order(db, order_id, data.token)
+    service = OrderService(
+        order_repo=OrderRepository(db),
+        cart_repo=CartRepository(db),
+        menu_repo=MenuRepository(db),
+        cafe_repo=CafeRepository(db),
+    )
+    try:
+        updated = await service.submit_manual_payment(order["cafe_id"], order_id, utr=data.utr)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    await EventBus(db).publish(
+        cafe_id=order["cafe_id"],
+        event_type="payment.submitted",
         data={
-            "table_number": str(data.table_number),
-            "reason": reason,
-            "session_id": f"pub_{data.table_number}",
-            "notes": data.notes,
+            "order_id": order_id,
+            "table_number": updated.get("table_number"),
+            "utr": normalize_utr(data.utr),
+            "amount_paise": updated.get("total_paise"),
         },
     )
+    return public_order_payload(updated)
 
-    event_bus = EventBus(db)
-    await event_bus.publish(
-        cafe_id=cafe_id,
-        event_type="staff.called",
-        data={
-            "call_id": call_id,
-            "table_number": str(data.table_number),
-            "reason": reason,
-        },
-    )
-    await event_bus.publish(
-        cafe_id=cafe_id,
-        event_type="staff.call_created",
-        data={
-            "call_id": call_id,
-            "table_number": str(data.table_number),
-            "reason": reason,
-        },
-    )
 
+@router.get("/public/orders/{order_id}/bill")
+async def get_public_bill(
+    order_id: str,
+    token: str = Query(..., min_length=8, max_length=64),
+    format: str = Query("json", pattern="^(json|html)$"),
+    db=Depends(get_database),
+):
+    """Itemised bill for the diner's own order (JSON, or printable HTML), gated by the tracking token."""
+    order = await _load_public_order(db, order_id, token)
+    if order.get("order_status") in ("cancelled", "expired"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No bill is available for a cancelled or expired order")
+    service = BillService(db=db, order_repo=OrderRepository(db), cafe_repo=CafeRepository(db))
+    try:
+        bill = await service.get_or_generate_bill(order["cafe_id"], order_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    if format == "html":
+        return Response(content=render_bill_html(bill), media_type="text/html")
     return {
-        "id": call_id,
-        "table_number": str(data.table_number),
-        "reason": reason,
-        "status": "open",
-        "cafe_name": cafe.get("name"),
+        "bill_number": bill["bill_number"],
+        "cafe_name": bill["cafe_name"],
+        "gstin": bill.get("gstin"),
+        "table_number": bill.get("table_number"),
+        "created_at": bill["created_at"],
+        "items": [
+            {"name": i["name"], "quantity": i["quantity"], "unit_price": round(i["unit_price_paise"] / 100, 2),
+             "line_total": round(i["line_total_paise"] / 100, 2)}
+            for i in bill.get("items", [])
+        ],
+        "subtotal": round(bill["subtotal_paise"] / 100, 2),
+        "discount": round(bill.get("discount_paise", 0) / 100, 2),
+        "tax": round(bill["tax_breakdown"]["total_tax_paise"] / 100, 2),
+        "total": round(bill["total_paise"] / 100, 2),
+        "payment_status": order.get("payment_status"),
     }

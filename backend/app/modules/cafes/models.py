@@ -1,6 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -22,6 +22,22 @@ class TaxConfig(BaseModel):
     service_charge_percent: float = 0.0
     is_composition_scheme: bool = False
     gstin: Optional[str] = None
+
+
+StorefrontTheme = Literal["amber", "emerald", "rose", "indigo", "violet", "zinc"]
+
+
+class StorefrontConfig(BaseModel):
+    """How the diner web page looks for this restaurant. Everything is optional; empty means the default look."""
+    theme_color: StorefrontTheme = "amber"
+    logo_url: Optional[str] = Field(default=None, max_length=500)
+    cover_image_url: Optional[str] = Field(default=None, max_length=500)
+    welcome_message: Optional[str] = Field(default=None, max_length=160)
+    announcement: Optional[str] = Field(default=None, max_length=140)
+    wifi_name: Optional[str] = Field(default=None, max_length=64)
+    wifi_password: Optional[str] = Field(default=None, max_length=64)
+    show_specials: bool = True
+    show_categories: bool = True
 
 
 class CafeBase(BaseModel):
@@ -54,34 +70,49 @@ class CafeBase(BaseModel):
     closing_time: Optional[str] = "11:00 PM"
     status: Optional[str] = "approved"
     platform_is_active: Optional[bool] = True
+    is_accepting_orders: bool = True
+    storefront: StorefrontConfig = Field(default_factory=StorefrontConfig)
 
 
 class CafeCreate(CafeBase):
     pass
 
 
+UPI_ID_PATTERN = r"^[A-Za-z0-9._\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,30}$"
+
+
 class CafeUpdate(BaseModel):
-    name: Optional[str] = None
-    upi_id: Optional[str] = None
+    name: Optional[str] = Field(default=None, min_length=2, max_length=120)
+    tagline: Optional[str] = Field(default=None, max_length=160)
+    cuisine: Optional[str] = Field(default=None, max_length=120)
+    upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
     payment_mode: Optional[PaymentMode] = None
     upsell_level: Optional[UpsellLevel] = None
     tax_config: Optional[TaxConfig] = None
-    auto_expire_unpaid_minutes: Optional[int] = None
+    auto_expire_unpaid_minutes: Optional[int] = Field(default=None, ge=1, le=1440)
     start_kitchen_before_payment: Optional[bool] = None
-    phone: Optional[str] = None
-    address: Optional[str] = None
+    is_accepting_orders: Optional[bool] = None
+    phone: Optional[str] = Field(default=None, max_length=20)
+    address: Optional[str] = Field(default=None, max_length=300)
+    city: Optional[str] = Field(default=None, max_length=80)
+    pincode: Optional[str] = Field(default=None, max_length=10)
+    opening_time: Optional[str] = Field(default=None, max_length=20)
+    closing_time: Optional[str] = Field(default=None, max_length=20)
+    storefront: Optional[StorefrontConfig] = None
 
 
 class CafeResponse(CafeBase):
     id: str
     cache_version: int = 1
     created_at: datetime
+    table_limit: Optional[int] = None
+    storefront_updated_at: Optional[datetime] = None  # when the diner-page look was last published
 
 
 class TableBase(BaseModel):
-    number: str
-    name: Optional[str] = None
-    capacity: int = 4
+    number: str = Field(min_length=1, max_length=10)
+    name: Optional[str] = Field(default=None, max_length=40)
+    capacity: int = Field(default=4, ge=1, le=50)
     is_active: bool = True
 
 

@@ -1,4 +1,5 @@
-from datetime import datetime, time, timezone
+import re
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -12,6 +13,22 @@ class AdminCafeRepository:
     def __init__(self, db: AsyncIOMotorDatabase):
         self.db = db
 
+    @staticmethod
+    def _cafe_query(status_filter: Optional[str], plan_filter: Optional[str], search: Optional[str]) -> Dict[str, Any]:
+        query: Dict[str, Any] = {}
+        if status_filter and status_filter.lower() != "all":
+            wanted = status_filter.lower()
+            query["platform_status"] = {"$in": ["pending", "pending_approval"]} if wanted in ("pending", "pending_approval") else wanted
+        if plan_filter and plan_filter.lower() != "all":
+            query["plan"] = plan_filter.lower()
+        if search:
+            pattern = re.escape(search.strip())
+            query["$or"] = [
+                {field: {"$regex": pattern, "$options": "i"}}
+                for field in ("name", "slug", "owner_email", "email", "phone", "city")
+            ]
+        return query
+
     async def get_all_cafes(
         self,
         status_filter: Optional[str] = None,
@@ -20,24 +37,12 @@ class AdminCafeRepository:
         skip: int = 0,
         limit: int = 100,
     ) -> List[Dict[str, Any]]:
-        query: Dict[str, Any] = {}
-        if status_filter and status_filter.lower() != "all":
-            query["platform_status"] = status_filter.lower()
-        if plan_filter and plan_filter.lower() != "all":
-            query["plan"] = plan_filter.lower()
-        if search:
-            query["$or"] = [
-                {"name": {"$regex": search, "$options": "i"}},
-                {"slug": {"$regex": search, "$options": "i"}},
-                {"owner_email": {"$regex": search, "$options": "i"}},
-                {"phone": {"$regex": search, "$options": "i"}},
-                {"city": {"$regex": search, "$options": "i"}},
-            ]
+        query = self._cafe_query(status_filter, plan_filter, search)
         cursor = self.db.cafes.find(query).sort("created_at", -1).skip(skip).limit(limit)
         return await cursor.to_list(length=limit)
 
-    async def count_cafes(self, query: Optional[Dict[str, Any]] = None) -> int:
-        return await self.db.cafes.count_documents(query or {})
+    async def count_matching(self, status_filter: Optional[str], plan_filter: Optional[str], search: Optional[str]) -> int:
+        return await self.db.cafes.count_documents(self._cafe_query(status_filter, plan_filter, search))
 
     async def get_cafe_by_id(self, cafe_id: str) -> Optional[Dict[str, Any]]:
         try:
@@ -55,20 +60,21 @@ class AdminCafeRepository:
         result = await self.db.cafes.update_one({"_id": oid}, {"$set": updates})
         return result.modified_count > 0
 
-    async def get_all_orders(
-        self,
-        cafe_id: Optional[str] = None,
-        status: Optional[str] = None,
-        skip: int = 0,
-        limit: int = 100,
-    ) -> List[Dict[str, Any]]:
-        query: Dict[str, Any] = {}
-        if cafe_id:
-            query["cafe_id"] = cafe_id
-        if status and status.lower() != "all":
-            query["order_status"] = status.lower()
-        cursor = self.db.orders.find(query).sort("created_at", -1).skip(skip).limit(limit)
-        return await cursor.to_list(length=limit)
+    async def active_tables_by_cafe(self, cafe_ids: List[str]) -> Dict[str, int]:
+        """Number of tables that currently have an unfinished order, per cafe."""
+        if not cafe_ids:
+            return {}
+        rows = await self.db.orders.aggregate([
+            {"$match": {
+                "cafe_id": {"$in": cafe_ids},
+                "order_status": {"$in": ["awaiting_payment", "new", "preparing", "ready", "served"]},
+            }},
+            {"$group": {"_id": {"c": "$cafe_id", "t": "$table_number"}}},
+        ]).to_list(length=None)
+        counts: Dict[str, int] = {}
+        for row in rows:
+            counts[row["_id"]["c"]] = counts.get(row["_id"]["c"], 0) + 1
+        return counts
 
     async def get_revenue_stats(
         self,
@@ -101,146 +107,11 @@ class AdminCafeRepository:
         if results:
             res = results[0]
             return {
-                "total_revenue": int(res.get("total_revenue", 0)),
-                "total_orders": int(res.get("total_orders", 0)),
-                "avg_order_value": int(res.get("avg_order_value", 0)),
+                "total_revenue": int(res.get("total_revenue") or 0),
+                "total_orders": int(res.get("total_orders") or 0),
+                "avg_order_value": int(res.get("avg_order_value") or 0),
             }
         return {"total_revenue": 0, "total_orders": 0, "avg_order_value": 0}
-
-    async def get_orders_by_day(
-        self,
-        cafe_id: Optional[str] = None,
-        date_from: Optional[datetime] = None,
-        date_to: Optional[datetime] = None,
-    ) -> List[Dict[str, Any]]:
-        match: Dict[str, Any] = {}
-        if cafe_id:
-            match["cafe_id"] = cafe_id
-        if date_from or date_to:
-            match["created_at"] = {}
-            if date_from:
-                match["created_at"]["$gte"] = date_from
-            if date_to:
-                match["created_at"]["$lte"] = date_to
-
-        pipeline = [
-            {"$match": match},
-            {
-                "$group": {
-                    "_id": {
-                        "year": {"$year": "$created_at"},
-                        "month": {"$month": "$created_at"},
-                        "day": {"$dayOfMonth": "$created_at"},
-                    },
-                    "orders": {"$sum": 1},
-                    "revenue_paise": {
-                        "$sum": {
-                            "$cond": [
-                                {"$eq": ["$order_status", "completed"]},
-                                "$total_paise",
-                                0,
-                            ]
-                        }
-                    },
-                }
-            },
-            {"$sort": {"_id.year": 1, "_id.month": 1, "_id.day": 1}},
-        ]
-        return await self.db.orders.aggregate(pipeline).to_list(length=100)
-
-    async def get_top_menu_items(
-        self,
-        cafe_id: Optional[str] = None,
-        limit: int = 10,
-    ) -> List[Dict[str, Any]]:
-        match: Dict[str, Any] = {"order_status": {"$in": ["completed", "served", "ready"]}}
-        if cafe_id:
-            match["cafe_id"] = cafe_id
-        pipeline = [
-            {"$match": match},
-            {"$unwind": "$items"},
-            {
-                "$group": {
-                    "_id": "$items.item_id",
-                    "name": {"$first": "$items.name"},
-                    "total_qty": {"$sum": "$items.quantity"},
-                    "total_revenue": {"$sum": "$items.line_total_paise"},
-                }
-            },
-            {"$sort": {"total_qty": -1}},
-            {"$limit": limit},
-        ]
-        return await self.db.orders.aggregate(pipeline).to_list(length=limit)
-
-    async def get_dashboard_overview(self) -> Dict[str, Any]:
-        """Calculates overarching platform metrics."""
-        now = datetime.now(timezone.utc)
-        start_of_today = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
-
-        total_cafes = await self.db.cafes.count_documents({})
-        active_cafes = await self.db.cafes.count_documents({
-            "$or": [{"platform_is_active": True}, {"platform_status": "approved"}]
-        })
-        pending_approvals = await self.db.cafes.count_documents({"platform_status": "pending"})
-
-        # Today's orders and revenue
-        orders_today_pipeline = [
-            {"$match": {"created_at": {"$gte": start_of_today}}},
-            {
-                "$group": {
-                    "_id": None,
-                    "total_orders": {"$sum": 1},
-                    "total_revenue_paise": {
-                        "$sum": {
-                            "$cond": [
-                                {"$eq": ["$order_status", "completed"]},
-                                "$total_paise",
-                                0,
-                            ]
-                        }
-                    },
-                }
-            },
-        ]
-        today_res = await self.db.orders.aggregate(orders_today_pipeline).to_list(length=1)
-        total_orders_today = today_res[0]["total_orders"] if today_res else 0
-        total_revenue_today_paise = today_res[0]["total_revenue_paise"] if today_res else 0
-
-        # All-time orders and revenue
-        all_time_pipeline = [
-            {
-                "$group": {
-                    "_id": None,
-                    "total_orders": {"$sum": 1},
-                    "total_revenue_paise": {
-                        "$sum": {
-                            "$cond": [
-                                {"$eq": ["$order_status", "completed"]},
-                                "$total_paise",
-                                0,
-                            ]
-                        }
-                    },
-                }
-            }
-        ]
-        all_time_res = await self.db.orders.aggregate(all_time_pipeline).to_list(length=1)
-        total_orders_all_time = all_time_res[0]["total_orders"] if all_time_res else 0
-        total_revenue_all_time_paise = all_time_res[0]["total_revenue_paise"] if all_time_res else 0
-
-        # Platform commission estimate (5% average of total completed revenue)
-        platform_commission_paise = int(total_revenue_all_time_paise * 0.05)
-
-        return {
-            "total_cafes": total_cafes,
-            "active_cafes": active_cafes,
-            "pending_approvals": pending_approvals,
-            "total_orders_today": total_orders_today,
-            "total_revenue_today_paise": total_revenue_today_paise,
-            "total_orders_all_time": total_orders_all_time,
-            "total_revenue_all_time_paise": total_revenue_all_time_paise,
-            "platform_commission_paise": platform_commission_paise,
-        }
 
     async def get_cafe_metrics(self, cafe_id: str) -> Dict[str, Any]:
         """Calculates tables count, total orders and revenue for a cafe."""
@@ -313,6 +184,7 @@ class StaffCallRepository(TenantRepository):
             "table_number": str(data["table_number"]),
             "reason": data.get("reason", "Assistance Requested"),
             "session_id": data["session_id"],
+            "notes": data.get("notes"),
             "status": "open",
             "created_at": datetime.now(timezone.utc),
             "resolved_at": None,
@@ -354,8 +226,10 @@ class StaffCallRepository(TenantRepository):
             set_fields["resolved_at"] = now
             set_fields["resolved_by"] = staff_name
 
+        # Only legal moves: open -> acknowledged -> resolved (resolving straight from open is allowed).
+        allowed_from = ["open"] if is_acknowledge else ["open", "acknowledged"]
         result = await self.collection.find_one_and_update(
-            {"_id": oid, "cafe_id": cafe_id},
+            {"_id": oid, "cafe_id": cafe_id, "status": {"$in": allowed_from}},
             {"$set": set_fields},
             return_document=ReturnDocument.AFTER,
         )
@@ -371,7 +245,10 @@ class StaffCallRepository(TenantRepository):
         query: Dict[str, Any] = {}
         if cafe_id:
             query["cafe_id"] = cafe_id
-        if status and status.lower() != "all":
-            query["status"] = status.lower()
+        wanted = (status or "").lower()
+        if wanted == "active":
+            query["status"] = {"$in": ["open", "acknowledged"]}
+        elif wanted and wanted != "all":
+            query["status"] = wanted
         cursor = self.collection.find(query).sort("created_at", -1).skip(skip).limit(limit)
         return await cursor.to_list(length=limit)

@@ -1,9 +1,14 @@
+import asyncio
 import json
-from typing import Any, Dict, List, Optional, Set
+from collections import OrderedDict
+from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import WebSocket
+from pymongo.errors import OperationFailure
 from app.modules.auth_tenancy.security import decode_ws_ticket
 from app.modules.realtime.event_bus import DomainEvent, EventBus
 from app.logging import logger
+
+_SEEN_LIMIT = 4096
 
 
 class WSClientConnection:
@@ -22,18 +27,22 @@ class WSClientConnection:
         self.user_id = user_id
         self.known_order_ids: Set[str] = set()
 
-    async def send_json(self, data: Dict[str, Any]) -> None:
+    async def send_json(self, data: Dict[str, Any]) -> bool:
         try:
-            await self.websocket.send_text(json.dumps(data))
+            await self.websocket.send_text(json.dumps(data, default=str))
+            return True
         except Exception as e:
             logger.debug(f"Failed to send WS message to client: {e}")
+            return False
 
 
 class WebSocketHub:
     def __init__(self, event_bus: EventBus):
         self.event_bus = event_bus
         self.connections: List[WSClientConnection] = []
-        # Subscribe hub to event bus
+        # (cafe_id, seq) pairs already delivered, so an event arriving both from the in-process
+        # bus and from the cross-process change stream is only pushed once.
+        self._seen: "OrderedDict[Tuple[str, int], None]" = OrderedDict()
         self.event_bus.subscribe(self.handle_domain_event)
 
     async def authenticate_and_connect(self, websocket: WebSocket, ticket: str) -> Optional[WSClientConnection]:
@@ -76,7 +85,7 @@ class WebSocketHub:
             msg_type = msg_data.get("type")
 
             if msg_type == "resume":
-                last_seq = msg_data.get("last_seq", 0)
+                last_seq = int(msg_data.get("last_seq", 0))
                 replays = await self.event_bus.get_events_after(conn.cafe_id, after_seq=last_seq, limit=100)
                 for event in replays:
                     if self._should_deliver_event(conn, event["type"], event["data"]):
@@ -88,21 +97,65 @@ class WebSocketHub:
         except Exception as e:
             logger.warning(f"Error handling WS client message: {e}")
 
+    def _already_delivered(self, cafe_id: str, seq: int) -> bool:
+        key = (cafe_id, seq)
+        if key in self._seen:
+            return True
+        self._seen[key] = None
+        if len(self._seen) > _SEEN_LIMIT:
+            self._seen.popitem(last=False)
+        return False
+
     async def handle_domain_event(self, event: DomainEvent) -> None:
+        if event.seq and self._already_delivered(event.cafe_id, event.seq):
+            return
+
         event_dict = {
             "type": event.event_type,
             "seq": event.seq,
             "replay": False,
             "data": event.data,
         }
+        targets = [
+            conn for conn in list(self.connections)
+            if conn.cafe_id == event.cafe_id and self._should_deliver_event(conn, event.event_type, event.data)
+        ]
+        if not targets:
+            return
+        results = await asyncio.gather(*(conn.send_json(event_dict) for conn in targets))
+        for conn, delivered in zip(targets, results):
+            if not delivered:
+                self.disconnect(conn)
 
-        # Deliver to matched connections
-        for conn in list(self.connections):
-            if conn.cafe_id != event.cafe_id:
-                continue
-
-            if self._should_deliver_event(conn, event.event_type, event.data):
-                await conn.send_json(event_dict)
+    async def tail_event_store(self, db) -> None:
+        """
+        Cross-process fan-out: with several API workers, an event published in one worker is only
+        known to that worker's bus. Tailing the event store lets every worker push it to its own
+        sockets. Requires a replica set (Atlas); on standalone servers it is skipped.
+        """
+        while True:
+            try:
+                async with db.events.watch([{"$match": {"operationType": "insert"}}]) as stream:
+                    async for change in stream:
+                        doc = change.get("fullDocument") or {}
+                        if not doc:
+                            continue
+                        await self.handle_domain_event(
+                            DomainEvent(
+                                cafe_id=doc["cafe_id"],
+                                event_type=doc["event_type"],
+                                data=doc.get("data", {}),
+                                seq=doc.get("seq", 0),
+                            )
+                        )
+            except asyncio.CancelledError:
+                raise
+            except OperationFailure as exc:
+                logger.info(f"Change streams unavailable ({exc.code}); realtime fan-out is limited to this process.")
+                return
+            except Exception as exc:
+                logger.warning(f"Event store tail interrupted: {exc}; retrying in 5s")
+                await asyncio.sleep(5)
 
     def _should_deliver_event(self, conn: WSClientConnection, event_type: str, data: Dict[str, Any]) -> bool:
         # Staff and owners receive all cafe events

@@ -79,13 +79,16 @@ class OrderBase(BaseModel):
     customer_phone: Optional[str] = None
     staff_called: bool = False
     idempotency_key: Optional[str] = None
+    order_no: Optional[str] = None
+    payment_method: Optional[str] = None
+    source: Optional[str] = None
 
 
 class OrderCreate(BaseModel):
-    idempotency_key: Optional[str] = None
-    special_instructions: Optional[str] = None
-    customer_name: Optional[str] = None
-    customer_phone: Optional[str] = None
+    idempotency_key: Optional[str] = Field(default=None, max_length=100)
+    special_instructions: Optional[str] = Field(default=None, max_length=300)
+    customer_name: Optional[str] = Field(default=None, max_length=80)
+    customer_phone: Optional[str] = Field(default=None, max_length=20)
 
 
 class OrderResponse(OrderBase):
@@ -98,14 +101,14 @@ class OrderResponse(OrderBase):
 
 class PaymentSubmissionRequest(BaseModel):
     utr: Optional[str] = Field(default=None, description="UPI Transaction Reference (last 6-12 digits)")
-    screenshot_url: Optional[str] = None
+    screenshot_url: Optional[str] = Field(default=None, max_length=500)
 
 
 class PaymentVerificationRequest(BaseModel):
-    action: str = Field(description="'approve' or 'reject'")
-    rejection_reason: Optional[str] = None
+    action: str = Field(pattern="^(approve|reject)$", description="'approve' or 'reject'")
+    rejection_reason: Optional[str] = Field(default=None, max_length=200)
 
 
 class OrderTransitionRequest(BaseModel):
     to_status: OrderStatus
-    notes: Optional[str] = None
+    notes: Optional[str] = Field(default=None, max_length=300)

@@ -1,7 +1,7 @@
-from typing import Any, Dict, List, Optional
-from bson import ObjectId
+from typing import List, Optional
 from app.modules.cart.models import Cart, CartItem, SelectedAddOn
 from app.modules.cart.repository import CartRepository
+from app.modules.menu.deals import deal_discount, deal_min_total
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.cafes.repository import CafeRepository
 
@@ -161,14 +161,8 @@ class CartService:
         discount = 0
         if cart.applied_deal_code:
             deal = await self.deal_repo.get_by_code(cart.cafe_id, cart.applied_deal_code)
-            if deal and subtotal >= deal.get("condition", {}).get("min_cart_total_paise", 0):
-                if deal["discount_type"] == "percentage":
-                    discount = (subtotal * deal["discount_value"]) // 100
-                else:
-                    discount = deal["discount_value"]
-                max_disc = deal.get("max_discount_paise")
-                if max_disc:
-                    discount = min(discount, max_disc)
+            if deal and subtotal >= deal_min_total(deal):
+                discount = deal_discount(deal, subtotal)
             else:
                 cart.applied_deal_code = None
 

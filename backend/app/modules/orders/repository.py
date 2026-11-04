@@ -32,13 +32,26 @@ class OrderRepository(TenantRepository):
             OrderStatus.NEW.value,
             OrderStatus.PREPARING.value,
             OrderStatus.READY.value,
+            OrderStatus.SERVED.value,
         ]
         return await self.find_all(
             cafe_id,
             {"order_status": {"$in": active_statuses}},
             sort=[("created_at", 1)],
-            limit=200,
+            limit=300,
         )
+
+    async def find_expirable_unpaid(self, older_than, limit: int = 500) -> List[Dict[str, Any]]:
+        """Cross-tenant sweep input: unpaid orders still waiting for payment, oldest first."""
+        cursor = self.collection.find(
+            {
+                "order_status": OrderStatus.AWAITING_PAYMENT.value,
+                "payment_status": {"$in": [PaymentStatus.UNPAID.value, PaymentStatus.REJECTED.value]},
+                "created_at": {"$lt": older_than},
+            },
+            {"cafe_id": 1, "created_at": 1, "table_number": 1, "session_id": 1},
+        ).sort("created_at", 1).limit(limit)
+        return await cursor.to_list(length=limit)
 
     async def atomic_transition_order(
         self,
@@ -151,10 +164,13 @@ class OrderRepository(TenantRepository):
             notes=f"Staff verification: {'Approved' if is_approved else 'Rejected: ' + (rejection_reason or '')}",
         ).model_dump()
 
+        # The positional operator needs an array match in the query; target the attempt that is
+        # still awaiting a decision (earlier, already-rejected attempts carry a verified_at).
         filter_query = {
             "_id": oid,
             "cafe_id": cafe_id,
             "payment_status": PaymentStatus.SUBMITTED.value,
+            "payments": {"$elemMatch": {"verified_at": None}},
         }
 
         set_fields: Dict[str, Any] = {

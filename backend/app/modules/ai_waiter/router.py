@@ -1,7 +1,8 @@
 from typing import Any, Dict, List
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
+from app.config import settings
 from app.database import get_database
 from app.modules.ai_waiter.llm_client import LLMClient
 from app.modules.ai_waiter.service import AIWaiterService
@@ -13,13 +14,14 @@ from app.modules.cart.service import CartService
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.repository import OrderRepository
 from app.modules.orders.service import OrderService
+from app.modules.platform.service import get_platform_settings
 from app.modules.realtime.event_bus import EventBus
 
 router = APIRouter(prefix="/v1", tags=["AI Waiter Chatbot"])
 
 
 class ChatTurnRequest(BaseModel):
-    messages: List[Dict[str, Any]] = Field(description="History of chat messages with role and content")
+    messages: List[Dict[str, Any]] = Field(min_length=1, max_length=40, description="History of chat messages with role and content")
 
 
 def get_ai_waiter_service(db=Depends(get_database)) -> AIWaiterService:
@@ -65,6 +67,16 @@ async def chat_turn(
     """
     Streamed SSE response for customer AI waiter conversation.
     """
+    if not settings.ai_configured:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The AI waiter is not set up for this restaurant yet. Please browse the menu instead.",
+        )
+    if not (await get_platform_settings(service.event_bus.db))["ai_waiter_enabled"]:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The AI waiter is currently unavailable. Please browse the menu instead.",
+        )
     stream = service.stream_chat_turn(
         cafe_id=session.cafe_id,
         session_id=session.session_id,

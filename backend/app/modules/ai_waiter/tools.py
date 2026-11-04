@@ -1,8 +1,7 @@
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.service import CartService
 from app.modules.menu.repository import DealRepository, MenuRepository
-from app.modules.orders.models import OrderStatus
 from app.modules.orders.service import OrderService
 from app.modules.realtime.event_bus import EventBus
 from app.logging import logger
@@ -299,7 +298,7 @@ class AIWaiterToolExecutor:
         return {
             "status": "success",
             "message": f"Added to cart. Current cart total: ₹{cart.total_paise / 100:.2f}",
-            "cart": cart.model_dump(),
+            "cart": cart.model_dump(mode="json"),
         }
 
     async def _remove_from_cart(self, item_id: str) -> Dict[str, Any]:
@@ -312,7 +311,7 @@ class AIWaiterToolExecutor:
         return {
             "status": "success",
             "message": f"Item removed. Current cart total: ₹{cart.total_paise / 100:.2f}",
-            "cart": cart.model_dump(),
+            "cart": cart.model_dump(mode="json"),
         }
 
     async def _place_order(self, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -323,6 +322,7 @@ class AIWaiterToolExecutor:
             table_number=self.table_number,
             special_instructions=args.get("special_instructions"),
             customer_name=args.get("customer_name"),
+            source="ai_waiter",
         )
         # Publish event
         await self.event_bus.publish(
@@ -341,6 +341,8 @@ class AIWaiterToolExecutor:
         return {
             "status": "success",
             "order_id": str(order["_id"]),
+            "order_no": order.get("order_no"),
+            "tracking_token": order.get("public_token"),
             "order_status": order["order_status"],
             "total_rupees": f"{order['total_paise'] / 100:.2f}",
             "payment_mode": order.get("order_status"),
@@ -348,14 +350,11 @@ class AIWaiterToolExecutor:
         }
 
     async def _call_staff(self, reason: str) -> Dict[str, Any]:
-        await self.event_bus.publish(
-            cafe_id=self.cafe_id,
-            event_type="staff.called",
-            data={
-                "table_number": self.table_number,
-                "table_id": self.table_id,
-                "session_id": self.session_id,
-                "reason": reason,
-            },
-        )
+        # Persist the call so it appears in the panel call list, not only as a transient event.
+        from app.modules.staff_calls.service import raise_call
+
+        cafe = await self.cafe_repo.get_by_id(self.cafe_id)
+        if not cafe:
+            return {"error": "Cafe not found"}
+        await raise_call(self.event_bus.db, cafe, self.table_number, str(reason)[:100], None, self.session_id)
         return {"status": "success", "message": "Staff has been notified and is on the way to your table."}

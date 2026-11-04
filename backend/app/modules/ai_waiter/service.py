@@ -1,5 +1,5 @@
-import asyncio
 import json
+import time
 from typing import Any, AsyncGenerator, Dict, List
 import uuid
 from app.modules.ai_waiter.llm_client import LLMClient
@@ -8,8 +8,8 @@ from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.service import CartService
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.service import OrderService
+from app.modules.platform.service import get_platform_settings, record_ai_conversation
 from app.modules.realtime.event_bus import EventBus
-from app.logging import logger
 
 
 class AIWaiterService:
@@ -37,6 +37,16 @@ class AIWaiterService:
         payment_mode = cafe.get("payment_mode", "pay_now") if cafe else "pay_now"
         upi_id = cafe.get("upi_id", "cafe@upi") if cafe else "cafe@upi"
 
+        upsell_level = cafe.get("upsell_level", "normal") if cafe else "normal"
+        if not (await get_platform_settings(self.event_bus.db))["ai_upsell_enabled"]:
+            upsell_level = "off"
+        upsell_rules = {
+            "off": "Never suggest extra items or add-ons unless the customer asks for recommendations.",
+            "light": "Suggest at most one complementary item, only after the customer has chosen something.",
+            "normal": "After the customer chooses an item, you may suggest one complementary item or deal.",
+            "aggressive": "Proactively suggest pairings, add-ons and active deals whenever it fits the order.",
+        }.get(str(upsell_level), "After the customer chooses an item, you may suggest one complementary item or deal.")
+
         return f"""You are the friendly, helpful AI Waiter for {cafe_name} at Table {table_number}.
 Your primary role is to help customers discover delicious food, answer questions about dishes, allergens, and specials, build their cart, and place orders smoothly.
 
@@ -56,7 +66,9 @@ RULES YOU MUST ALWAYS FOLLOW:
    - Current cafe payment mode: {payment_mode} (UPI ID: {upi_id}).
    - In pay-now mode, inform the customer that their order will be sent to the kitchen as soon as payment is submitted and verified.
 
-4. TONE & EXPERIENCE:
+4. SUGGESTIONS: {upsell_rules}
+
+5. TONE & EXPERIENCE:
    - Welcoming, polite, concise, and helpful.
    - Support the customer in any language they speak, but keep dish names recognizable as listed on the menu.
    - Remind the customer that if they ever prefer standard visual browsing, they can tap 'View Manual Menu' at any time.
@@ -71,6 +83,39 @@ RULES YOU MUST ALWAYS FOLLOW:
         messages: List[Dict[str, Any]],
     ) -> AsyncGenerator[Dict[str, Any], None]:
         message_id = str(uuid.uuid4())
+        started = time.monotonic()
+        log: Dict[str, Any] = {
+            "cafe_id": cafe_id,
+            "session_id": session_id,
+            "table_number": str(table_number),
+            "customer_query": next(
+                (str(m.get("content") or "")[:500] for m in reversed(messages) if m.get("role") == "user"), ""
+            ),
+            "ai_response": "",
+            "items_recommended": [],
+            "tools_used": [],
+            "converted_to_order": False,
+            "order_id": None,
+            "order_value_paise": 0,
+        }
+        try:
+            async for event in self._run_chat_turn(cafe_id, session_id, table_id, table_number, messages, message_id, log):
+                yield event
+        finally:
+            log["ai_response"] = log["ai_response"][:2000]
+            log["latency_ms"] = int((time.monotonic() - started) * 1000)
+            await record_ai_conversation(self.event_bus.db, log)
+
+    async def _run_chat_turn(
+        self,
+        cafe_id: str,
+        session_id: str,
+        table_id: str,
+        table_number: str,
+        messages: List[Dict[str, Any]],
+        message_id: str,
+        log: Dict[str, Any],
+    ) -> AsyncGenerator[Dict[str, Any], None]:
         yield {"event": "message.start", "data": json.dumps({"message_id": message_id})}
 
         tool_executor = AIWaiterToolExecutor(
@@ -101,6 +146,7 @@ RULES YOU MUST ALWAYS FOLLOW:
                 c_type = chunk.get("type")
 
                 if c_type == "text_delta":
+                    log["ai_response"] += chunk["content"]
                     yield {
                         "event": "message.delta",
                         "data": json.dumps({"text": chunk["content"]}),
@@ -153,18 +199,28 @@ RULES YOU MUST ALWAYS FOLLOW:
                 t_id = tc["id"]
 
                 result = await tool_executor.execute(t_name, t_args)
+                if t_name not in log["tools_used"]:
+                    log["tools_used"].append(t_name)
+                if t_name == "add_to_cart" and isinstance(result.get("cart"), dict):
+                    for line in result["cart"].get("items", []):
+                        if line.get("name") and line["name"] not in log["items_recommended"]:
+                            log["items_recommended"].append(line["name"])
+                if t_name == "place_order" and result.get("status") == "success":
+                    log["converted_to_order"] = True
+                    log["order_id"] = result.get("order_id")
+                    log["order_value_paise"] = int(round(float(result.get("total_rupees", 0)) * 100))
 
                 # Emit specific UI cards when relevant
                 if t_name in ("add_to_cart", "remove_from_cart", "view_cart") and "cart" in result:
                     yield {
                         "event": "ui.cart",
-                        "data": json.dumps(result["cart"]),
+                        "data": json.dumps(result["cart"], default=str),
                     }
 
                 if t_name == "place_order" and result.get("status") == "success":
                     yield {
                         "event": "ui.order",
-                        "data": json.dumps(result),
+                        "data": json.dumps(result, default=str),
                     }
                     if result.get("order_status") == "awaiting_payment":
                         yield {
@@ -179,7 +235,7 @@ RULES YOU MUST ALWAYS FOLLOW:
                 conversation.append({
                     "role": "tool",
                     "tool_call_id": t_id,
-                    "content": json.dumps(result),
+                    "content": json.dumps(result, default=str),
                 })
 
         yield {"event": "message.end", "data": json.dumps({"message_id": message_id, "status": "completed"})}

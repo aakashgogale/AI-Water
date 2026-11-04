@@ -1,0 +1,49 @@
+from typing import Any, Dict
+from app.modules.menu.models import AllergenInfo
+
+
+def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Brings any stored menu item up to the full MenuItemBase shape. Items seeded by older versions
+    (or by other tools) lack dietary_tags/allergens/add_ons, which the UI dereferences directly.
+    """
+    item = dict(doc)
+    item["id"] = str(item.pop("_id", item.get("id", "")))
+    if item.get("category_id"):
+        item["category_id"] = str(item["category_id"])
+
+    tags = [str(t) for t in (item.get("dietary_tags") or [])]
+    legacy = item.get("dietary")
+    if legacy and legacy not in tags:
+        tags.append(str(legacy))
+    item["dietary_tags"] = tags
+
+    if not isinstance(item.get("allergens"), dict):
+        item["allergens"] = AllergenInfo().model_dump()
+    item["add_ons"] = item.get("add_ons") or []
+    item["variants"] = item.get("variants") or []
+    item.setdefault("preparation_time", None)
+    item.setdefault("description", "")
+    item.setdefault("is_available", True)
+    item.setdefault("is_promoted", False)
+    item.setdefault("status", "published")
+    return item
+
+
+def is_veg(item: Dict[str, Any]) -> bool:
+    tags = {t.lower() for t in item.get("dietary_tags", [])}
+    return bool(tags & {"veg", "vegan", "jain"}) and "non-veg" not in tags
+
+
+def normalize_public_item(doc: Dict[str, Any]) -> Dict[str, Any]:
+    item = normalize_item(doc)
+    item["price"] = round(item.get("price_paise", 0) / 100, 2)
+    item["isVeg"] = is_veg(item)
+    item["isPopular"] = bool(item.get("is_promoted"))
+    return item
+
+
+def normalize_doc_id(doc: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(doc)
+    out["id"] = str(out.pop("_id", out.get("id", "")))
+    return out
