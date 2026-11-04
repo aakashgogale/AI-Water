@@ -1,8 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  Sun, 
-  Moon, 
   User, 
   ChevronLeft, 
   Search, 
@@ -20,7 +18,7 @@ export function UserHeader({
   onClearCart,
 }) {
   const navigate = useNavigate();
-  const { session, language, setLanguage, theme, toggleTheme } = useUserSession();
+  const { session, language, setLanguage } = useUserSession();
   const { cartCount } = useUserCart();
 
   const brandName = session?.cafeName || '';
@@ -57,16 +55,6 @@ export function UserHeader({
               हिन्दी
             </button>
           </div>
-
-          {/* Theme Toggle */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle Theme"
-            className="p-1.5 text-zinc-700 hover:bg-zinc-100 rounded-full transition"
-          >
-            {theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-          </button>
 
           {/* User Profile */}
           <button

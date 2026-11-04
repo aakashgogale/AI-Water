@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChefHat, Clock, CheckCircle2, XCircle, ChevronLeft, ArrowRight, Receipt, Printer } from 'lucide-react';
-import { userApiService } from '../services/userApiService';
+import { TERMINAL_ORDER_STATUSES, userApiService } from '../services/userApiService';
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { BottomNav } from '../components/BottomNav';
 import { Button } from '@/shared/components/Button';
 import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
 
-const POLL_INTERVAL_MS = 10_000;
+const ACTIVE_POLL_MS = 5_000;
+const IDLE_POLL_MS = 15_000;
 
 const STATUS_VIEW = {
   awaiting_payment: { label: 'Awaiting payment', tone: 'amber', Icon: Clock },
@@ -67,18 +68,23 @@ export function OrdersPage() {
     });
     refresh();
 
-    const timer = setInterval(() => {
-      if (!document.hidden) refresh();
-    }, POLL_INTERVAL_MS);
     const onVisible = () => !document.hidden && refresh();
     document.addEventListener('visibilitychange', onVisible);
 
     return () => {
       active = false;
-      clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [refresh]);
+
+  // Faster while the kitchen is still working on something, so status changes show within ~5 s.
+  const hasActiveOrder = orders.some((o) => !TERMINAL_ORDER_STATUSES.includes(o.orderStatus));
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, hasActiveOrder ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [hasActiveOrder, refresh]);
 
   const submitUtr = async (ord) => {
     setPayError((e) => ({ ...e, [ord.id]: '' }));

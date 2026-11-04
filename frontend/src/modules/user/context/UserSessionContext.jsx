@@ -56,13 +56,10 @@ export function UserSessionProvider({ children }) {
     storage.set(SHARED_STORAGE_KEYS.LANGUAGE, language);
   }, [language]);
 
+  // The diner pages are light-only (ThemeProvider keeps the customer area light), so the stored
+  // preference is kept for later but never switches the page to dark.
   useEffect(() => {
     storage.set(SHARED_STORAGE_KEYS.APP_THEME, theme);
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
   }, [theme]);
 
   const updateSession = (fields) => {

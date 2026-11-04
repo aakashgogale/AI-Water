@@ -13,8 +13,10 @@ export function themeScopeFor(pathname?: string | null): ThemeScope {
 
 export const themeStorageKey = (scope: ThemeScope) => `theme:${scope}`;
 
-/** Stored choice for the scope, else the OS preference. */
+/** Stored choice for the scope, else the OS preference. The diner app has a light-only design, so it is
+ * always light: following a dark-mode phone would only turn native controls (radios, checkboxes) dark. */
 export function resolveTheme(scope: ThemeScope): Theme {
+  if (scope === 'customer') return 'light';
   try {
     const stored = localStorage.getItem(themeStorageKey(scope));
     if (stored === 'light' || stored === 'dark') return stored;
@@ -39,5 +41,6 @@ export const themeInitScript = `(function(){try{
 var p=location.pathname,s=p.indexOf('/admin')===0?'admin':p.indexOf('/restaurant')===0?'restaurant':'customer';
 var t=null;try{t=localStorage.getItem('theme:'+s)}catch(e){}
 if(t!=='light'&&t!=='dark')t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+if(s==='customer')t='light';
 var r=document.documentElement;if(t==='dark')r.classList.add('dark');r.style.colorScheme=t;
 }catch(e){}})();`;
