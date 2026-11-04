@@ -1,57 +1,60 @@
 'use client';
 
 import * as React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  ChefHat,
-  Eye,
-  EyeOff,
-  Lock,
-  Mail,
-  Phone,
-  Store,
-  User,
-  Sparkles,
-  ArrowRight,
+  AlertCircle,
   ArrowLeft,
-  ShieldCheck,
+  ArrowRight,
+  Building2,
   Check,
   CheckCircle2,
-  MapPin,
+  ChevronDown,
   Clock,
-  CreditCard,
-  FileText,
-  UtensilsCrossed,
   Coffee,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
   ShoppingBag,
+  Store,
+  UtensilsCrossed,
   Wine,
-  Building2,
-  Building,
-  AlertCircle,
 } from 'lucide-react';
-import { ThemeToggle } from '@/shared/ui/theme-toggle';
-import { errorMessage, usePanelAuth, panelFetch } from '../api/client';
+import { cn } from '@/shared/lib/cn';
+import { errorMessage, useAdminAuth, usePanelAuth } from '../api/client';
 import { loginRequest, registerOwnerRequest } from '../api/hooks';
+import { ACCENT, AuthSplitLayout, BrandMark, enter } from '../components/AuthLayout';
+import { Callout, usePanelScope } from '../components/ui';
 
-function useCompleteLogin() {
+function useCompleteLogin(isAdmin) {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const login = usePanelAuth((s) => s.login);
-  return (session) => {
-    qc.removeQueries({ queryKey: ['panel'] });
-    login(session);
-    navigate('/restaurant/orders', { replace: true });
+  const loginRestaurant = usePanelAuth((s) => s.login);
+  const loginAdmin = useAdminAuth((s) => s.login);
+  return (session, opts) => {
+    if (isAdmin) {
+      loginAdmin(session, opts);
+    } else {
+      qc.removeQueries({ queryKey: ['panel'] });
+      loginRestaurant(session, opts);
+    }
+    navigate(homeFor(isAdmin), { replace: true });
   };
 }
 
+const homeFor = (isAdmin) => (isAdmin ? '/admin' : '/restaurant/orders');
+
 const BUSINESS_TYPES = [
-  { id: 'restaurant', label: 'Restaurant', icon: UtensilsCrossed, desc: 'Dine-in full service' },
-  { id: 'cafe', label: 'Cafe & Bistro', icon: Coffee, desc: 'Coffee, snacks & beverages' },
-  { id: 'qsr', label: 'Fast Food / QSR', icon: ShoppingBag, desc: 'Quick counter ordering' },
-  { id: 'bakery', label: 'Bakery & Sweets', icon: Store, desc: 'Bakes, cakes & desserts' },
-  { id: 'bar', label: 'Bar & Lounge', icon: Wine, desc: 'Drinks, cocktails & dining' },
-  { id: 'cloud_kitchen', label: 'Cloud Kitchen', icon: Building2, desc: 'Delivery & takeaway hub' },
+  { id: 'restaurant', label: 'Restaurant', icon: UtensilsCrossed, desc: 'Full-service dine-in' },
+  { id: 'cafe', label: 'Cafe & Bistro', icon: Coffee, desc: 'Coffee, snacks, drinks' },
+  { id: 'qsr', label: 'Fast Food / QSR', icon: ShoppingBag, desc: 'Quick counter service' },
+  { id: 'bakery', label: 'Bakery & Sweets', icon: Store, desc: 'Bakes and desserts' },
+  { id: 'bar', label: 'Bar & Lounge', icon: Wine, desc: 'Drinks and dining' },
+  { id: 'cloud_kitchen', label: 'Cloud Kitchen', icon: Building2, desc: 'Delivery and takeaway' },
 ];
 
 const POPULAR_CUISINES = [
@@ -79,52 +82,59 @@ const POPULAR_CITIES = [
   'Other',
 ];
 
-export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
-  const complete = useCompleteLogin();
-  const { session, hydrated, hydrate, login } = usePanelAuth();
+const STEPS = [
+  { id: 1, label: 'Business' },
+  { id: 2, label: 'Location' },
+  { id: 3, label: 'Owner' },
+  { id: 4, label: 'Legal & payout' },
+];
+
+const isReviewMessage = (msg) => /pending|approval|verification/i.test(msg);
+
+export function RestaurantAuthShell({ mode = 'login' }) {
+  usePanelScope();
   const navigate = useNavigate();
 
   const isSignUp = mode === 'register';
+  // Platform admins sign in from /admin/login into their own session; restaurant and admin logins never mix.
+  const isAdmin = mode === 'admin';
+  const complete = useCompleteLogin(isAdmin);
+  const restaurantAuth = usePanelAuth();
+  const adminAuth = useAdminAuth();
+  const { session, hydrated, hydrate } = isAdmin ? adminAuth : restaurantAuth;
+  const expectedRole = (role) => (isAdmin ? role === 'platform_admin' : role !== 'platform_admin');
 
-  // Login form state
   const [loginEmail, setLoginEmail] = React.useState('');
   const [loginPassword, setLoginPassword] = React.useState('');
 
-  // Sign up multi-step state
-  const [signUpStep, setSignUpStep] = React.useState(1); // 1: Business, 2: Location, 3: Owner, 4: Legal/Payout
+  const [signUpStep, setSignUpStep] = React.useState(1);
   const [regForm, setRegForm] = React.useState({
-    // Step 1: Establishment
     businessType: 'restaurant',
     cafeName: '',
     cuisine: 'Multi-Cuisine',
     tagline: '',
-
-    // Step 2: Location & Hours
     city: 'Bengaluru',
     address: '',
     pincode: '',
     openingTime: '10:00 AM',
     closingTime: '11:00 PM',
-
-    // Step 3: Owner Credentials
     ownerName: '',
     phone: '',
     email: '',
     password: '',
     confirmPassword: '',
-
-    // Step 4: Compliance & Payout
     upiId: '',
     fssaiNo: '',
     gstin: '',
     agreeTerms: true,
   });
+  const set = (patch) => setRegForm((f) => ({ ...f, ...patch }));
 
   const [showPassword, setShowPassword] = React.useState(false);
+  const [remember, setRemember] = React.useState(true);
+  const [forgotOpen, setForgotOpen] = React.useState(false);
   const [error, setError] = React.useState('');
   const [loading, setLoading] = React.useState(false);
-
-  // Success state (Verified Dossier, No QR code at onboarding)
   const [onboardSuccess, setOnboardSuccess] = React.useState(null);
 
   React.useEffect(() => {
@@ -132,10 +142,16 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
   }, [hydrated, hydrate]);
 
   React.useEffect(() => {
-    if (hydrated && session && !onboardSuccess && !isSignUp) {
-      navigate('/restaurant/orders', { replace: true });
+    if (hydrated && session && !onboardSuccess && !isSignUp && expectedRole(session.role)) {
+      navigate(homeFor(isAdmin), { replace: true });
     }
-  }, [hydrated, session, navigate, onboardSuccess, isSignUp]);
+  }, [hydrated, session, navigate, onboardSuccess, isSignUp, isAdmin]);
+
+  // Sign in and sign up are separate URLs, so refresh, back and shared links land on the right screen.
+  const switchMode = (next) => {
+    setError('');
+    navigate(next === 'login' ? '/restaurant/login' : '/restaurant/register');
+  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -143,7 +159,15 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
     setLoading(true);
     try {
       const res = await loginRequest(loginEmail.trim(), loginPassword);
-      complete(res);
+      if (!expectedRole(res.role)) {
+        setError(
+          isAdmin
+            ? 'This account is not a platform admin.'
+            : 'This is a platform admin account. Sign in from the admin console instead.'
+        );
+        return;
+      }
+      complete(res, { remember });
     } catch (err) {
       setError(errorMessage(err) || 'Incorrect email or password.');
     } finally {
@@ -195,9 +219,22 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
 
   const handleNextStep = (e) => {
     e.preventDefault();
-    if (validateStep(signUpStep)) {
-      setSignUpStep((s) => Math.min(s + 1, 4));
+    if (validateStep(signUpStep)) setSignUpStep((s) => Math.min(s + 1, 4));
+  };
+
+  const goToStep = (target) => {
+    if (target <= signUpStep) {
+      setError('');
+      setSignUpStep(target);
+      return;
     }
+    for (let s = 1; s < target; s += 1) {
+      if (!validateStep(s)) {
+        setSignUpStep(s);
+        return;
+      }
+    }
+    setSignUpStep(target);
   };
 
   const handleRegisterSubmit = async (e) => {
@@ -208,7 +245,6 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
       setSignUpStep(3);
       return;
     }
-
     if (!regForm.agreeTerms) {
       setError('Please agree to the Terms of Service & Privacy Policy.');
       return;
@@ -236,7 +272,8 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
         plan: 'free',
       });
 
-      const sessionData = {
+      // No auto-login: the restaurant stays pending until a platform admin approves it.
+      setOnboardSuccess({
         ...res,
         cafe_name: res.cafe_name || regForm.cafeName.trim(),
         cafe_slug: res.cafe_slug,
@@ -252,10 +289,7 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
         closing_time: regForm.closingTime,
         role: 'owner',
         status: 'pending_approval',
-      };
-
-      // Real production approval: Do NOT auto-login. Restaurant stays pending until Platform Admin approves.
-      setOnboardSuccess(sessionData);
+      });
     } catch (err) {
       setError(errorMessage(err) || 'Registration failed. Please check your details.');
     } finally {
@@ -263,771 +297,588 @@ export function RestaurantAuthShell({ mode = 'login', onToggleMode }) {
     }
   };
 
+  // role="alert" so screen readers announce the problem as soon as it appears.
+  const errorBanner = error ? (
+    <div role="alert">
+      {isReviewMessage(error) ? (
+        <Callout tone="amber" icon={<Clock />} title="Application under review" className="mb-5 rounded-2xl">
+          {error}
+        </Callout>
+      ) : (
+        <Callout
+          tone="red"
+          icon={<AlertCircle />}
+          title={isSignUp ? 'Check your details' : "Couldn't sign you in"}
+          className="mb-5 rounded-2xl"
+        >
+          {error}
+        </Callout>
+      )}
+    </div>
+  ) : null;
+
+  const heading = isSignUp ? (
+    <>
+      Register your <span style={{ color: ACCENT }}>restaurant</span>
+    </>
+  ) : (
+    <>
+      Welcome <span style={{ color: ACCENT }}>Back!</span>
+    </>
+  );
+  const subheading = isSignUp
+    ? 'Tell us about your business. A FoodGo admin reviews every application before you can sign in.'
+    : isAdmin
+      ? 'Platform console: approve restaurants, manage plans, payouts and settings.'
+      : 'Manage your restaurant with ease: QR Menu, AI Assistant & more.';
+
   return (
-    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-[#96a0f5] dark:bg-zinc-950 font-sans selection:bg-[#8594ef] selection:text-white lg:h-screen lg:overflow-hidden">
-      {/* ===================== LEFT FULL-BLEED PANEL: 3D WAITER HERO ===================== */}
-      <aside className="lg:w-[46%] xl:w-[44%] h-full min-h-[460px] lg:min-h-screen bg-gradient-to-b from-[#96a0f5] via-[#8594ef] to-[#6973da] text-white p-8 sm:p-12 lg:p-14 xl:p-16 flex flex-col justify-between relative overflow-hidden select-none shrink-0">
-        {/* Soft background ambient lighting */}
-        <div className="absolute top-0 right-0 w-[460px] h-[460px] bg-white/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] bg-indigo-950/15 rounded-full blur-3xl pointer-events-none" />
+    <AuthSplitLayout wide={isSignUp || Boolean(onboardSuccess)}>
+      <div {...enter(0)}>
+        <BrandMark />
+      </div>
 
-        {/* Top Brand Name */}
-        <div className="relative z-10 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2 group">
-            <span className="font-serif text-3xl sm:text-4xl tracking-wide font-normal text-white drop-shadow-xs">
-              FoodGo
-            </span>
-          </Link>
-          <span className="text-xs font-semibold text-white/95 px-3.5 py-1.5 rounded-full bg-white/20 backdrop-blur-md shadow-xs">
-            Restaurant OS
-          </span>
+      {onboardSuccess ? (
+        <div {...enter(1, 'mt-10')}>
+          <PendingApproval
+            data={onboardSuccess}
+            onBack={() => {
+              setOnboardSuccess(null);
+              navigate('/restaurant/login');
+            }}
+          />
         </div>
-
-        {/* Hero Headline & Subtitle */}
-        <div className="relative z-10 my-2 lg:my-0 pt-2">
-          <h2 className="font-serif text-3xl sm:text-4xl lg:text-[46px] text-white font-normal leading-[1.12] tracking-tight drop-shadow-xs">
-            Smart Dining<br />Academy
-          </h2>
-          <p className="mt-2.5 text-xs sm:text-sm text-indigo-100/90 leading-relaxed max-w-sm font-light">
-            AI Table Waiter, Realtime Kitchen KDS chimes, and Instant Customer Orders built for modern cafes and restaurants.
-          </p>
-        </div>
-
-        {/* Center 3D Waiter Character Illustration */}
-        <div className="relative z-10 my-auto py-2 flex items-center justify-center">
-          <div className="relative group flex flex-col items-center justify-center">
-            <img
-              src="/assets/waiter_3d_hero.png"
-              alt="3D Restaurant Waiter Character"
-              className="w-full max-w-[240px] sm:max-w-[280px] lg:max-w-[340px] xl:max-w-[380px] h-auto object-contain drop-shadow-[0_20px_35px_rgba(20,25,65,0.30)] transition-transform duration-500 group-hover:scale-[1.02] select-none pointer-events-none"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-                const fallback = e.currentTarget.nextElementSibling;
-                if (fallback) fallback.style.display = 'flex';
-              }}
-            />
-            <div className="w-36 sm:w-44 lg:w-52 h-3 bg-indigo-950/25 rounded-full blur-md -mt-1 pointer-events-none select-none" />
-            <div
-              style={{ display: 'none' }}
-              className="w-56 h-56 rounded-full bg-white/20 backdrop-blur-md flex-col items-center justify-center p-6 text-center text-white"
-            >
-              <ChefHat className="w-16 h-16 stroke-[1.5] mb-2" />
-              <span className="font-serif text-lg">FoodGo Waiter</span>
-            </div>
+      ) : (
+        <>
+          <div {...enter(1, 'mt-10 sm:mt-12')}>
+            <h1 className="text-[40px] font-extrabold leading-[1.05] tracking-[-0.03em] text-black sm:text-5xl xl:text-[56px]">{heading}</h1>
+            <p className="mt-3 max-w-md text-base leading-relaxed text-zinc-600 sm:text-lg">{subheading}</p>
           </div>
-        </div>
 
-        {/* Bottom subtle footer */}
-        <div className="relative z-10 pt-2 flex items-center justify-between text-xs sm:text-sm text-indigo-100/80 font-light tracking-wide">
-          <span>Enterprise Partner Network</span>
-          <span>Verified Cloud Engine</span>
-        </div>
-      </aside>
+          {isSignUp ? (
+            <div {...enter(2, 'mt-8')}>
+              <StepIndicator current={signUpStep} onSelect={goToStep} />
+              {errorBanner}
 
-      {/* ===================== RIGHT FULL-BLEED PANEL: EDITORIAL FORM ===================== */}
-      <main className="lg:w-[54%] xl:w-[56%] h-full min-h-screen bg-white dark:bg-zinc-950 p-6 sm:p-10 lg:p-12 xl:p-16 flex flex-col justify-center relative lg:rounded-l-[48px] shadow-[-20px_0_50px_rgba(0,0,0,0.06)] overflow-y-auto">
-        <ThemeToggle className="absolute top-6 right-6 sm:top-8 sm:right-8" />
-
-        {/* ==================== ONBOARDING SUBMITTED (PENDING ADMIN APPROVAL) ==================== */}
-        {onboardSuccess ? (
-          <div className="w-full max-w-lg mx-auto space-y-5 animate-in fade-in zoom-in-95 duration-300">
-            <div className="text-center space-y-2">
-              <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 flex items-center justify-center mx-auto shadow-sm">
-                <Clock className="w-9 h-9" />
-              </div>
-              <span className="inline-block px-3.5 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                Application Submitted • Under Admin Review
-              </span>
-              <h2 className="font-serif text-3xl sm:text-4xl text-zinc-900 dark:text-zinc-100">
-                Application Received!
-              </h2>
-              <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 max-w-md mx-auto leading-relaxed">
-                Thank you, <strong className="text-zinc-800 dark:text-zinc-200">{onboardSuccess.owner_name}</strong>. Your onboarding request for <strong className="text-zinc-800 dark:text-zinc-200">{onboardSuccess.cafe_name}</strong> has been safely recorded in MongoDB Atlas.
-              </p>
-            </div>
-
-            {/* Prominent Verification Notice Banner */}
-            <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-900/50 text-amber-900 dark:text-amber-200 text-xs space-y-1.5 shadow-xs">
-              <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
-                <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>Admin Approval Required Before Login</span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-300/80 font-normal">
-                Platform Admin aapki request aur verification documents review karenge. Admin dwara approval milte hi aap apne registered email (<span className="font-semibold underline">{onboardSuccess.email}</span>) aur password se dashboard login kar sakenge.
-              </p>
-            </div>
-
-            {/* Structured Dossier Summary Card */}
-            <div className="p-5 rounded-3xl bg-[#fafafa] dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 space-y-4 shadow-xs text-xs">
-              <div className="flex items-center justify-between border-b border-zinc-200/70 dark:border-zinc-800 pb-3">
-                <div>
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block">Establishment</span>
-                  <p className="font-extrabold text-base text-zinc-800 dark:text-zinc-100 capitalize">
-                    {onboardSuccess.cafe_name}
-                  </p>
-                  <span className="text-[11px] text-zinc-400 capitalize">
-                    Type: {onboardSuccess.business_type || 'Restaurant'}
-                  </span>
-                </div>
-                <span className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  {onboardSuccess.cuisine || 'Multi-Cuisine'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-                <div>
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">City & Address</span>
-                  <p className="font-semibold text-zinc-800 dark:text-zinc-200 truncate">{onboardSuccess.city || 'Bengaluru'}</p>
-                  <p className="text-[11px] text-zinc-500 truncate">{onboardSuccess.address || 'Commercial Center'}</p>
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Registered Owner</span>
-                  <p className="font-semibold text-zinc-800 dark:text-zinc-200">{onboardSuccess.owner_name}</p>
-                  <p className="text-[11px] text-zinc-500 font-mono truncate">{onboardSuccess.phone || onboardSuccess.email}</p>
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Platform Status</span>
-                  <p className="font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider text-[11px] flex items-center gap-1.5 mt-0.5">
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
-                    Pending Approval
-                  </p>
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block">Operating Hours</span>
-                  <p className="font-semibold text-zinc-800 dark:text-zinc-200">
-                    {onboardSuccess.opening_time || '10:00 AM'} - {onboardSuccess.closing_time || '11:00 PM'}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Back to Sign In Action */}
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setOnboardSuccess(null);
-                  if (onToggleMode) onToggleMode('login');
-                  navigate('/restaurant/login');
-                }}
-                className="w-full py-4 px-6 rounded-2xl bg-[#111827] text-white hover:bg-black font-bold text-sm shadow-md hover:shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Back to Restaurant Sign In</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="w-full max-w-lg mx-auto">
-            {/* Header: Title + Subtitle */}
-            <header className="mb-6">
-              <h1 className="font-serif text-3xl sm:text-4xl text-zinc-900 dark:text-zinc-50 font-normal tracking-tight leading-tight">
-                Welcome to FoodGo.
-              </h1>
-              <p className="text-zinc-400 text-xs sm:text-sm mt-1.5 font-light">
-                {isSignUp ? 'Complete your business profile & onboard in real time.' : 'Sign in to your restaurant dashboard & KDS.'}
-              </p>
-
-              {/* Mode Switcher Link */}
-              <div className="mt-3.5 text-xs text-zinc-500 dark:text-zinc-400">
-                {isSignUp ? (
-                  <>
-                    Already have an account?{' '}
-                    <button
-                      type="button"
-                      onClick={() => (onToggleMode ? onToggleMode('login') : navigate('/restaurant/login'))}
-                      className="text-[#8594ef] font-semibold hover:underline cursor-pointer"
-                    >
-                      Log in
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    Don&apos;t have an account?{' '}
-                    <button
-                      type="button"
-                      onClick={() => (onToggleMode ? onToggleMode('register') : navigate('/restaurant/register'))}
-                      className="text-[#8594ef] font-semibold hover:underline cursor-pointer"
-                    >
-                      Sign Up
-                    </button>
-                  </>
-                )}
-              </div>
-            </header>
-
-            {/* Error Banner */}
-            {error && (
-              <div className={`mb-4 p-3.5 rounded-2xl border text-xs font-semibold animate-in fade-in flex items-start gap-2.5 ${
-                error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval') || error.toLowerCase().includes('verification')
-                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200'
-                  : 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300'
-              }`}>
-                {error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval') ? (
-                  <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                )}
-                <div className="flex-1 leading-relaxed">
-                  <p className="font-bold">{error.toLowerCase().includes('pending') || error.toLowerCase().includes('approval') ? 'Application Under Admin Review' : 'Authentication Notice'}</p>
-                  <p className="mt-0.5 font-normal">{error}</p>
-                </div>
-              </div>
-            )}
-
-            {/* ===================== SIGN UP WIZARD ===================== */}
-            {isSignUp ? (
-              <div className="space-y-4">
-                {/* Step Progress Indicators */}
-                <div className="flex items-center justify-between pb-2 border-b border-zinc-100 dark:border-zinc-800 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setSignUpStep(1)}
-                    className={`cursor-pointer transition flex items-center gap-1.5 ${
-                      signUpStep === 1 ? 'text-[#8594ef]' : 'text-zinc-400'
-                    }`}
-                  >
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                      signUpStep === 1 ? 'bg-[#8594ef] text-white' : 'bg-zinc-100 dark:bg-zinc-800'
-                    }`}>1</span>
-                    <span>Business</span>
-                  </button>
-
-                  <div className="h-[1px] flex-1 mx-2 bg-zinc-200 dark:bg-zinc-800" />
-
-                  <button
-                    type="button"
-                    onClick={() => validateStep(1) && setSignUpStep(2)}
-                    className={`cursor-pointer transition flex items-center gap-1.5 ${
-                      signUpStep === 2 ? 'text-[#8594ef]' : 'text-zinc-400'
-                    }`}
-                  >
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                      signUpStep === 2 ? 'bg-[#8594ef] text-white' : 'bg-zinc-100 dark:bg-zinc-800'
-                    }`}>2</span>
-                    <span>Location</span>
-                  </button>
-
-                  <div className="h-[1px] flex-1 mx-2 bg-zinc-200 dark:bg-zinc-800" />
-
-                  <button
-                    type="button"
-                    onClick={() => validateStep(1) && validateStep(2) && setSignUpStep(3)}
-                    className={`cursor-pointer transition flex items-center gap-1.5 ${
-                      signUpStep === 3 ? 'text-[#8594ef]' : 'text-zinc-400'
-                    }`}
-                  >
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                      signUpStep === 3 ? 'bg-[#8594ef] text-white' : 'bg-zinc-100 dark:bg-zinc-800'
-                    }`}>3</span>
-                    <span>Owner</span>
-                  </button>
-
-                  <div className="h-[1px] flex-1 mx-2 bg-zinc-200 dark:bg-zinc-800" />
-
-                  <button
-                    type="button"
-                    onClick={() => validateStep(1) && validateStep(2) && validateStep(3) && setSignUpStep(4)}
-                    className={`cursor-pointer transition flex items-center gap-1.5 ${
-                      signUpStep === 4 ? 'text-[#8594ef]' : 'text-zinc-400'
-                    }`}
-                  >
-                    <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                      signUpStep === 4 ? 'bg-[#8594ef] text-white' : 'bg-zinc-100 dark:bg-zinc-800'
-                    }`}>4</span>
-                    <span>Legal</span>
-                  </button>
-                </div>
-
-                {/* FORM CONTENT BY STEP */}
-                {/* STEP 1: BUSINESS TYPE & DETAILS */}
-                {signUpStep === 1 && (
-                  <div className="space-y-4 animate-in fade-in duration-200">
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-2">
-                        What type of establishment are you?
-                      </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                        {BUSINESS_TYPES.map((bt) => {
-                          const Icon = bt.icon;
-                          const active = regForm.businessType === bt.id;
-                          return (
-                            <button
-                              key={bt.id}
-                              type="button"
-                              onClick={() => setRegForm({ ...regForm, businessType: bt.id })}
-                              className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                                active
-                                  ? 'border-[#8594ef] bg-[#8594ef]/10 dark:bg-[#8594ef]/20 ring-2 ring-[#8594ef]/30 shadow-xs'
-                                  : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-300'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between mb-1.5">
-                                <Icon className={`w-4 h-4 ${active ? 'text-[#8594ef]' : 'text-zinc-400'}`} />
-                                {active && <Check className="w-3.5 h-3.5 text-[#8594ef]" />}
-                              </div>
-                              <span className={`text-xs font-bold block ${active ? 'text-[#8594ef]' : 'text-zinc-800 dark:text-zinc-200'}`}>
-                                {bt.label}
+              {signUpStep === 1 && (
+                <form onSubmit={handleNextStep} className="space-y-5">
+                  <fieldset>
+                    <legend className="mb-2.5 text-sm font-medium text-black">Type of establishment</legend>
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                      {BUSINESS_TYPES.map((bt) => {
+                        const Icon = bt.icon;
+                        const active = regForm.businessType === bt.id;
+                        return (
+                          <button
+                            key={bt.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => set({ businessType: bt.id })}
+                            className={cn(
+                              'relative flex flex-col items-start gap-1 rounded-2xl border bg-white p-3.5 text-left transition-all',
+                              active ? 'border-black shadow-[0_8px_20px_-12px_rgba(0,0,0,0.45)]' : 'border-zinc-200 hover:border-zinc-400'
+                            )}
+                          >
+                            {active && (
+                              <span className="absolute right-2.5 top-2.5 flex size-5 items-center justify-center rounded-full text-white" style={{ backgroundColor: ACCENT }}>
+                                <Check className="size-3" strokeWidth={3} />
                               </span>
-                              <span className="text-[10px] text-zinc-400 line-clamp-1">{bt.desc}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                            )}
+                            <Icon className={cn('mb-1 size-5', active ? 'text-black' : 'text-zinc-500')} />
+                            <span className="text-sm font-semibold text-black">{bt.label}</span>
+                            <span className="text-xs text-zinc-500">{bt.desc}</span>
+                          </button>
+                        );
+                      })}
                     </div>
+                  </fieldset>
 
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Establishment Name <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Royal Spice Bistro & Cafe"
-                        value={regForm.cafeName}
-                        onChange={(e) => setRegForm({ ...regForm, cafeName: e.target.value })}
-                        className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                      />
-                    </div>
+                  <AuthField label="Establishment name">
+                    <AuthInput required autoFocus placeholder="e.g. Royal Spice Bistro & Cafe" value={regForm.cafeName} onChange={(e) => set({ cafeName: e.target.value })} />
+                  </AuthField>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Cuisine Specialty
-                        </label>
-                        <select
-                          value={regForm.cuisine}
-                          onChange={(e) => setRegForm({ ...regForm, cuisine: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium cursor-pointer"
-                        >
-                          {POPULAR_CUISINES.map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Tagline / Brand Bio
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Artisan Espresso & Handcrafted Pizzas"
-                          value={regForm.tagline}
-                          onChange={(e) => setRegForm({ ...regForm, tagline: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="pt-2">
-                      <button
-                        type="button"
-                        onClick={handleNextStep}
-                        className="w-full py-3.5 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] text-white font-bold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <span>Next: Location & Operating Hours</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <AuthField label="Cuisine">
+                      <AuthSelect value={regForm.cuisine} onChange={(e) => set({ cuisine: e.target.value })}>
+                        {POPULAR_CUISINES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </AuthSelect>
+                    </AuthField>
+                    <AuthField label="Tagline" optional>
+                      <AuthInput placeholder="e.g. Espresso & wood-fired pizza" value={regForm.tagline} onChange={(e) => set({ tagline: e.target.value })} />
+                    </AuthField>
                   </div>
-                )}
 
-                {/* STEP 2: LOCATION & OPERATING HOURS */}
-                {signUpStep === 2 && (
-                  <div className="space-y-4 animate-in fade-in duration-200">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Operating City <span className="text-rose-500">*</span>
-                        </label>
-                        <select
-                          value={regForm.city}
-                          onChange={(e) => setRegForm({ ...regForm, city: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium cursor-pointer"
-                        >
-                          {POPULAR_CITIES.map((city) => (
-                            <option key={city} value={city}>{city}</option>
-                          ))}
-                        </select>
-                      </div>
+                  <StepActions>
+                    <ContinueButton>Continue</ContinueButton>
+                  </StepActions>
+                </form>
+              )}
 
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Postal Pincode
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={6}
-                          placeholder="e.g. 560038"
-                          value={regForm.pincode}
-                          onChange={(e) => setRegForm({ ...regForm, pincode: e.target.value.replace(/\D/g, '') })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium font-mono"
-                        />
-                      </div>
-                    </div>
+              {signUpStep === 2 && (
+                <form onSubmit={handleNextStep} className="space-y-5">
+                  <AuthField label="Street address or locality">
+                    <AuthInput required autoFocus placeholder="e.g. Shop 12, 100ft Road, Indiranagar" value={regForm.address} onChange={(e) => set({ address: e.target.value })} />
+                  </AuthField>
 
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Full Street Address / Locality <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Shop 12, 100ft Road, Indiranagar"
-                        value={regForm.address}
-                        onChange={(e) => setRegForm({ ...regForm, address: e.target.value })}
-                        className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <AuthField label="City">
+                      <AuthSelect value={regForm.city} onChange={(e) => set({ city: e.target.value })}>
+                        {POPULAR_CITIES.map((city) => (
+                          <option key={city} value={city}>
+                            {city}
+                          </option>
+                        ))}
+                      </AuthSelect>
+                    </AuthField>
+                    <AuthField label="Pincode" optional>
+                      <AuthInput
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="e.g. 560038"
+                        className="tabular-nums"
+                        value={regForm.pincode}
+                        onChange={(e) => set({ pincode: e.target.value.replace(/\D/g, '') })}
                       />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Opening Time
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="10:00 AM"
-                          value={regForm.openingTime}
-                          onChange={(e) => setRegForm({ ...regForm, openingTime: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Closing Time
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="11:00 PM"
-                          value={regForm.closingTime}
-                          onChange={(e) => setRegForm({ ...regForm, closingTime: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="pt-2 flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSignUpStep(1)}
-                        className="py-3.5 px-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Back</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleNextStep}
-                        className="flex-1 py-3.5 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] text-white font-bold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <span>Next: Owner Credentials</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
+                    </AuthField>
                   </div>
-                )}
 
-                {/* STEP 3: OWNER CREDENTIALS */}
-                {signUpStep === 3 && (
-                  <div className="space-y-4 animate-in fade-in duration-200">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Owner / Manager Name <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          placeholder="e.g. Rajesh Verma"
-                          value={regForm.ownerName}
-                          onChange={(e) => setRegForm({ ...regForm, ownerName: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Contact Mobile Number <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="tel"
-                          required
-                          maxLength={10}
-                          placeholder="10-digit mobile"
-                          value={regForm.phone}
-                          onChange={(e) => setRegForm({ ...regForm, phone: e.target.value.replace(/\D/g, '') })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium font-mono"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Official Login Email <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        placeholder="owner@myrestaurant.com"
-                        value={regForm.email}
-                        onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
-                        className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="relative">
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Password <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          placeholder="Min 6 characters"
-                          value={regForm.password}
-                          onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                        />
-                      </div>
-
-                      <div className="relative">
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          Confirm Password <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          minLength={6}
-                          placeholder="Re-enter password"
-                          value={regForm.confirmPassword}
-                          onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-3.5 top-8 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
-                        >
-                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSignUpStep(2)}
-                        className="py-3.5 px-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Back</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={handleNextStep}
-                        className="flex-1 py-3.5 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] text-white font-bold text-xs sm:text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <span>Next: Settlement & Legal Info</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <AuthField label="Opens at">
+                      <AuthInput placeholder="10:00 AM" value={regForm.openingTime} onChange={(e) => set({ openingTime: e.target.value })} />
+                    </AuthField>
+                    <AuthField label="Closes at">
+                      <AuthInput placeholder="11:00 PM" value={regForm.closingTime} onChange={(e) => set({ closingTime: e.target.value })} />
+                    </AuthField>
                   </div>
-                )}
 
-                {/* STEP 4: COMPLIANCE, PAYOUT & SUBMIT */}
-                {signUpStep === 4 && (
-                  <form onSubmit={handleRegisterSubmit} className="space-y-4 animate-in fade-in duration-200">
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                        Settlement UPI ID (Direct Customer Payments)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="e.g. myrestaurant@okhdfcbank or 9876543210@upi"
-                        value={regForm.upiId}
-                        onChange={(e) => setRegForm({ ...regForm, upiId: e.target.value })}
-                        className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium font-mono"
+                  <StepActions onBack={() => setSignUpStep(1)}>
+                    <ContinueButton>Continue</ContinueButton>
+                  </StepActions>
+                </form>
+              )}
+
+              {signUpStep === 3 && (
+                <form onSubmit={handleNextStep} className="space-y-5">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <AuthField label="Owner or manager name">
+                      <AuthInput required autoFocus autoComplete="name" placeholder="e.g. Rajesh Verma" value={regForm.ownerName} onChange={(e) => set({ ownerName: e.target.value })} />
+                    </AuthField>
+                    <AuthField label="Mobile number">
+                      <AuthInput
+                        required
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        autoComplete="tel-national"
+                        placeholder="10-digit mobile"
+                        className="tabular-nums"
+                        value={regForm.phone}
+                        onChange={(e) => set({ phone: e.target.value.replace(/\D/g, '') })}
                       />
-                      <span className="text-[10px] text-zinc-400 mt-1 block">
-                        Diner UPI payments deposit directly to your account.
-                      </span>
-                    </div>
+                    </AuthField>
+                  </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          FSSAI License (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={14}
-                          placeholder="14-digit FSSAI No."
-                          value={regForm.fssaiNo}
-                          onChange={(e) => setRegForm({ ...regForm, fssaiNo: e.target.value })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium font-mono"
-                        />
-                      </div>
+                  <AuthField label="Login email" hint="You'll sign in with this once your restaurant is approved.">
+                    <AuthInput required type="email" autoComplete="email" placeholder="owner@myrestaurant.com" value={regForm.email} onChange={(e) => set({ email: e.target.value })} />
+                  </AuthField>
 
-                      <div>
-                        <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-1">
-                          GSTIN Number (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={15}
-                          placeholder="15-char GST Number"
-                          value={regForm.gstin}
-                          onChange={(e) => setRegForm({ ...regForm, gstin: e.target.value.toUpperCase() })}
-                          className="w-full px-4 py-3 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium font-mono"
-                        />
-                      </div>
-                    </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <AuthField label="Password">
+                      <PasswordInput
+                        autoComplete="new-password"
+                        placeholder="Min 6 characters"
+                        value={regForm.password}
+                        onChange={(e) => set({ password: e.target.value })}
+                        visible={showPassword}
+                        onToggleVisible={() => setShowPassword((v) => !v)}
+                      />
+                    </AuthField>
+                    <AuthField label="Confirm password">
+                      <PasswordInput
+                        autoComplete="new-password"
+                        placeholder="Re-enter password"
+                        value={regForm.confirmPassword}
+                        onChange={(e) => set({ confirmPassword: e.target.value })}
+                        visible={showPassword}
+                        onToggleVisible={() => setShowPassword((v) => !v)}
+                      />
+                    </AuthField>
+                  </div>
 
-                    {/* Terms Checkbox */}
-                    <div className="pt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          required
-                          checked={regForm.agreeTerms}
-                          onChange={(e) => setRegForm({ ...regForm, agreeTerms: e.target.checked })}
-                          className="mt-0.5 rounded text-[#8594ef] focus:ring-[#8594ef]"
-                        />
-                        <span>
-                          I confirm that the information provided is accurate and agree to FoodGo&apos;s{' '}
-                          <span className="text-[#8594ef] font-semibold hover:underline">Terms & Privacy Policy</span>.
-                        </span>
-                      </label>
-                    </div>
+                  <StepActions onBack={() => setSignUpStep(2)}>
+                    <ContinueButton>Continue</ContinueButton>
+                  </StepActions>
+                </form>
+              )}
 
-                    <div className="pt-2 flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setSignUpStep(3)}
-                        className="py-3.5 px-5 rounded-2xl border border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 font-bold text-xs transition cursor-pointer flex items-center gap-1.5"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5" />
-                        <span>Back</span>
-                      </button>
+              {signUpStep === 4 && (
+                <form onSubmit={handleRegisterSubmit} className="space-y-5">
+                  <AuthField label="Settlement UPI ID" hint="Diner UPI payments go straight to this account.">
+                    <AuthInput autoFocus placeholder="e.g. myrestaurant@okhdfcbank" value={regForm.upiId} onChange={(e) => set({ upiId: e.target.value })} />
+                  </AuthField>
 
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="flex-1 py-4 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] active:scale-[0.99] text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-300/30 dark:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2"
-                      >
-                        {loading ? (
-                          <span>Registering on MongoDB Atlas…</span>
-                        ) : (
-                          <>
-                            <span>Complete Onboarding & Launch</span>
-                            <ArrowRight className="w-4 h-4" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            ) : (
-              /* ================= LOGIN / SIGN IN FORM ================= */
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Staff or Owner Email
-                  </label>
-                  <div className="relative">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <AuthField label="FSSAI licence" optional>
+                      <AuthInput maxLength={14} placeholder="14-digit number" className="tabular-nums" value={regForm.fssaiNo} onChange={(e) => set({ fssaiNo: e.target.value })} />
+                    </AuthField>
+                    <AuthField label="GSTIN" optional>
+                      <AuthInput maxLength={15} placeholder="15-character GSTIN" value={regForm.gstin} onChange={(e) => set({ gstin: e.target.value.toUpperCase() })} />
+                    </AuthField>
+                  </div>
+
+                  <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-zinc-200 bg-white p-4 text-sm leading-relaxed text-zinc-700">
                     <input
-                      type="email"
-                      autoComplete="username"
+                      type="checkbox"
                       required
-                      placeholder="owner@myrestaurant.com"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      className="w-full px-4 py-3.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
+                      checked={regForm.agreeTerms}
+                      onChange={(e) => set({ agreeTerms: e.target.checked })}
+                      className="mt-0.5 size-[18px] shrink-0 rounded border-zinc-300 accent-black"
                     />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5">
-                    Password
+                    <span>
+                      I confirm these details are accurate and agree to FoodGo&apos;s <span className="font-semibold text-black">Terms and Privacy Policy</span>.
+                    </span>
                   </label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      required
-                      placeholder="Password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="w-full px-4 py-3.5 text-xs sm:text-sm rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#8594ef]/25 focus:border-[#8594ef] transition font-medium"
-                    />
+
+                  <StepActions onBack={() => setSignUpStep(3)}>
+                    <ContinueButton loading={loading}>{loading ? 'Submitting…' : 'Submit application'}</ContinueButton>
+                  </StepActions>
+                </form>
+              )}
+            </div>
+          ) : (
+            <>
+              {isAdmin && (
+                <p {...enter(2, 'mt-8 inline-flex w-fit items-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-black')}>
+                  <ShieldCheck className="size-4" style={{ color: ACCENT }} />
+                  Admin Login
+                </p>
+              )}
+
+              <div {...enter(3, isAdmin ? 'mt-6' : 'mt-10')}>
+                {errorBanner}
+                <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate={false}>
+                  <IconField
+                    icon={Mail}
+                    label={isAdmin ? 'Admin email' : 'Business email'}
+                    type="email"
+                    autoComplete="username"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                  />
+                  <IconField
+                    icon={Lock}
+                    label="Password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    minLength={6}
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    trailing={
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        className="rounded-full p-1.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-black"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+                      </button>
+                    }
+                  />
+
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <label className="flex cursor-pointer select-none items-center gap-2.5 text-sm text-black">
+                      <input
+                        type="checkbox"
+                        checked={remember}
+                        onChange={(e) => setRemember(e.target.checked)}
+                        className="size-[18px] rounded border-zinc-300 accent-black"
+                      />
+                      Remember me
+                    </label>
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+                      onClick={() => setForgotOpen((o) => !o)}
+                      aria-expanded={forgotOpen}
+                      className="text-sm text-zinc-700 underline-offset-4 transition-colors hover:text-black hover:underline"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      Forgot Password?
                     </button>
                   </div>
-                </div>
 
-                {/* Primary Button */}
-                <div className="pt-2">
+                  {forgotOpen && <ForgotPasswordHelp isAdmin={isAdmin} />}
+
                   <button
                     type="submit"
                     disabled={loading}
-                    className="w-full py-4 px-6 rounded-2xl bg-[#8594ef] hover:bg-[#7382e8] active:scale-[0.99] text-white font-bold text-sm sm:text-base shadow-lg shadow-indigo-300/30 dark:shadow-none transition-all cursor-pointer flex items-center justify-center gap-2"
+                    className="group mt-2 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-black text-base font-semibold text-white shadow-[0_10px_24px_-12px_rgba(0,0,0,0.6)] transition-all hover:bg-zinc-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {loading ? (
-                      <span>Signing in…</span>
+                      <>
+                        <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />
+                        Signing in…
+                      </>
                     ) : (
                       <>
-                        <span>Sign In</span>
-                        <ArrowRight className="w-4 h-4" />
+                        Sign In
+                        <ArrowRight className="size-[18px] transition-transform group-hover:translate-x-0.5" />
                       </>
                     )}
                   </button>
-                </div>
-              </form>
-            )}
+                </form>
+              </div>
+            </>
+          )}
 
-            {/* Bottom Security Footer */}
-            <footer className="mt-8 pt-5 border-t border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between text-xs text-zinc-400 font-light">
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-500" />
-                256-bit Encrypted
-              </span>
-              <span>FoodGo Cloud v2.1</span>
-            </footer>
-          </div>
+          {!isAdmin && (
+            <p {...enter(4, 'mt-8 text-center text-[15px] text-zinc-700')}>
+              {isSignUp ? 'Already registered?' : "Don't have an account?"}{' '}
+              <button
+                type="button"
+                onClick={() => switchMode(isSignUp ? 'login' : 'register')}
+                className="inline-flex items-center gap-1 font-semibold underline-offset-4 hover:underline"
+                style={{ color: ACCENT }}
+              >
+                {isSignUp ? 'Sign In' : 'Sign Up Free'}
+                <ArrowRight className="size-4" />
+              </button>
+            </p>
+          )}
+        </>
+      )}
+    </AuthSplitLayout>
+  );
+}
+
+/** Email / password input with a leading icon and a floating-free label, as on the sign-in reference. */
+function IconField({ icon: Icon, label, trailing, id, ...props }) {
+  const autoId = React.useId();
+  const inputId = id ?? autoId;
+  return (
+    <div className="relative">
+      <label htmlFor={inputId} className="sr-only">
+        {label}
+      </label>
+      <Icon className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-zinc-700" aria-hidden="true" />
+      <input
+        id={inputId}
+        placeholder={label}
+        className={cn(
+          'h-14 w-full rounded-2xl border border-zinc-200 bg-white pl-14 text-[15px] text-black shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-[border-color,box-shadow] placeholder:text-zinc-500 focus:border-black focus:ring-4 focus:ring-black/5',
+          trailing ? 'pr-14' : 'pr-5'
         )}
-      </main>
+        {...props}
+      />
+      {trailing && <div className="absolute right-3 top-1/2 -translate-y-1/2">{trailing}</div>}
     </div>
   );
 }
 
-/**
- * LoginView: renders the full-screen 3D Waiter card in 'login' mode.
- */
+/** There is no self-service reset; this says who can reset the password instead of pretending to send a mail. */
+function ForgotPasswordHelp({ isAdmin }) {
+  return (
+    <div className="flex gap-3 rounded-2xl border border-zinc-200 bg-white p-4 text-sm leading-relaxed text-zinc-700 motion-safe:animate-fade-up">
+      <KeyRound className="mt-0.5 size-5 shrink-0" style={{ color: ACCENT }} aria-hidden="true" />
+      {isAdmin ? (
+        <p>
+          Ask another platform admin to reset your password, or your server administrator if you are the only admin.
+        </p>
+      ) : (
+        <div className="space-y-1.5">
+          <p>
+            <span className="font-semibold text-black">Staff:</span> ask your restaurant owner. They can set a new password for you
+            under <span className="font-medium text-black">Staff</span> in the panel.
+          </p>
+          <p>
+            <span className="font-semibold text-black">Owners:</span> contact the FoodGo team that approved your restaurant to
+            reset your login.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+function StepIndicator({ current, onSelect }) {
+  const step = STEPS.find((x) => x.id === current);
+  return (
+    <div className="mb-7">
+      <p className="text-sm text-zinc-600">
+        Step {current} of {STEPS.length} · <span className="font-semibold text-black">{step?.label}</span>
+      </p>
+      <ol className="mt-3 grid grid-cols-4 gap-2" aria-label="Registration steps">
+        {STEPS.map((x) => {
+          const done = x.id < current;
+          const active = x.id === current;
+          return (
+            <li key={x.id}>
+              <button type="button" onClick={() => onSelect(x.id)} aria-current={active ? 'step' : undefined} className="group block w-full text-left">
+                <span
+                  className={cn('block h-1.5 rounded-full transition-colors', done || active ? '' : 'bg-zinc-200 group-hover:bg-zinc-300')}
+                  style={done || active ? { backgroundColor: done ? ACCENT : '#000' } : undefined}
+                />
+                <span className={cn('mt-2 hidden items-center gap-1 text-xs sm:flex', active ? 'font-semibold text-black' : done ? 'text-zinc-700' : 'text-zinc-400')}>
+                  {done && <Check className="size-3.5" style={{ color: ACCENT }} strokeWidth={3} />}
+                  {x.label}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+function StepActions({ onBack, children }) {
+  return (
+    <div className="flex items-center gap-3 pt-2">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex h-[52px] items-center gap-2 rounded-full border border-zinc-200 bg-white px-6 text-[15px] font-semibold text-black transition-colors hover:bg-zinc-50"
+        >
+          <ArrowLeft className="size-4" />
+          Back
+        </button>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function ContinueButton({ loading, children }) {
+  return (
+    <button
+      type="submit"
+      disabled={loading}
+      className="group flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full bg-black px-6 text-[15px] font-semibold text-white shadow-[0_10px_24px_-12px_rgba(0,0,0,0.6)] transition-all hover:bg-zinc-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      {loading && <span className="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" aria-hidden="true" />}
+      {children}
+      {!loading && <ArrowRight className="size-[18px] transition-transform group-hover:translate-x-0.5" />}
+    </button>
+  );
+}
+
+/** Labelled field in the sign-up style; the label is tied to the control passed as the only child. */
+function AuthField({ label, optional, hint, children }) {
+  const autoId = React.useId();
+  const control = React.Children.only(children);
+  const inputId = control.props.id ?? autoId;
+  return (
+    <div className="min-w-0">
+      <label htmlFor={inputId} className="mb-2 flex items-center gap-1.5 text-sm font-medium text-black">
+        {label}
+        {optional && <span className="font-normal text-zinc-400">Optional</span>}
+      </label>
+      {React.cloneElement(control, { id: inputId })}
+      {hint && <p className="mt-1.5 text-xs text-zinc-500">{hint}</p>}
+    </div>
+  );
+}
+
+const AUTH_CONTROL =
+  'h-12 w-full rounded-xl border border-zinc-200 bg-white px-4 text-[15px] text-black shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-[border-color,box-shadow] placeholder:text-zinc-400 focus:border-black focus:ring-4 focus:ring-black/5';
+
+function AuthInput({ className, ...props }) {
+  return <input className={cn(AUTH_CONTROL, className)} {...props} />;
+}
+
+function AuthSelect({ className, children, ...props }) {
+  return (
+    <div className="relative">
+      <select className={cn(AUTH_CONTROL, 'appearance-none pr-10', className)} {...props}>
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-zinc-500" aria-hidden="true" />
+    </div>
+  );
+}
+
+function PasswordInput({ visible, onToggleVisible, id, ...props }) {
+  return (
+    <div className="relative">
+      <input id={id} type={visible ? 'text' : 'password'} minLength={6} required className={cn(AUTH_CONTROL, 'pr-12')} {...props} />
+      <button
+        type="button"
+        onClick={onToggleVisible}
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-black"
+        aria-label={visible ? 'Hide password' : 'Show password'}
+      >
+        {visible ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+      </button>
+    </div>
+  );
+}
+
+function PendingApproval({ data, onBack }) {
+  const type = BUSINESS_TYPES.find((b) => b.id === data.business_type)?.label ?? 'Restaurant';
+  const rows = [
+    ['Establishment', `${data.cafe_name} · ${type}`],
+    ['Cuisine', data.cuisine || 'Multi-Cuisine'],
+    ['Location', [data.address, data.city].filter(Boolean).join(', ') || '—'],
+    ['Owner', [data.owner_name, data.phone].filter(Boolean).join(' · ')],
+    ['Opening hours', `${data.opening_time || '10:00 AM'} – ${data.closing_time || '11:00 PM'}`],
+    ['UPI for payouts', data.upi_id],
+  ];
+
+  return (
+    <div>
+      <span className="flex size-14 items-center justify-center rounded-full bg-emerald-50">
+        <CheckCircle2 className="size-8" style={{ color: ACCENT }} />
+      </span>
+      <h1 className="mt-6 text-[36px] font-extrabold leading-[1.05] tracking-[-0.03em] text-black sm:text-[44px]">
+        Application <span style={{ color: ACCENT }}>received!</span>
+      </h1>
+      <p className="mt-3 text-base leading-relaxed text-zinc-600">
+        Thanks, {data.owner_name}. The FoodGo team will review {data.cafe_name}. Once it&apos;s approved, sign in with{' '}
+        <span className="font-semibold text-black">{data.email}</span> and the password you chose.
+      </p>
+
+      <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-amber-200 bg-amber-50 px-3.5 py-1.5 text-sm font-medium text-amber-800">
+        <Clock className="size-4" />
+        Pending approval
+      </div>
+
+      <dl className="mt-6 divide-y divide-zinc-100 rounded-2xl border border-zinc-200 bg-white">
+        {rows.map(([term, value]) => (
+          <div key={term} className="grid grid-cols-[120px_minmax(0,1fr)] gap-3 px-4 py-3 text-sm sm:grid-cols-[150px_minmax(0,1fr)]">
+            <dt className="text-zinc-500">{term}</dt>
+            <dd className="min-w-0 break-words font-medium text-black">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <button
+        type="button"
+        onClick={onBack}
+        className="group mt-6 flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-black text-base font-semibold text-white shadow-[0_10px_24px_-12px_rgba(0,0,0,0.6)] transition-colors hover:bg-zinc-800"
+      >
+        Back to sign in
+        <ArrowRight className="size-[18px] transition-transform group-hover:translate-x-0.5" />
+      </button>
+    </div>
+  );
+}
+
 export function LoginView() {
-  const [mode, setMode] = React.useState('login');
-  return <RestaurantAuthShell mode={mode} onToggleMode={setMode} />;
+  return <RestaurantAuthShell mode="login" />;
 }
 
-/**
- * RegisterView: renders the full-screen 3D Waiter card in 'register' mode.
- */
+export function AdminLoginView() {
+  return <RestaurantAuthShell mode="admin" />;
+}
+
 export function RegisterView() {
-  const [mode, setMode] = React.useState('register');
-  return <RestaurantAuthShell mode={mode} onToggleMode={setMode} />;
+  return <RestaurantAuthShell mode="register" />;
 }
 
-export { RestaurantRegisterView } from './RestaurantRegisterView';
 export default LoginView;

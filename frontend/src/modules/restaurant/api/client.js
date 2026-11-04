@@ -13,12 +13,11 @@ import {
   mockLiveTables,
 } from './mockData';
 
-const STORAGE_KEY = 'panel_auth';
-
-function readStored() {
+function readStored(storageKey) {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    // "Remember me" logins live in localStorage; the rest only for this tab, in sessionStorage.
+    const raw = localStorage.getItem(storageKey) ?? sessionStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed?.access_token && !isExpired(parsed.access_token) ? parsed : null;
@@ -31,33 +30,46 @@ function readStored() {
 function isExpired(token) {
   try {
     const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-    return typeof payload.exp === 'number' && payload.exp * 1000 < Date.now();
+    // Real sessions always carry exp; anything without it (e.g. an old demo token) is not a valid login.
+    return typeof payload.exp !== 'number' || payload.exp * 1000 < Date.now();
   } catch {
-    return false; // don't block demo tokens without exp
+    return true; // an unreadable token is not a usable session
   }
 }
 
-export const usePanelAuth = create((set) => ({
-  session: null,
-  hydrated: false,
-  hydrate: () => set({ session: readStored(), hydrated: true }),
-  login: (session) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    } catch {
-      // storage blocked: the session still lives in memory for this tab
-    }
-    set({ session, hydrated: true });
-  },
-  logout: () => {
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-    set({ session: null });
-  },
-}));
+function createAuthStore(storageKey) {
+  return create((set) => ({
+    session: null,
+    hydrated: false,
+    hydrate: () => set({ session: readStored(storageKey), hydrated: true }),
+    login: (session, { remember = true } = {}) => {
+      try {
+        const keep = remember ? localStorage : sessionStorage;
+        const drop = remember ? sessionStorage : localStorage;
+        drop.removeItem(storageKey);
+        keep.setItem(storageKey, JSON.stringify(session));
+      } catch {
+        // storage blocked: the session still lives in memory for this tab
+      }
+      set({ session, hydrated: true });
+    },
+    logout: () => {
+      try {
+        localStorage.removeItem(storageKey);
+        sessionStorage.removeItem(storageKey);
+      } catch {
+        // ignore
+      }
+      set({ session: null });
+    },
+  }));
+}
+
+/** Restaurant owner/staff login. */
+export const usePanelAuth = createAuthStore('panel_auth');
+
+/** Platform admin login: kept apart so signing in to one panel never affects the other. */
+export const useAdminAuth = createAuthStore('admin_auth');
 
 export class PanelApiError extends Error {
   constructor(status, message) {
@@ -106,6 +118,9 @@ function getMockFallback(path) {
 }
 
 export async function panelFetch(path, opts = {}) {
+  // Canned data is a local-development convenience only; real failures must surface to the user.
+  const demoFallback = (p) => (env.ENABLE_DEMO_FALLBACK && !opts.noMock ? getMockFallback(p) : undefined);
+
   let url;
   try {
     const rawBase = env.NEXT_PUBLIC_API_BASE_URL || '';
@@ -117,7 +132,7 @@ export async function panelFetch(path, opts = {}) {
       url = new URL(`http://localhost:8000${rawBase}${path}`);
     }
   } catch {
-    const fallback = getMockFallback(path);
+    const fallback = demoFallback(path);
     if (fallback !== undefined) return fallback;
     throw new PanelApiError(0, 'Invalid API URL configuration');
   }
@@ -128,7 +143,8 @@ export async function panelFetch(path, opts = {}) {
 
   const headers = { 'ngrok-skip-browser-warning': 'true' };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-  const token = usePanelAuth.getState().session?.access_token;
+  const auth = opts.admin ? useAdminAuth : usePanelAuth;
+  const token = auth.getState().session?.access_token;
   if (token && !opts.anonymous) headers.Authorization = `Bearer ${token}`;
 
   let res;
@@ -136,22 +152,17 @@ export async function panelFetch(path, opts = {}) {
     res = await fetch(url.toString(), {
       method: opts.method ?? 'GET',
       headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      // `formData` is for file uploads; the browser sets the multipart Content-Type itself.
+      body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
     });
   } catch {
-    // When offline or on Vercel preview without live backend connection, return high-fidelity mock data
-    const fallback = getMockFallback(path);
+    const fallback = demoFallback(path);
     if (fallback !== undefined) return fallback;
     throw new PanelApiError(0, 'Cannot reach the server. Check the internet connection or backend URL.');
   }
 
   if (res.status === 401 && !opts.anonymous) {
-    const currentSession = usePanelAuth.getState().session;
-    if (currentSession?.access_token?.startsWith('demo.')) {
-      const fallback = getMockFallback(path);
-      if (fallback !== undefined) return fallback;
-    }
-    usePanelAuth.getState().logout();
+    auth.getState().logout();
     throw new PanelApiError(401, 'Your login has expired. Please sign in again.');
   }
 

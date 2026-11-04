@@ -2,48 +2,67 @@
 
 import * as React from 'react';
 import QRCode from 'qrcode';
-import { Download, ExternalLink, Plus, Printer, RefreshCw, Users, QrCode, AlertCircle, CheckCircle2, Clock, Sparkles } from 'lucide-react';
-import { Button } from '@/shared/ui/button';
-import { Skeleton } from '@/shared/ui/skeleton';
+import { Download, ExternalLink, Info, LayoutGrid, Plus, Printer, QrCode, RefreshCw, Users } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { env } from '@/shared/config/env';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../api/client';
 import { useCafe, useCreateTable, useLiveTables, useRegenerateQr, useUpdateTable } from '../api/hooks';
-import { CALL_REASON_LABEL } from '../lib/order-flow';
+import { CALL_REASON_LABEL, orderNo } from '../lib/order-flow';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
-import { Drawer, PageHeader, TextField, Toggle } from '../components/ui';
+import {
+  Badge,
+  Button,
+  buttonVariants,
+  Callout,
+  Drawer,
+  EmptyState,
+  PageHeader,
+  Segmented,
+  Skeleton,
+  TextField,
+  Toggle,
+} from '../components/ui';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 
-/** The link a table QR encodes: the customer app's check-in screen with the signed table token. */
-export function tableOrderUrl(qrToken) {
+/** The link a table QR encodes: the backend's diner check-in link (cafe slug + table); the token link is only a fallback. */
+export function tableOrderUrl(table) {
+  if (table?.qr_url) return table.qr_url;
   const base = env.NEXT_PUBLIC_CUSTOMER_APP_URL || (typeof window !== 'undefined' ? window.location.origin : '');
-  return `${base.replace(/\/$/, '')}/?qr=${encodeURIComponent(qrToken || '')}`;
+  return `${base.replace(/\/$/, '')}/?qr=${encodeURIComponent(table?.qr_token || '')}`;
 }
 
-function qrDataUrl(qrToken, width = 512) {
-  return QRCode.toDataURL(tableOrderUrl(qrToken), { width, margin: 1, errorCorrectionLevel: 'M' });
+function qrDataUrl(table, width = 512) {
+  return QRCode.toDataURL(tableOrderUrl(table), { width, margin: 1, errorCorrectionLevel: 'M' });
 }
 
-const STATE_STYLE = {
-  free: { 
-    card: 'border-zinc-200/90 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-emerald-500 shadow-2xs', 
-    badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800', 
-    label: 'Vacant / Free',
-    text: 'text-emerald-600'
-  },
-  occupied: { 
-    card: 'border-blue-200 dark:border-blue-900/60 bg-blue-50/30 dark:bg-blue-950/20 hover:border-blue-500 shadow-2xs', 
-    badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-200 dark:border-blue-800', 
-    label: 'Diners Seated',
-    text: 'text-blue-600'
-  },
-  attention: { 
-    card: 'border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 hover:border-amber-500 shadow-xs animate-pulse', 
-    badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-800', 
-    label: 'Needs Assistance',
-    text: 'text-amber-600'
-  },
+/** Small scannable QR for a table card; the full-size one is in the table drawer. */
+function TableQrThumb({ table, className }) {
+  const [src, setSrc] = React.useState('');
+  React.useEffect(() => {
+    let active = true;
+    qrDataUrl(table, 200)
+      .then((url) => active && setSrc(url))
+      .catch(() => active && setSrc(''));
+    return () => {
+      active = false;
+    };
+  }, [table.qr_token, table.qr_url]);
+  return (
+    <div className={cn('shrink-0 rounded-md border border-border bg-white p-1', className)}>
+      {src ? (
+        <img src={src} alt={`QR code for table ${table.number}`} className="size-full" />
+      ) : (
+        <Skeleton className="size-full rounded-sm" />
+      )}
+    </div>
+  );
+}
+
+const STATE_META = {
+  free: { label: 'Free', tone: 'green' },
+  occupied: { label: 'Seated', tone: 'blue' },
+  attention: { label: 'Needs help', tone: 'amber' },
 };
 
 export function TablesView() {
@@ -56,34 +75,66 @@ export function TablesView() {
   const [showUniversalQrModal, setShowUniversalQrModal] = React.useState(false);
 
   const tables = React.useMemo(() => {
-    return (rawTables ?? []).map((t) => {
-      const state = t.state || ((t.open_calls?.length ?? 0) > 0 ? 'attention' : (t.active_orders ?? 0) > 0 ? 'occupied' : 'free');
+    const list = Array.isArray(rawTables)
+      ? rawTables
+      : Array.isArray(rawTables?.tables)
+      ? rawTables.tables
+      : Array.isArray(rawTables?.data)
+      ? rawTables.data
+      : [];
+
+    return list.map((t) => {
+      const calls = Array.isArray(t.staff_calls) ? t.staff_calls : Array.isArray(t.open_calls) ? t.open_calls : [];
+      const activeOrdersList = Array.isArray(t.active_orders) ? t.active_orders : [];
+      const activeOrdersCount = Array.isArray(t.active_orders) ? t.active_orders.length : Number(t.active_orders ?? 0);
+      const tableNumber = String(t.table_number ?? t.number ?? '');
+      const tableId = String(t.table_id ?? t.id ?? (tableNumber ? `tbl_${tableNumber}` : ''));
+      const calculatedUnpaid = activeOrdersList.reduce(
+        (sum, o) => sum + (o.payment_status !== 'paid' ? Number(o.total_paise || 0) : 0),
+        0
+      );
+      const unpaidPaise = Number(t.unpaid_paise ?? calculatedUnpaid ?? 0);
+      const state = t.state || (calls.length > 0 ? 'attention' : activeOrdersCount > 0 || t.is_occupied ? 'occupied' : 'free');
+      const orderIds =
+        activeOrdersList.length > 0
+          ? activeOrdersList.map((o) => o.order_id || o.id)
+          : Array.isArray(t.order_ids)
+          ? t.order_ids
+          : [];
+
       return {
-        id: String(t.id ?? `tbl_${t.number}`),
-        number: String(t.number ?? ''),
-        name: t.name ?? `Table ${t.number}`,
+        id: tableId,
+        number: tableNumber,
+        name: t.name ?? (tableNumber ? `Table ${tableNumber}` : 'Unnamed table'),
         capacity: Number(t.capacity ?? t.seats ?? 4),
         is_active: t.is_active !== false,
-        qr_token: t.qr_token || `demo_qr_tbl_${t.number || t.id}`,
+        qr_token: t.qr_token || t.qrToken || '',
+        qr_url: t.qr_url || '',
         state,
-        active_orders: Number(t.active_orders ?? 0),
-        unpaid_paise: Number(t.unpaid_paise ?? 0),
-        open_calls: Array.isArray(t.open_calls) ? t.open_calls : [],
-        order_ids: Array.isArray(t.order_ids) ? t.order_ids : [],
+        active_orders: activeOrdersCount,
+        unpaid_paise: unpaidPaise,
+        open_calls: calls,
+        order_ids: orderIds,
       };
     });
   }, [rawTables]);
 
   const selected = tables.find((t) => t.id === selectedId) ?? null;
-
-  const filteredTables = tables.filter((t) => {
-    if (filterState === 'all') return true;
-    return t.state === filterState;
-  });
+  const tableLimit = cafe?.table_limit ?? null;
+  const atLimit = tableLimit != null && tables.length >= tableLimit;
+  const planName = cafe?.plan ? cafe.plan.charAt(0).toUpperCase() + cafe.plan.slice(1) : '';
+  const filteredTables = tables.filter((t) => filterState === 'all' || t.state === filterState);
 
   const freeCount = tables.filter((t) => t.state === 'free').length;
   const occupiedCount = tables.filter((t) => t.state === 'occupied').length;
   const attentionCount = tables.filter((t) => t.state === 'attention').length;
+
+  const filterOptions = [
+    { value: 'all', label: 'All', count: tables.length },
+    { value: 'occupied', label: 'Seated', count: occupiedCount },
+    { value: 'free', label: 'Free', count: freeCount },
+    ...(attentionCount > 0 ? [{ value: 'attention', label: 'Needs help', count: attentionCount }] : []),
+  ];
 
   const printAll = async () => {
     if (!tables?.length) return;
@@ -92,180 +143,127 @@ export function TablesView() {
     const cards = await Promise.all(
       tables
         .filter((t) => t.is_active)
-        .map(async (t) => `<div class="card"><h2>${escapeHtml(cafe?.name ?? '')}</h2><img src="${await qrDataUrl(t.qr_token, 600)}"/><h1>Table ${escapeHtml(t.number)}</h1><p>Scan to see the menu &amp; order</p></div>`)
+        .map(
+          async (t) =>
+            `<div class="card"><h2>${escapeHtml(cafe?.name ?? '')}</h2><img src="${await qrDataUrl(t, 600)}"/><h1>Table ${escapeHtml(t.number)}</h1><p>Scan to see the menu &amp; order</p></div>`
+        )
     );
     win.document.write(qrSheetHtml(cards.join('')));
     win.document.close();
   };
 
   return (
-    <div className="space-y-5">
+    <div>
       <PageHeader
-        title="Tables & Digital QR Floor"
-        subtitle="Manage seating layout, live occupancy, and print high-resolution customer table QR codes."
+        title="Tables & QR"
+        description="Live occupancy and the QR codes diners scan to order."
+        meta={tableLimit != null && !isLoading ? <Badge>{tables.length} of {tableLimit} tables</Badge> : null}
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
+          <>
+            <Button onClick={() => setShowUniversalQrModal(true)} disabled={!cafe}>
+              <QrCode />
+              Shared standee
+            </Button>
+            <Button onClick={printAll} disabled={!tables?.length}>
+              <Printer />
+              Print all QR codes
+            </Button>
             <Button
-              size="sm"
-              onClick={() => setShowUniversalQrModal(true)}
-              className="rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
+              variant="primary"
+              onClick={() => setAdding(true)}
+              disabled={atLimit}
+              title={atLimit ? `The ${planName} plan includes up to ${tableLimit} tables` : undefined}
             >
-              <QrCode className="w-4 h-4 mr-1.5" /> Universal Standee Studio
+              <Plus />
+              Add table
             </Button>
-            <Button variant="secondary" size="sm" onClick={printAll} disabled={!tables?.length} className="rounded-xl font-bold shadow-2xs">
-              <Printer className="w-4 h-4 mr-1.5" /> Print All QRs
-            </Button>
-            <Button size="sm" onClick={() => setAdding(true)} className="rounded-xl font-bold shadow-xs">
-              <Plus className="w-4 h-4 mr-1.5" /> Add Table
-            </Button>
-          </div>
+          </>
         }
       />
 
-      {/* Universal 1-QR Multi-Print Standee Callout */}
-      <div className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5 text-emerald-200" />
-          </div>
-          <div>
-            <h4 className="font-extrabold text-sm sm:text-base tracking-tight">
-              1 Universal Standee for All Tables
-            </h4>
-            <p className="text-xs text-emerald-100 mt-0.5 max-w-xl">
-              Print a single acrylic standee for 20, 50, or 100 tables! Diners scan, your live customized web menu opens, and they pick their table number on-screen.
-            </p>
-          </div>
-        </div>
+      {atLimit && !isLoading && (
+        <Callout tone="amber" icon={<Info />} title={`All ${tableLimit} tables on your ${planName} plan are in use`} className="mb-4">
+          To add more tables, ask the platform admin to move {cafe?.name || 'your restaurant'} to a larger plan. You can still rename, resize or switch off existing tables.
+        </Callout>
+      )}
 
-        <Button
-          onClick={() => setShowUniversalQrModal(true)}
-          className="bg-white hover:bg-emerald-50 text-emerald-950 font-black text-xs px-4 py-2 rounded-xl shadow-xs shrink-0 cursor-pointer"
-        >
-          <QrCode className="w-4 h-4 mr-1.5 text-emerald-600" />
-          Generate & Print Standee
-        </Button>
-      </div>
-
-      {/* Filter and Occupancy Metrics Pill Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-alt/50 border border-border/80 p-2.5 rounded-2xl">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setFilterState('all')}
-            className={cn(
-              'px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer',
-              filterState === 'all' ? 'bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-2xs' : 'text-text-muted hover:bg-surface'
-            )}
-          >
-            All Tables ({tables?.length ?? 0})
-          </button>
-          <button
-            onClick={() => setFilterState('occupied')}
-            className={cn(
-              'px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer',
-              filterState === 'occupied' ? 'bg-brand-600 text-white shadow-2xs' : 'text-text-muted hover:bg-surface'
-            )}
-          >
-            Occupied ({occupiedCount})
-          </button>
-          <button
-            onClick={() => setFilterState('free')}
-            className={cn(
-              'px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer',
-              filterState === 'free' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-text-muted hover:bg-surface'
-            )}
-          >
-            Vacant ({freeCount})
-          </button>
-          {attentionCount > 0 && (
-            <button
-              onClick={() => setFilterState('attention')}
-              className={cn(
-                'px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer',
-                filterState === 'attention' ? 'bg-amber-500 text-zinc-950 shadow-2xs' : 'text-amber-600 hover:bg-surface'
-              )}
-            >
-              Needs Attention ({attentionCount})
-            </button>
-          )}
+      {tables.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <Segmented label="Filter tables" value={filterState} onChange={setFilterState} options={filterOptions} />
+          <p className="text-xs text-text-muted">One shared standee QR lets diners pick their table on screen.</p>
         </div>
-
-        <div className="hidden sm:flex items-center gap-3 text-xs text-text-muted pr-2">
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" /> Free
-          </span>
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2 h-2 rounded-full bg-blue-500" /> Occupied
-          </span>
-          <span className="flex items-center gap-1.5 font-medium">
-            <span className="w-2 h-2 rounded-full bg-amber-500" /> Call Alert
-          </span>
-        </div>
-      </div>
+      )}
 
       {isLoading ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3.5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-40 rounded-2xl" />
+            <Skeleton key={i} className="h-32 rounded-lg" />
           ))}
         </div>
+      ) : tables.length === 0 ? (
+        <EmptyState
+          icon={<LayoutGrid />}
+          title="No tables yet"
+          description="Add a table to generate its QR code."
+          action={
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Plus />
+              Add table
+            </Button>
+          }
+        />
+      ) : filteredTables.length === 0 ? (
+        <EmptyState title="No tables in this view" description="Try another filter." />
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-3.5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
           {filteredTables.map((t) => {
-            const style = STATE_STYLE[t.state] || STATE_STYLE.free;
+            const meta = STATE_META[t.state] || STATE_META.free;
             return (
               <button
                 key={t.id}
+                type="button"
                 onClick={() => setSelectedId(t.id)}
                 className={cn(
-                  'rounded-2xl border-2 p-3.5 text-left transition-all duration-200 hover:shadow-md relative overflow-hidden group select-none cursor-pointer',
-                  style.card,
-                  !t.is_active && 'opacity-40 grayscale'
+                  'flex min-h-[148px] flex-col rounded-lg border bg-surface p-3 text-left shadow-hairline transition-colors hover:border-border-strong',
+                  t.state === 'attention' ? 'border-tone-amber-line' : 'border-border',
+                  !t.is_active && 'opacity-60'
                 )}
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <div className="w-9 h-9 rounded-xl bg-surface border border-border/80 flex items-center justify-center font-black text-lg text-text shadow-2xs">
-                      {t.number}
-                    </div>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-lg font-semibold leading-6 text-text">{t.number}</span>
+                    <p className="truncate text-xs text-text-muted">
+                      {t.name && t.name !== `Table ${t.number}` ? t.name : 'Table'}
+                    </p>
+                    <span className="mt-1 inline-flex items-center gap-1 text-xs tabular-nums text-text-subtle">
+                      <Users className="size-3" />
+                      {t.capacity}
+                    </span>
                   </div>
-
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-text-muted bg-surface/80 px-2 py-0.5 rounded-lg border border-border/60">
-                    <Users className="w-3 h-3" />
-                    <span>{t.capacity}</span>
-                  </span>
+                  <TableQrThumb table={t} className="size-16" />
                 </div>
 
-                <p className="text-xs font-bold text-text truncate mt-2">
-                  {t.name || `Table ${t.number}`}
-                </p>
-
-                <div className="mt-2.5 pt-2 border-t border-border/50 space-y-1 text-xs">
-                  {!t.is_active && (
-                    <span className="inline-block text-[10px] font-black text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-1.5 py-0.2 rounded-md">
-                      Disabled
-                    </span>
-                  )}
+                <div className="mt-2 space-y-0.5 text-xs">
                   {t.active_orders > 0 && (
-                    <p className="font-extrabold text-blue-600 dark:text-blue-400 text-xs leading-tight">
-                      {t.active_orders} Active Order(s)
+                    <p className="text-text-muted">
+                      {t.active_orders} active order{t.active_orders === 1 ? '' : 's'}
                     </p>
                   )}
-                  {t.unpaid_paise > 0 && (
-                    <p className="font-black text-amber-600 text-xs leading-tight tabular-nums">
-                      Due: {formatCurrency(t.unpaid_paise)}
-                    </p>
-                  )}
-                  {(t.open_calls ?? []).map((c) => (
-                    <p key={c.id || Math.random()} className="font-bold text-rose-600 text-[11px] leading-tight flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{CALL_REASON_LABEL[c.reason] ?? c.reason}</span>
+                  {t.unpaid_paise > 0 && <p className="tabular-nums text-text">Due {formatCurrency(t.unpaid_paise)}</p>}
+                  {(t.open_calls ?? []).map((c, i) => (
+                    <p key={c.id || c.call_id || i} className="truncate text-tone-amber-fg">
+                      {CALL_REASON_LABEL[c.reason] ?? c.reason}
                     </p>
                   ))}
-                  {t.state === 'free' && t.is_active && (
-                    <span className="inline-block text-[10px] font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-md">
-                      Available
-                    </span>
+                </div>
+
+                <div className="mt-auto pt-2">
+                  {t.is_active ? (
+                    <Badge tone={meta.tone} dot>
+                      {meta.label}
+                    </Badge>
+                  ) : (
+                    <Badge>Off</Badge>
                   )}
                 </div>
               </button>
@@ -274,31 +272,30 @@ export function TablesView() {
         </div>
       )}
 
-      {selected && (
-        <TableDrawer 
-          table={selected} 
-          isOwner={isOwner} 
-          cafeName={cafe?.name ?? ''} 
-          onClose={() => setSelectedId(null)} 
+      {selected && <TableDrawer table={selected} isOwner={isOwner} cafeName={cafe?.name ?? ''} onClose={() => setSelectedId(null)} />}
+
+      <AddTableDrawer
+        open={adding}
+        onClose={() => setAdding(false)}
+        onCreated={(t) => t?.id && setSelectedId(String(t.id))}
+        existing={tables ?? []}
+      />
+
+      {cafe && (
+        <UniversalQrStandeeModal
+          isOpen={showUniversalQrModal}
+          onClose={() => setShowUniversalQrModal(false)}
+          cafe={{
+            name: cafe.name || '',
+            tagline: cafe.tagline || 'Scan to view the menu and order',
+            slug: cafe.slug || '',
+            city: cafe.city || '',
+            tables_count: tables?.length || 0,
+            email: cafe.email || '',
+          }}
+          isAdmin={false}
         />
       )}
-
-      <AddTableDrawer open={adding} onClose={() => setAdding(false)} existing={tables ?? []} />
-
-      {/* Universal QR Standee Studio Modal */}
-      <UniversalQrStandeeModal
-        isOpen={showUniversalQrModal}
-        onClose={() => setShowUniversalQrModal(false)}
-        cafe={{
-          name: cafe?.name || 'The Good Food House',
-          tagline: cafe?.tagline || 'Scan to view Digital Menu & Order with AI Waiter',
-          slug: cafe?.slug || 'the-good-food-house',
-          city: cafe?.city || 'Bengaluru',
-          tables_count: tables?.length || 8,
-          email: cafe?.email || 'contact@goodfoodhouse.com',
-        }}
-        isAdmin={false}
-      />
     </div>
   );
 }
@@ -312,110 +309,133 @@ function TableDrawer({ table, isOwner, cafeName, onClose }) {
   const regenerate = useRegenerateQr();
 
   React.useEffect(() => {
-    qrDataUrl(table.qr_token).then(setQr).catch(() => setQr(''));
-  }, [table.qr_token]);
+    qrDataUrl(table)
+      .then(setQr)
+      .catch(() => setQr(''));
+  }, [table.qr_token, table.qr_url]);
 
   const printOne = () => {
     const win = window.open('', '_blank');
     if (!win || !qr) return;
     win.document.write(
-      qrSheetHtml(`<div class="card"><h2>${escapeHtml(cafeName)}</h2><img src="${qr}"/><h1>Table ${escapeHtml(table.number)}</h1><p>Scan to see the menu &amp; order</p></div>`)
+      qrSheetHtml(
+        `<div class="card"><h2>${escapeHtml(cafeName)}</h2><img src="${qr}"/><h1>Table ${escapeHtml(table.number)}</h1><p>Scan to see the menu &amp; order</p></div>`
+      )
     );
     win.document.close();
   };
 
+  const linkButton = buttonVariants({ variant: 'secondary', size: 'md' });
+  const meta = STATE_META[table.state] || STATE_META.free;
+
   return (
     <>
-      <Drawer open onOpenChange={(o) => !o && onClose()} title={`Table ${table.number} Management`} description={table.name ?? undefined}>
-        <div className="space-y-6 text-text">
-          {/* QR Code Presentation Box */}
-          <section className="flex flex-col items-center rounded-3xl border border-border/80 bg-surface-alt/40 p-6 shadow-2xs">
+      <Drawer
+        open
+        onOpenChange={(o) => !o && onClose()}
+        title={`Table ${table.number}`}
+        description={
+          <span className="flex items-center gap-2">
+            {table.name}
+            {table.is_active ? (
+              <Badge tone={meta.tone} dot>
+                {meta.label}
+              </Badge>
+            ) : (
+              <Badge>Off</Badge>
+            )}
+          </span>
+        }
+        footer={
+          isOwner ? (
+            <>
+              <Button onClick={onClose}>Cancel</Button>
+              <Button
+                variant="primary"
+                loading={update.isPending}
+                onClick={() => update.mutate({ id: table.id, patch: { name: name.trim() || undefined, capacity: Number(capacity) || 1 } })}
+              >
+                Save changes
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        <div className="space-y-6">
+          <section className="flex flex-col items-center rounded-lg border border-border bg-surface-alt/50 p-5">
             {qr ? (
-              <div className="p-3 bg-white rounded-2xl shadow-md border border-zinc-200">
-                <img src={qr} alt={`QR for table ${table.number}`} className="w-56 h-56" />
+              <div className="rounded-lg border border-border bg-white p-2.5">
+                <img src={qr} alt={`QR code for table ${table.number}`} className="size-48" />
               </div>
             ) : (
-              <Skeleton className="w-56 h-56 rounded-2xl" />
+              <Skeleton className="size-[212px] rounded-lg" />
             )}
-
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="secondary" onClick={printOne} className="rounded-xl font-bold shadow-2xs">
-                <Printer className="w-4 h-4 mr-1.5" /> Print Standee
+              <Button onClick={printOne} disabled={!qr}>
+                <Printer />
+                Print
               </Button>
-              <a href={qr} download={`table-${table.number}-qr.png`}>
-                <Button size="sm" variant="secondary" className="rounded-xl font-bold shadow-2xs">
-                  <Download className="w-4 h-4 mr-1.5" /> Save PNG
-                </Button>
+              <a href={qr || undefined} download={`table-${table.number}-qr.png`} className={cn(linkButton, !qr && 'pointer-events-none opacity-50')}>
+                <Download />
+                Download PNG
               </a>
-              <a href={tableOrderUrl(table.qr_token)} target="_blank" rel="noreferrer">
-                <Button size="sm" variant="secondary" className="rounded-xl font-bold shadow-2xs">
-                  <ExternalLink className="w-4 h-4 mr-1.5" /> Test as Guest
-                </Button>
+              <a href={tableOrderUrl(table)} target="_blank" rel="noreferrer" className={linkButton}>
+                <ExternalLink />
+                Open as guest
               </a>
             </div>
-            <p className="mt-2.5 text-[11px] text-text-muted text-center font-medium max-w-xs">
-              “Test as Guest” simulates a customer scanning this table's QR from their phone.
-            </p>
+            <p className="mt-2 text-center text-xs text-text-muted">Open as guest shows what a diner sees after scanning.</p>
           </section>
 
-          {/* Running Orders on Table */}
           {(table.order_ids ?? []).length > 0 && (
-            <section className="space-y-2">
-              <h3 className="text-xs font-black uppercase tracking-wider text-text-subtle">
-                Active Table Orders ({(table.order_ids ?? []).length})
+            <section>
+              <h3 className="mb-2 text-sm font-semibold text-text">
+                Active orders <span className="font-normal tabular-nums text-text-subtle">{table.order_ids.length}</span>
               </h3>
               <div className="flex flex-wrap gap-2">
-                {(table.order_ids ?? []).map((id) => (
-                  <Button 
-                    key={id} 
-                    size="sm" 
-                    variant="secondary" 
-                    onClick={() => setOrderId(id)}
-                    className="rounded-xl font-bold shadow-2xs"
-                  >
-                    Ticket #{String(id || '').slice(-5).toUpperCase()}
+                {table.order_ids.map((id) => (
+                  <Button key={id} size="sm" onClick={() => setOrderId(id)} className="font-mono">
+                    {orderNo(id)}
                   </Button>
                 ))}
               </div>
             </section>
           )}
 
-          {/* Table Settings (Owner) */}
           {isOwner && (
-            <section className="space-y-3.5 pt-2 border-t border-border/80">
-              <h3 className="text-xs font-black uppercase tracking-wider text-text-subtle">Table Configuration</h3>
-              <TextField label="Display label / Zone" value={name} onChange={(e) => setName(e.target.value)} placeholder={`Table ${table.number} (AC / Patio)`} />
-              <TextField label="Seat capacity" type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
-              
-              <label className="flex items-center justify-between rounded-xl border border-border/80 p-3 bg-surface">
-                <span className="text-xs">
-                  <b className="font-extrabold text-text block">Accept orders from Table {table.number}</b>
-                  <span className="text-text-muted text-[11px]">When disabled, scanning shows 'Not currently taking orders'.</span>
-                </span>
-                <Toggle checked={table.is_active} onChange={(v) => update.mutate({ id: table.id, patch: { is_active: v } })} />
-              </label>
+            <section className="space-y-4 border-t border-border pt-6">
+              <h3 className="text-sm font-semibold text-text">Table settings</h3>
+              <TextField label="Label" value={name} onChange={(e) => setName(e.target.value)} placeholder={`Table ${table.number} · Patio`} />
+              <TextField label="Seats" type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+              <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5">
+                <div>
+                  <p className="text-[13px] font-medium text-text">Accept orders from this table</p>
+                  <p className="mt-0.5 text-xs text-text-muted">When off, scanning shows that the table isn&apos;t taking orders.</p>
+                </div>
+                <Toggle
+                  label="Accept orders from this table"
+                  checked={table.is_active}
+                  onChange={(v) => update.mutate({ id: table.id, patch: { is_active: v } })}
+                />
+              </div>
 
-              <Button
-                size="sm"
-                fullWidth
-                isLoading={update.isPending}
-                onClick={() => update.mutate({ id: table.id, patch: { name: name.trim() || undefined, capacity: Number(capacity) || 1 } })}
-                className="rounded-xl font-bold shadow-xs"
-              >
-                Save Changes
-              </Button>
-
-              <div className="rounded-2xl border border-rose-300 dark:border-rose-900 bg-rose-50/60 dark:bg-rose-950/30 p-3.5 space-y-1.5">
-                <p className="text-xs font-extrabold text-rose-900 dark:text-rose-200">Security: QR Misused or Leaked?</p>
-                <p className="text-[11px] text-text-muted">Generate a replacement token. The old printed QR stops functioning immediately.</p>
+              <div className="rounded-lg border border-tone-red-line p-3">
+                <p className="text-[13px] font-medium text-text">Replace QR code</p>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  Issues a new code if the printed one was copied or misused. The old code stops working immediately.
+                </p>
                 <Button
+                  variant="danger-ghost"
                   size="sm"
-                  variant="outlineDanger"
-                  className="rounded-xl font-bold mt-1"
-                  isLoading={regenerate.isPending}
-                  onClick={() => window.confirm(`Regenerate QR token for Table ${table.number}? The old QR will immediately expire.`) && regenerate.mutate(table.id)}
+                  className="mt-2 -ml-2.5"
+                  loading={regenerate.isPending}
+                  onClick={() =>
+                    window.confirm(`Regenerate QR token for Table ${table.number}? The old QR will immediately expire.`) &&
+                    regenerate.mutate(table.id)
+                  }
                 >
-                  <RefreshCw className="w-3.5 h-3.5 mr-1" /> Regenerate QR Token
+                  <RefreshCw />
+                  Regenerate QR code
                 </Button>
               </div>
             </section>
@@ -427,13 +447,14 @@ function TableDrawer({ table, isOwner, cafeName, onClose }) {
   );
 }
 
-function AddTableDrawer({ open, onClose, existing }) {
+function AddTableDrawer({ open, onClose, onCreated, existing }) {
   const create = useCreateTable();
   const nextNumber = React.useMemo(() => {
     const nums = existing.map((t) => Number.parseInt(t.number, 10)).filter(Number.isFinite);
     return String(nums.length ? Math.max(...nums) + 1 : 1);
   }, [existing]);
   const [number, setNumber] = React.useState(nextNumber);
+  const taken = existing.some((t) => String(t.number).trim().toLowerCase() === number.trim().toLowerCase());
   const [name, setName] = React.useState('');
   const [capacity, setCapacity] = React.useState('4');
 
@@ -445,23 +466,46 @@ function AddTableDrawer({ open, onClose, existing }) {
   }, [open, nextNumber]);
 
   return (
-    <Drawer open={open} onOpenChange={(o) => !o && onClose()} title="Add New Dining Table">
+    <Drawer
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title="Add table"
+      description="Its QR code opens as soon as the table is created, ready to print or download."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="add-table-form" variant="primary" loading={create.isPending} disabled={taken || !number.trim()}>
+            Add table
+          </Button>
+        </>
+      }
+    >
       <form
+        id="add-table-form"
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
           create.mutate(
             { number: number.trim(), name: name.trim() || undefined, capacity: Number(capacity) || 4 },
-            { onSuccess: onClose }
+            {
+              onSuccess: (created) => {
+                onClose();
+                onCreated?.(created);
+              },
+            }
           );
         }}
       >
-        <TextField label="Table identifier / number" value={number} onChange={(e) => setNumber(e.target.value)} required hint="e.g. 5, 12, P1, Rooftop-3" />
-        <TextField label="Zone or display description (optional)" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ground Floor AC / Window Seat" />
-        <TextField label="Number of seats" type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
-        <Button type="submit" fullWidth isLoading={create.isPending} className="rounded-xl font-bold">
-          Create Table & Generate QR
-        </Button>
+        <TextField
+          label="Table number"
+          value={number}
+          onChange={(e) => setNumber(e.target.value)}
+          required
+          error={taken ? `Table ${number.trim()} already exists` : undefined}
+          hint="For example 5, 12, P1 or Rooftop-3."
+        />
+        <TextField label="Label" optional value={name} onChange={(e) => setName(e.target.value)} placeholder="Ground floor · window" />
+        <TextField label="Seats" type="number" min={1} value={capacity} onChange={(e) => setCapacity(e.target.value)} />
       </form>
     </Drawer>
   );
@@ -471,17 +515,17 @@ function escapeHtml(s) {
   return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+// Standalone print document (opens in its own window), so it carries its own print-friendly styles.
 function qrSheetHtml(cards) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Table QR codes</title>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;padding:16px}
+body{font-family:Inter,system-ui,sans-serif;margin:0;padding:16px;color:#111}
 .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
-.card{border:2px solid #222;border-radius:16px;padding:16px;text-align:center;break-inside:avoid}
+.card{border:1px solid #d4d4d8;border-radius:12px;padding:16px;text-align:center;break-inside:avoid}
 .card img{width:100%;max-width:260px}
-h1{margin:4px 0;font-size:28px}h2{margin:0 0 8px;font-size:16px}p{margin:0;color:#444}
+h1{margin:4px 0;font-size:28px;font-weight:600}h2{margin:0 0 8px;font-size:15px;font-weight:500}p{margin:0;color:#52525b}
 @media print{body{padding:0}}
 </style></head><body><div class="grid">${cards}</div><script>window.onload=()=>window.print()<\/script></body></html>`;
 }
 
 export default TablesView;
-

@@ -1,0 +1,496 @@
+'use client';
+
+import * as React from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
+import { formatCurrency } from '@/shared/lib/formatCurrency';
+import { usePanelAuth } from '../../api/client';
+import { useCreateCategory, useDeleteMenuItem, useFullMenu, useSaveMenuItem } from '../../api/hooks';
+import { paiseToRupeesInput, rupeesToPaise } from '../../lib/order-flow';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  CardFooter,
+  CardHeader,
+  ChipToggle,
+  EmptyState,
+  FieldLabel,
+  FormSection,
+  IconButton,
+  Input,
+  PageHeader,
+  Select,
+  Skeleton,
+  TextField,
+  Textarea,
+  Toggle,
+} from '../../components/ui';
+import { FoodTypeMark, PREP_TIMES, PhotoField, assetUrl, foodTypeOf, menuCategories } from './menuShared';
+
+const MAX_NAME = 70;
+const MAX_DESCRIPTION = 500;
+const MAX_SIZES = 12;
+const FOOD_TYPES = ['Veg', 'Non-Veg', 'Egg'];
+const ALLERGENS = ['peanuts', 'tree_nuts', 'dairy', 'gluten', 'eggs', 'soy', 'fish', 'shellfish', 'mustard', 'sesame'];
+const NEW_CATEGORY = '__new';
+
+const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+function formFrom(item, defaultCategory) {
+  return {
+    name: item?.name ?? '',
+    description: item?.description ?? '',
+    category: item?.category ?? defaultCategory ?? '',
+    newCategory: '',
+    foodType: item ? foodTypeOf(item) : 'Veg',
+    extraTags: (item?.dietary_tags ?? []).filter((t) => t === 'vegan' || t === 'jain'),
+    price: paiseToRupeesInput(item?.price_paise),
+    variants: (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
+    preparationTime: item?.preparation_time ?? '',
+    imageUrl: item?.image_url ?? '',
+    isRecommended: Boolean(item?.is_promoted),
+    inStock: item ? item.is_available !== false : true,
+    live: item ? item.status === 'published' : true,
+    allergens: item?.allergens ?? { contains: [], is_verified: false, notes: '' },
+    addOns: (item?.add_ons ?? []).map((a) => ({ id: a.id, name: a.name, price: paiseToRupeesInput(a.price_paise) })),
+  };
+}
+
+/**
+ * Add or edit one dish: details, price with optional sizes (Half / Full), preparation time, photo uploaded
+ * from the device, availability, allergens and add-ons. Saving publishes straight to the menu.
+ */
+export function ItemDetailsView() {
+  const { id } = useParams();
+  const isNew = id === 'new';
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { data: menu, isLoading } = useFullMenu();
+  const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
+  const staffName = usePanelAuth((s) => s.session?.name) ?? 'Staff';
+  const save = useSaveMenuItem();
+  const remove = useDeleteMenuItem();
+  const createCategory = useCreateCategory();
+
+  const item = isNew ? null : (menu?.items ?? []).find((i) => i.id === id);
+  const categories = React.useMemo(() => menuCategories(menu), [menu]);
+  const [form, setForm] = React.useState(null);
+  const [errors, setErrors] = React.useState({});
+
+  React.useEffect(() => {
+    if (form || isLoading) return;
+    if (isNew || item) setForm(formFrom(item, location.state?.category));
+  }, [form, isLoading, isNew, item, location.state]);
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const backToMenu = () => navigate('/restaurant/menu');
+
+  if (isLoading || (!form && (isNew || item))) {
+    return (
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Skeleton className="h-[640px] rounded-card" />
+        <Skeleton className="h-80 rounded-card" />
+      </div>
+    );
+  }
+  if (!form) {
+    return (
+      <EmptyState
+        title="This dish no longer exists"
+        description="It may have been deleted from another device."
+        action={<ButtonLink to="/restaurant/menu">Back to menu</ButtonLink>}
+      />
+    );
+  }
+
+  const validate = () => {
+    const e = {};
+    if (!form.name.trim()) e.name = 'Enter the dish name';
+    if (form.category === NEW_CATEGORY ? !form.newCategory.trim() : !form.category) e.category = 'Choose or create a category';
+    if (rupeesToPaise(form.price) <= 0) e.price = 'Enter a price above ₹0';
+    if (form.variants.some((v) => !v.name.trim() || rupeesToPaise(v.price) <= 0)) e.variants = 'Give every size a name and a price above ₹0';
+    const names = form.variants.map((v) => v.name.trim().toLowerCase()).filter(Boolean);
+    if (new Set(names).size !== names.length) e.variants = 'Two sizes have the same name';
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const persist = (categoryName) => {
+    const data = {
+      name: form.name.trim(),
+      description: form.description.trim(),
+      category: categoryName,
+      price_paise: rupeesToPaise(form.price),
+      dietary_tags: form.foodType === 'Non-Veg' ? ['non-veg'] : form.foodType === 'Egg' ? ['egg'] : ['veg', ...form.extraTags],
+      variants: form.variants.map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) })),
+      preparation_time: form.preparationTime || null,
+      image_url: form.imageUrl || null,
+      is_promoted: form.isRecommended,
+      is_available: form.inStock,
+      status: form.live ? 'published' : 'draft',
+      add_ons: form.addOns.filter((a) => a.name.trim()).map((a) => ({ id: a.id, name: a.name.trim(), price_paise: rupeesToPaise(a.price) })),
+      allergens: {
+        ...form.allergens,
+        verified_by: form.allergens.is_verified ? form.allergens.verified_by || staffName : null,
+        verified_at: form.allergens.is_verified ? form.allergens.verified_at || new Date().toISOString() : null,
+      },
+    };
+    save.mutate({ id: item?.id, data }, { onSuccess: backToMenu });
+  };
+
+  const submit = (e) => {
+    e?.preventDefault();
+    if (!validate()) return;
+    if (form.category === NEW_CATEGORY) {
+      const name = form.newCategory.trim();
+      const existing = categories.find((c) => c.name.toLowerCase() === name.toLowerCase());
+      if (existing) persist(existing.name);
+      else createCategory.mutate({ name, sort_order: categories.length }, { onSuccess: (c) => persist(c.name) });
+    } else {
+      persist(form.category);
+    }
+  };
+
+  const saving = save.isPending || createCategory.isPending;
+  const sizeRow = (patch, sizeId) => set({ variants: form.variants.map((x) => (x.id === sizeId ? { ...x, ...patch } : x)) });
+  const addOnRow = (patch, addOnId) => set({ addOns: form.addOns.map((x) => (x.id === addOnId ? { ...x, ...patch } : x)) });
+  const categoryName = form.category === NEW_CATEGORY ? form.newCategory.trim() : form.category;
+
+  return (
+    <div>
+      <ButtonLink to="/restaurant/menu" variant="ghost" size="sm" className="-ml-2.5 mb-2">
+        <ArrowLeft />
+        Menu
+      </ButtonLink>
+      <PageHeader
+        title={isNew ? 'Add item' : item.name}
+        description="Saved changes go live on table menus and the AI waiter immediately."
+        meta={!isNew && !item.is_available && <Badge tone="amber">Out of stock</Badge>}
+        actions={
+          <>
+            {!isNew && isOwner && (
+              <Button
+                variant="danger-ghost"
+                loading={remove.isPending}
+                onClick={() => window.confirm(`Delete "${item.name}" from the menu? Past orders keep their copy.`) && remove.mutate(item.id, { onSuccess: backToMenu })}
+              >
+                <Trash2 />
+                Delete
+              </Button>
+            )}
+            <Button onClick={backToMenu}>Cancel</Button>
+            <Button variant="primary" onClick={submit} loading={saving}>
+              {isNew ? 'Add item' : 'Save changes'}
+            </Button>
+          </>
+        }
+      />
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card>
+          <form id="item-form" onSubmit={submit} className="divide-y divide-border px-5">
+            <FormSection title="Basics" description="What diners see on the menu. The AI waiter also reads the description.">
+              <TextField
+                label="Item name"
+                required
+                maxLength={MAX_NAME}
+                value={form.name}
+                onChange={(e) => set({ name: e.target.value })}
+                placeholder="Paneer butter masala"
+                error={errors.name}
+                hint={`${form.name.length} / ${MAX_NAME}`}
+              />
+              <div>
+                <Select
+                  label="Category"
+                  required
+                  value={form.category}
+                  onChange={(e) => set({ category: e.target.value })}
+                  error={form.category !== NEW_CATEGORY ? errors.category : undefined}
+                >
+                  <option value="" disabled>
+                    Choose a category
+                  </option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                      {c.is_active === false ? ' (off)' : ''}
+                    </option>
+                  ))}
+                  <option value={NEW_CATEGORY}>+ New category…</option>
+                </Select>
+                {form.category === NEW_CATEGORY && (
+                  <TextField
+                    wrapperClassName="mt-2"
+                    aria-label="New category name"
+                    maxLength={80}
+                    autoFocus
+                    value={form.newCategory}
+                    onChange={(e) => set({ newCategory: e.target.value })}
+                    placeholder="New category name, e.g. Starters"
+                    error={errors.category}
+                    hint="Created when you save this dish."
+                  />
+                )}
+              </div>
+              <Textarea
+                label="Description"
+                optional
+                rows={3}
+                maxLength={MAX_DESCRIPTION}
+                value={form.description}
+                onChange={(e) => set({ description: e.target.value })}
+                placeholder="Key ingredients and how it's prepared"
+                hint={`${form.description.length} / ${MAX_DESCRIPTION}`}
+              />
+              <div>
+                <FieldLabel>Food type</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {FOOD_TYPES.map((t) => (
+                    <ChipToggle key={t} active={form.foodType === t} onClick={() => set({ foodType: t })}>
+                      <FoodTypeMark type={t} className="bg-surface" />
+                      {t}
+                    </ChipToggle>
+                  ))}
+                  {form.foodType === 'Veg' &&
+                    ['vegan', 'jain'].map((t) => (
+                      <ChipToggle key={t} active={form.extraTags.includes(t)} onClick={() => set({ extraTags: toggleIn(form.extraTags, t) })} className="capitalize">
+                        {t}
+                      </ChipToggle>
+                    ))}
+                </div>
+              </div>
+            </FormSection>
+
+            <FormSection title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <PriceField label="Base price" value={form.price} onChange={(v) => set({ price: v })} error={errors.price} required />
+                <Select label="Preparation time" optional value={form.preparationTime} onChange={(e) => set({ preparationTime: e.target.value })}>
+                  <option value="">Not set</option>
+                  {[...new Set([...PREP_TIMES, form.preparationTime].filter(Boolean))].map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div>
+                <FieldLabel optional>Sizes</FieldLabel>
+                {form.variants.length === 0 ? (
+                  <p className="text-[13px] text-text-muted">No sizes. Diners order this dish at the base price.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {form.variants.map((v, i) => (
+                      <div key={v.id} className="flex items-center gap-2">
+                        <Input
+                          aria-label="Size name"
+                          maxLength={40}
+                          value={v.name}
+                          onChange={(e) => sizeRow({ name: e.target.value }, v.id)}
+                          placeholder={i === 0 ? 'Half' : 'Full'}
+                          className="flex-1"
+                        />
+                        <div className="relative w-32 shrink-0">
+                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
+                          <Input
+                            aria-label="Size price"
+                            inputMode="decimal"
+                            value={v.price}
+                            onChange={(e) => sizeRow({ price: e.target.value }, v.id)}
+                            className="pl-6 tabular-nums"
+                          />
+                        </div>
+                        <IconButton label="Remove size" variant="danger-ghost" onClick={() => set({ variants: form.variants.filter((x) => x.id !== v.id) })}>
+                          <X />
+                        </IconButton>
+                      </div>
+                    ))}
+                    <p className="text-xs text-text-muted">The base price shows on the menu; diners pick a size when they add the dish.</p>
+                  </div>
+                )}
+                {errors.variants && <p className="mt-1.5 text-xs text-tone-red-fg">{errors.variants}</p>}
+                <Button
+                  size="sm"
+                  className="mt-2"
+                  disabled={form.variants.length >= MAX_SIZES}
+                  onClick={() => set({ variants: [...form.variants, { id: newId('size'), name: '', price: '' }] })}
+                >
+                  <Plus />
+                  Add size
+                </Button>
+              </div>
+            </FormSection>
+
+            <FormSection title="Availability">
+              <SwitchRow title="Live on menu" description={form.live ? 'Diners can see this dish.' : 'Hidden from diners until you turn it on.'} checked={form.live} onChange={(v) => set({ live: v })} />
+              <SwitchRow title="In stock" description={form.inStock ? 'Diners can order it now.' : 'Shown as sold out.'} checked={form.inStock} onChange={(v) => set({ inStock: v })} />
+              <SwitchRow
+                title="Recommended"
+                description="Shown among Today's Specials and suggested by the AI waiter."
+                checked={form.isRecommended}
+                onChange={(v) => set({ isRecommended: v })}
+              />
+            </FormSection>
+
+            <FormSection title="Allergens" description="Until staff verify allergens, the AI waiter asks diners to confirm with staff.">
+              <div>
+                <FieldLabel>Contains</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALLERGENS.map((a) => (
+                    <ChipToggle
+                      key={a}
+                      active={form.allergens.contains.includes(a)}
+                      onClick={() => set({ allergens: { ...form.allergens, contains: toggleIn(form.allergens.contains, a), is_verified: false } })}
+                      className="capitalize"
+                    >
+                      {a.replace('_', ' ')}
+                    </ChipToggle>
+                  ))}
+                </div>
+              </div>
+              <TextField
+                label="Allergen notes"
+                optional
+                value={form.allergens.notes ?? ''}
+                onChange={(e) => set({ allergens: { ...form.allergens, notes: e.target.value } })}
+                placeholder="Prepared in a kitchen that handles nuts and gluten"
+              />
+              <SwitchRow
+                title="Allergens verified by staff"
+                description="Changing the allergen list clears verification."
+                checked={form.allergens.is_verified}
+                onChange={(v) => set({ allergens: { ...form.allergens, is_verified: v, verified_by: null, verified_at: null } })}
+              />
+            </FormSection>
+
+            <FormSection title="Add-ons" description="Paid extras, like extra cheese or a dip.">
+              {form.addOns.length === 0 && <p className="text-[13px] text-text-muted">No add-ons.</p>}
+              {form.addOns.map((a) => (
+                <div key={a.id} className="flex items-center gap-2">
+                  <Input aria-label="Add-on name" value={a.name} onChange={(e) => addOnRow({ name: e.target.value }, a.id)} placeholder="Extra cheese" className="flex-1" />
+                  <div className="relative w-32 shrink-0">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
+                    <Input aria-label="Add-on price" inputMode="decimal" value={a.price} onChange={(e) => addOnRow({ price: e.target.value }, a.id)} className="pl-6 tabular-nums" />
+                  </div>
+                  <IconButton label="Remove add-on" variant="danger-ghost" onClick={() => set({ addOns: form.addOns.filter((x) => x.id !== a.id) })}>
+                    <X />
+                  </IconButton>
+                </div>
+              ))}
+              <Button size="sm" onClick={() => set({ addOns: [...form.addOns, { id: newId('addon'), name: '', price: '' }] })}>
+                <Plus />
+                Add add-on
+              </Button>
+            </FormSection>
+          </form>
+          <CardFooter>
+            <Button onClick={backToMenu}>Cancel</Button>
+            <Button type="submit" form="item-form" variant="primary" loading={saving}>
+              {isNew ? 'Add item' : 'Save changes'}
+            </Button>
+          </CardFooter>
+        </Card>
+
+        <div className="space-y-6 lg:sticky lg:top-20">
+          <Card>
+            <CardHeader title="Photo" description="Dishes with a photo get ordered more." />
+            <div className="p-4">
+              <PhotoField value={form.imageUrl} onChange={(url) => set({ imageUrl: url })} />
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title="How diners see it" />
+            <div className="p-4">
+              <DinerCard form={form} category={categoryName} />
+            </div>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PriceField({ label, value, onChange, error, required }) {
+  const inputId = React.useId();
+  return (
+    <div>
+      <FieldLabel htmlFor={inputId}>{label}</FieldLabel>
+      <div className="relative">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
+        <Input
+          id={inputId}
+          required={required}
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="240"
+          aria-invalid={error ? true : undefined}
+          className="pl-6 tabular-nums"
+        />
+      </div>
+      {error && <p className="mt-1.5 text-xs text-tone-red-fg">{error}</p>}
+    </div>
+  );
+}
+
+function SwitchRow({ title, description, checked, onChange }) {
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5">
+      <div className="min-w-0">
+        <p className="text-[13px] font-medium text-text">{title}</p>
+        {description && <p className="mt-0.5 text-xs text-text-muted">{description}</p>}
+      </div>
+      <Toggle label={title} checked={checked} onChange={onChange} />
+    </div>
+  );
+}
+
+/** A plain sketch of the dish card on the diner menu, built from the unsaved form. */
+function DinerCard({ form, category }) {
+  const price = rupeesToPaise(form.price);
+  const sizes = form.variants.filter((v) => v.name.trim());
+  return (
+    <div className={cn('rounded-lg border border-border p-3', (!form.live || !form.inStock) && 'opacity-60')}>
+      <div className="flex gap-3">
+        <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-alt">
+          {form.imageUrl && <img src={assetUrl(form.imageUrl)} alt="" className="size-full object-cover" />}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-[13px] font-semibold text-text">
+            <FoodTypeMark type={form.foodType} />
+            <span className="truncate">{form.name.trim() || 'Dish name'}</span>
+          </p>
+          {form.description.trim() && <p className="mt-0.5 line-clamp-2 text-xs text-text-muted">{form.description.trim()}</p>}
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold tabular-nums text-text">
+            {price > 0 ? formatCurrency(price) : '₹—'}
+            {form.preparationTime && <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[11px] font-medium text-text-muted">⏱ {form.preparationTime}</span>}
+          </p>
+        </div>
+      </div>
+      {sizes.length > 0 && (
+        <div className="mt-3 space-y-1 border-t border-border pt-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-text-subtle">Choose a size</p>
+          {sizes.map((s) => (
+            <p key={s.id} className="flex justify-between text-xs text-text">
+              <span>{s.name.trim()}</span>
+              <span className="tabular-nums">{formatCurrency(rupeesToPaise(s.price))}</span>
+            </p>
+          ))}
+        </div>
+      )}
+      <p className="mt-3 text-xs text-text-muted">
+        {category ? `In ${category}` : 'No category yet'}
+        {!form.live ? ' · hidden' : !form.inStock ? ' · sold out' : ''}
+        {form.isRecommended ? ' · recommended' : ''}
+      </p>
+    </div>
+  );
+}
+
+export default ItemDetailsView;

@@ -14,6 +14,8 @@ export const panelKeys = {
   tables: ['panel', 'tables'],
   tablesLive: ['panel', 'tables-live'],
   menu: ['panel', 'menu'],
+  menuImports: ['panel', 'menu-imports'],
+  menuImport: (id) => ['panel', 'menu-import', id],
   orders: (filters) => ['panel', 'orders', filters ?? {}],
   order: (id) => ['panel', 'order', id],
   report: (from, to) => ['panel', 'report', from, to],
@@ -27,6 +29,13 @@ const enabled = () => Boolean(usePanelAuth.getState().session);
 
 export function loginRequest(email, password) {
   return panelFetch('/v1/auth/login', { method: 'POST', body: { email, password }, anonymous: true });
+}
+
+/** Uploads a JPEG/PNG/WebP (max 5MB) and returns `{ url }`; local uploads come back as `/uploads/...`. */
+export function uploadImageRequest(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return panelFetch('/v1/uploads/image', { method: 'POST', formData, noMock: true });
 }
 
 export function registerOwnerRequest(input) {
@@ -185,7 +194,11 @@ export function useUpdateCall() {
 export function useUpdateCafe() {
   return usePanelMutation(
     (patch) => panelFetch('/v1/cafes/settings', { method: 'PATCH', body: patch }),
-    { invalidate: [panelKeys.cafe], success: 'Settings saved' }
+    {
+      invalidate: [panelKeys.cafe],
+      success: (_, patch) =>
+        patch.storefront ? 'Published. Diners now see the new look on every table link and QR code.' : 'Settings saved',
+    }
   );
 }
 
@@ -229,10 +242,78 @@ export function useDeleteMenuItem() {
   });
 }
 
+// ------------------------------------------------------------------ Menu photo import
+// Photos are read into a draft; nothing reaches the live menu until the owner publishes it.
+
+export function useMenuImportConfig() {
+  return useQuery({
+    queryKey: ['panel', 'menu-import-config'],
+    queryFn: () => panelFetch('/v1/menu/imports/config', { noMock: true }),
+    enabled: enabled(),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useMenuImports() {
+  return useQuery({ queryKey: panelKeys.menuImports, queryFn: () => panelFetch('/v1/menu/imports', { noMock: true }), enabled: enabled() });
+}
+
+export function useMenuImport(id) {
+  return useQuery({
+    queryKey: panelKeys.menuImport(id),
+    queryFn: () => panelFetch(`/v1/menu/imports/${id}`, { noMock: true }),
+    enabled: enabled() && Boolean(id),
+    // The review screen keeps its own copy of the edits; refetching only refreshes AI photo progress.
+    staleTime: Infinity,
+    refetchInterval: (query) => (query.state.data?.images_status === 'running' ? 3000 : false),
+  });
+}
+
+export function useCreateMenuImport() {
+  return usePanelMutation(
+    ({ files, generateImages }) => {
+      const formData = new FormData();
+      files.forEach((file) => formData.append('files', file));
+      formData.append('generate_images', generateImages ? 'true' : 'false');
+      return panelFetch('/v1/menu/imports', { method: 'POST', formData, noMock: true });
+    },
+    { invalidate: [panelKeys.menuImports] }
+  );
+}
+
+export function useSaveMenuImport() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/menu/imports/${v.id}`, { method: 'PUT', body: { items: v.items }, noMock: true }),
+    { invalidate: [panelKeys.menuImports] }
+  );
+}
+
+export function useCreateMissingImportPhotos() {
+  // Refetching the import picks up the "running" state, which starts the progress polling.
+  return usePanelMutation((id) => panelFetch(`/v1/menu/imports/${id}/images`, { method: 'POST', noMock: true }), {
+    invalidate: [['panel', 'menu-import']],
+    success: 'Creating the missing photos…',
+  });
+}
+
+export function usePublishMenuImport() {
+  return usePanelMutation((id) => panelFetch(`/v1/menu/imports/${id}/publish`, { method: 'POST', noMock: true }), {
+    invalidate: [panelKeys.menu, panelKeys.menuImports],
+    success: (r) => `${r.published_item_count} dish${r.published_item_count === 1 ? ' is' : 'es are'} now live on your menu`,
+  });
+}
+
+export function useDiscardMenuImport() {
+  return usePanelMutation((id) => panelFetch(`/v1/menu/imports/${id}`, { method: 'DELETE', noMock: true }), {
+    invalidate: [panelKeys.menuImports],
+    success: 'Import discarded. Nothing was added to your menu.',
+  });
+}
+
 export function useCreateCategory() {
   return usePanelMutation(
     (v) =>
-      panelFetch('/v1/menu/categories', { method: 'POST', body: { ...v, is_active: true } }),
+      panelFetch('/v1/menu/categories', { method: 'POST', body: { is_active: true, ...v } }),
     { invalidate: [panelKeys.menu], success: (c) => `Category "${c.name}" added` }
   );
 }

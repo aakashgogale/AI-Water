@@ -1,305 +1,345 @@
 "use client";
 import * as React from "react";
-import {
-  AlertCircle,
-  Bot,
-  Check,
-  Receipt,
-  Save,
-  Sparkles,
-  Store,
-  Wallet
-} from "lucide-react";
-import { Button } from "@/shared/ui/button";
-import { Skeleton } from "@/shared/ui/skeleton";
 import { cn } from "@/shared/lib/cn";
 import { usePanelAuth } from "../api/client";
 import { useCafe, useUpdateCafe } from "../api/hooks";
-import { OwnerOnly, PageHeader, TextField, Textarea, Toggle } from "../components/ui";
+import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
+
 export function SettingsView() {
   const role = usePanelAuth((s) => s.session?.role);
   const { data: cafe, isLoading } = useCafe();
   if (role === "staff") return <OwnerOnly />;
-  if (isLoading || !cafe) return <Skeleton className="h-96 rounded-2xl" />;
+  if (isLoading || !cafe) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-12 w-72" />
+        <Skeleton className="h-72 rounded-card" />
+        <Skeleton className="h-72 rounded-card" />
+      </div>
+    );
+  }
   return <SettingsForm cafe={cafe} />;
 }
-function SettingsForm({ cafe }) {
-  const update = useUpdateCafe();
-  const [form, setForm] = React.useState({
+
+function formFromCafe(cafe) {
+  return {
     name: cafe.name,
+    tagline: cafe.tagline ?? "",
+    cuisine: cafe.cuisine ?? "",
     phone: cafe.phone ?? "",
     address: cafe.address ?? "",
+    city: cafe.city ?? "",
+    pincode: cafe.pincode ?? "",
+    opening_time: cafe.opening_time ?? "",
+    closing_time: cafe.closing_time ?? "",
     upi_id: cafe.upi_id,
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
-    tax_config: { ...cafe.tax_config, gstin: cafe.tax_config.gstin ?? "" }
+    tax_config: { ...cafe.tax_config, gstin: cafe.tax_config.gstin ?? "" },
+  };
+}
+
+const OPTIONAL_TEXT = ["tagline", "cuisine", "phone", "address", "city", "pincode", "opening_time", "closing_time"];
+
+/** Trimmed values as the API expects them: empty optional text becomes null. */
+function normalise(form) {
+  const out = { ...form, name: form.name.trim(), upi_id: form.upi_id.trim() };
+  OPTIONAL_TEXT.forEach((k) => {
+    out[k] = (form[k] ?? "").trim() || null;
   });
-  const [savedSuccess, setSavedSuccess] = React.useState(false);
+  out.tax_config = { ...form.tax_config, gstin: form.tax_config.gstin?.trim() || null };
+  return out;
+}
+
+/** Only the fields that actually changed, so a save never overwrites settings edited elsewhere. */
+function changedFields(form, baseline) {
+  const next = normalise(form);
+  const prev = normalise(baseline);
+  return Object.fromEntries(Object.entries(next).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(prev[k])));
+}
+
+const PAYMENT_MODES = [
+  {
+    id: "pay_now",
+    label: "Pay first",
+    desc: "Diners pay by UPI and submit the UTR before the kitchen starts. Suits counter service and cafés.",
+  },
+  {
+    id: "pay_after",
+    label: "Pay after the meal",
+    desc: "Orders go straight to the kitchen. Collect cash, UPI or card at the end of the meal.",
+  },
+];
+
+const UPSELL_LEVELS = [
+  { id: "off", label: "Off", desc: "Only answers questions" },
+  { id: "light", label: "Light", desc: "One suggestion, after they choose" },
+  { id: "normal", label: "Balanced", desc: "Occasional pairings and deals" },
+  { id: "aggressive", label: "Proactive", desc: "Suggests pairings whenever it fits" },
+];
+
+function SettingsForm({ cafe }) {
+  const update = useUpdateCafe();
+  const [baseline, setBaseline] = React.useState(() => formFromCafe(cafe));
+  const [form, setForm] = React.useState(baseline);
+  const [savedAt, setSavedAt] = React.useState(null);
+
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setTax = (patch) => setForm((f) => ({ ...f, tax_config: { ...f.tax_config, ...patch } }));
+
+  const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   const upiValid = /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
+  const nameValid = form.name.trim().length >= 2;
+
   const handleSave = (e) => {
     e.preventDefault();
-    if (!upiValid) return;
+    if (!upiValid || !nameValid) return;
+    const patch = changedFields(form, baseline);
+    if (!Object.keys(patch).length) return;
     update.mutate(
-      {
-        ...form,
-        name: form.name.trim(),
-        upi_id: form.upi_id.trim(),
-        phone: form.phone?.trim() || null,
-        address: form.address?.trim() || null,
-        tax_config: { ...form.tax_config, gstin: form.tax_config.gstin?.trim() || null }
-      },
+      patch,
       {
         onSuccess: () => {
-          setSavedSuccess(true);
-          setTimeout(() => setSavedSuccess(false), 3e3);
-        }
+          setBaseline(form);
+          setSavedAt(Date.now());
+        },
       }
     );
   };
-  return <>
+
+  return (
+    <form onSubmit={handleSave} className="pb-24">
       <PageHeader
-    title="Restaurant Settings"
-    subtitle="Configure billing structure, tax rates, payment collection modes, and the AI waiter's upselling behavior."
-    actions={<Button
-      type="submit"
-      form="settings-form"
-      isLoading={update.isPending}
-      disabled={!upiValid}
-      className="shadow-sm font-bold"
-    >
-            {savedSuccess ? <span className="flex items-center gap-1.5 text-emerald-100">
-                <Check className="w-4 h-4" /> Changes Saved!
-              </span> : <span className="flex items-center gap-1.5">
-                <Save className="w-4 h-4" /> Save Settings
-              </span>}
-          </Button>}
-  />
+        title="Settings"
+        description="How your restaurant appears on bills, how diners pay, tax on bills and how the AI waiter suggests dishes."
+        meta={!dirty && savedAt ? <span className="text-xs text-tone-green-fg">Saved</span> : null}
+      />
 
-      <form id="settings-form" className="grid gap-6 xl:grid-cols-2 max-w-6xl" onSubmit={handleSave}>
-        {
-    /* Section 1: Business Profile */
-  }
-        <section className="rounded-2xl border border-border/80 bg-surface p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2.5 pb-2 border-b border-border/60">
-            <div className="p-2 rounded-xl bg-brand-50 text-brand-600">
-              <Store className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-text text-base">Restaurant Profile</h3>
-              <p className="text-xs text-text-muted">Appears on customer table bills, QR header, and receipts</p>
-            </div>
-          </div>
-
-          <TextField
-    label="Restaurant / Brand Name"
-    required
-    value={form.name}
-    onChange={(e) => set("name", e.target.value)}
-    placeholder="e.g. Royal Spice Bistro"
-  />
-
-          <TextField
-    label="Support Phone Number"
-    value={form.phone ?? ""}
-    onChange={(e) => set("phone", e.target.value)}
-    placeholder="+91 98765 43210"
-  />
-
-          <Textarea
-    label="Physical Address & Locality"
-    rows={2}
-    value={form.address ?? ""}
-    onChange={(e) => set("address", e.target.value)}
-    placeholder="Shop 12, Ground Floor, High Street Mall, Indiranagar"
-  />
-        </section>
-
-        {
-    /* Section 2: Payments & Collection */
-  }
-        <section className="rounded-2xl border border-border/80 bg-surface p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2.5 pb-2 border-b border-border/60">
-            <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-              <Wallet className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-text text-base">Payments & Settlement Workflow</h3>
-              <p className="text-xs text-text-muted">Choose when diners settle bills and where UPI payments land</p>
-            </div>
-          </div>
-
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">When do customers pay?</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-    type="button"
-    onClick={() => set("payment_mode", "pay_now")}
-    className={cn(
-      "rounded-xl border-2 p-3.5 text-left transition-all",
-      form.payment_mode === "pay_now" ? "border-brand-500 bg-brand-50/60 shadow-xs" : "border-border/80 hover:bg-surface-alt"
-    )}
-  >
-                <div className="flex items-center justify-between mb-1">
-                  <p className="font-bold text-sm text-text">Pay First (QSR / Fast Food)</p>
-                  {form.payment_mode === "pay_now" && <span className="w-2 h-2 rounded-full bg-brand-500" />}
-                </div>
-                <p className="text-xs text-text-muted leading-relaxed">
-                  Customer pays by UPI and enters UTR before food is cooked. Ideal for counter service & cafés.
-                </p>
-              </button>
-
-              <button
-    type="button"
-    onClick={() => set("payment_mode", "pay_after")}
-    className={cn(
-      "rounded-xl border-2 p-3.5 text-left transition-all",
-      form.payment_mode === "pay_after" ? "border-brand-500 bg-brand-50/60 shadow-xs" : "border-border/80 hover:bg-surface-alt"
-    )}
-  >
-                <div className="flex items-center justify-between mb-1">
-                  <p className="font-bold text-sm text-text">Pay After Eating (Dine-in)</p>
-                  {form.payment_mode === "pay_after" && <span className="w-2 h-2 rounded-full bg-brand-500" />}
-                </div>
-                <p className="text-xs text-text-muted leading-relaxed">
-                  Orders route immediately to kitchen. Counter collects Cash, UPI, or Card at the end of the meal.
-                </p>
-              </button>
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <TextField
-    label="Merchant UPI ID (VPA) for Collections"
-    required
-    value={form.upi_id}
-    onChange={(e) => set("upi_id", e.target.value)}
-    placeholder="e.g. yourcafe@okhdfcbank"
-    hint={upiValid ? <span className="text-emerald-600 font-semibold flex items-center gap-1 mt-1">
-                    <Check className="w-3.5 h-3.5" /> Valid UPI ID. Customers get instant one-tap pay link for exact bill amount.
-                  </span> : <span className="text-rose-600 font-semibold flex items-center gap-1 mt-1">
-                    <AlertCircle className="w-3.5 h-3.5" /> Invalid UPI format. Should look like name@bank
-                  </span>}
-  />
-          </div>
-
-          {form.payment_mode === "pay_now" && <TextField
-    label="Auto-expire unpaid orders after (minutes)"
-    type="number"
-    min={5}
-    max={120}
-    value={form.auto_expire_unpaid_minutes}
-    onChange={(e) => set("auto_expire_unpaid_minutes", Number(e.target.value) || 15)}
-    hint="Orders abandoned without submitting payment UTR are cancelled automatically after this time."
-  />}
-        </section>
-
-        {
-    /* Section 3: Tax (GST) & Invoicing */
-  }
-        <section className="rounded-2xl border border-border/80 bg-surface p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2.5 pb-2 border-b border-border/60">
-            <div className="p-2 rounded-xl bg-purple-50 text-purple-600">
-              <Receipt className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-text text-base">Taxes (GST) & Surcharges</h3>
-              <p className="text-xs text-text-muted">Itemized tax breakdowns added to checkout bills</p>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-xl border border-border/80 bg-surface-alt/40 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-bold text-text">Charge GST on Dining Bills</p>
-              <p className="text-xs text-text-muted">Enable if registered for GST</p>
-            </div>
-            <Toggle checked={form.tax_config.gst_enabled} onChange={(v) => setTax({ gst_enabled: v })} />
-          </div>
-
-          {form.tax_config.gst_enabled && <div className="grid gap-3 sm:grid-cols-2 p-3.5 rounded-xl border border-purple-200/60 bg-purple-50/20">
+      <div className="max-w-4xl space-y-6">
+        <Card>
+          <CardHeader title="Restaurant profile" description="Shown on the diner menu, table bills and receipts." />
+          <div className="divide-y divide-border px-5">
+            <FormSection title="Identity" description="The name, tagline and cuisine diners see on the menu.">
               <TextField
-    label="GST Rate %"
-    type="number"
-    step="0.5"
-    min={0}
-    value={form.tax_config.gst_rate_percent}
-    onChange={(e) => setTax({ gst_rate_percent: Number(e.target.value) || 0 })}
-    hint={`Splits into ${form.tax_config.gst_rate_percent / 2}% CGST + ${form.tax_config.gst_rate_percent / 2}% SGST`}
-  />
+                label="Restaurant name"
+                required
+                maxLength={120}
+                value={form.name}
+                onChange={(e) => set("name", e.target.value)}
+                error={!nameValid ? "Enter at least 2 characters." : undefined}
+              />
               <TextField
-    label="GSTIN Identification Number"
-    value={form.tax_config.gstin ?? ""}
-    onChange={(e) => setTax({ gstin: e.target.value.toUpperCase() })}
-    placeholder="22AAAAA0000A1Z5"
-  />
-            </div>}
-
-          <div className="p-3.5 rounded-xl border border-border/80 bg-surface-alt/40 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-bold text-text">GST Composition Scheme</p>
-              <p className="text-xs text-text-muted">For small food businesses paying flat 5% composition tax</p>
-            </div>
-            <Toggle checked={form.tax_config.is_composition_scheme} onChange={(v) => setTax({ is_composition_scheme: v })} />
+                label="Tagline"
+                optional
+                maxLength={160}
+                value={form.tagline}
+                onChange={(e) => set("tagline", e.target.value)}
+                placeholder="Wood-fired pizzas and slow coffee"
+                hint="Shown under your name on the diner menu."
+              />
+              <TextField
+                label="Cuisine"
+                optional
+                maxLength={120}
+                value={form.cuisine}
+                onChange={(e) => set("cuisine", e.target.value)}
+                placeholder="Cafe, Continental"
+              />
+            </FormSection>
+            <FormSection title="Contact and location" description="Printed on bills and used when diners call.">
+              <TextField
+                label="Support phone"
+                optional
+                maxLength={20}
+                value={form.phone}
+                onChange={(e) => set("phone", e.target.value)}
+                placeholder="+91 98765 43210"
+              />
+              <Textarea
+                label="Street address and locality"
+                optional
+                rows={2}
+                maxLength={300}
+                value={form.address}
+                onChange={(e) => set("address", e.target.value)}
+                placeholder="Shop 12, High Street, Indiranagar"
+              />
+              <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
+                <TextField label="City" optional maxLength={80} value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Bengaluru" />
+                <TextField
+                  label="Pincode"
+                  optional
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={form.pincode}
+                  onChange={(e) => set("pincode", e.target.value)}
+                  placeholder="560038"
+                />
+              </div>
+            </FormSection>
+            <FormSection title="Opening hours" description="Shown to diners on the menu.">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <TextField label="Opens at" optional maxLength={20} value={form.opening_time} onChange={(e) => set("opening_time", e.target.value)} placeholder="10:00 AM" />
+                <TextField label="Closes at" optional maxLength={20} value={form.closing_time} onChange={(e) => set("closing_time", e.target.value)} placeholder="11:00 PM" />
+              </div>
+            </FormSection>
           </div>
+        </Card>
 
-          <TextField
-    label="Service Charge % (0 = No charge)"
-    type="number"
-    step="0.5"
-    min={0}
-    max={20}
-    value={form.tax_config.service_charge_percent}
-    onChange={(e) => setTax({ service_charge_percent: Number(e.target.value) || 0 })}
-    hint="Optional restaurant service gratuity added before GST"
-  />
-        </section>
+        <Card>
+          <CardHeader title="Ordering and payments" description="When diners pay and where UPI payments land." />
+          <div className="divide-y divide-border px-5">
+            <FormSection title="When diners pay">
+              <ChoiceGroup name="payment_mode" value={form.payment_mode} onChange={(v) => set("payment_mode", v)} options={PAYMENT_MODES} columns={2} />
+            </FormSection>
+            <FormSection title="UPI ID" description="Diners get a one-tap payment link for the exact bill amount.">
+              <TextField
+                label="Merchant UPI ID"
+                required
+                value={form.upi_id}
+                onChange={(e) => set("upi_id", e.target.value)}
+                placeholder="yourcafe@okhdfcbank"
+                error={!upiValid ? "Use the name@bank format, for example yourcafe@okhdfcbank." : undefined}
+                hint="Payments go directly to this account."
+              />
+            </FormSection>
+            {form.payment_mode === "pay_now" && (
+              <FormSection title="Unpaid orders" description="Orders with no payment submitted are cancelled after this time.">
+                <TextField
+                  label="Expire after (minutes)"
+                  type="number"
+                  min={5}
+                  max={120}
+                  value={form.auto_expire_unpaid_minutes}
+                  onChange={(e) => set("auto_expire_unpaid_minutes", Number(e.target.value) || 15)}
+                  className="max-w-[160px]"
+                />
+              </FormSection>
+            )}
+          </div>
+        </Card>
 
-        {
-    /* Section 4: AI Waiter Intelligence */
-  }
-        <section className="rounded-2xl border border-border/80 bg-surface p-6 shadow-xs space-y-4">
-          <div className="flex items-center gap-2.5 pb-2 border-b border-border/60">
-            <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
-              <Bot className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-text text-base">AI Waiter Upselling Behavior</h3>
-              <p className="text-xs text-text-muted">Controls how proactively the AI suggests add-ons and chef specials</p>
+        <Card>
+          <CardHeader title="Tax and service charge" description="Added to bills as itemised lines." />
+          <div className="divide-y divide-border px-5">
+            <FormSection title="GST" description="Turn on if your restaurant is registered for GST.">
+              <ToggleRow label="Charge GST on bills" checked={form.tax_config.gst_enabled} onChange={(v) => setTax({ gst_enabled: v })} />
+              {form.tax_config.gst_enabled && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <TextField
+                    label="GST rate (%)"
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    value={form.tax_config.gst_rate_percent}
+                    onChange={(e) => setTax({ gst_rate_percent: Number(e.target.value) || 0 })}
+                    hint={`Split as ${form.tax_config.gst_rate_percent / 2}% CGST and ${form.tax_config.gst_rate_percent / 2}% SGST.`}
+                  />
+                  <TextField
+                    label="GSTIN"
+                    optional
+                    value={form.tax_config.gstin ?? ""}
+                    onChange={(e) => setTax({ gstin: e.target.value.toUpperCase() })}
+                    placeholder="22AAAAA0000A1Z5"
+                    className="font-mono"
+                  />
+                </div>
+              )}
+            </FormSection>
+            <FormSection title="Composition scheme" description="For small food businesses paying a flat composition tax.">
+              <ToggleRow
+                label="Registered under the composition scheme"
+                checked={form.tax_config.is_composition_scheme}
+                onChange={(v) => setTax({ is_composition_scheme: v })}
+              />
+            </FormSection>
+            <FormSection title="Service charge" description="Added before GST. Use 0 for no service charge.">
+              <TextField
+                label="Service charge (%)"
+                type="number"
+                step="0.5"
+                min={0}
+                max={20}
+                value={form.tax_config.service_charge_percent}
+                onChange={(e) => setTax({ service_charge_percent: Number(e.target.value) || 0 })}
+                className="max-w-[160px]"
+              />
+            </FormSection>
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader title="AI waiter" description="How readily the AI waiter suggests extra dishes and deals." />
+          <div className="divide-y divide-border px-5">
+            <FormSection title="Suggestions" description="The platform can switch suggestions off for every restaurant, which overrides this.">
+              <ChoiceGroup name="upsell_level" value={form.upsell_level} onChange={(v) => set("upsell_level", v)} options={UPSELL_LEVELS} columns={2} />
+            </FormSection>
+          </div>
+        </Card>
+      </div>
+
+      {dirty && (
+        <div className="sticky bottom-4 z-10 mt-6 max-w-4xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface px-4 py-3 shadow-pop">
+            <p className="text-[13px] text-text-muted">You have unsaved changes.</p>
+            <div className="flex items-center gap-2">
+              <Button onClick={() => setForm(baseline)} disabled={update.isPending}>
+                Discard
+              </Button>
+              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !nameValid}>
+                Save changes
+              </Button>
             </div>
           </div>
+        </div>
+      )}
+    </form>
+  );
+}
 
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">Upsell Recommendation Intensity</p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[
-    { id: "off", label: "Off", desc: "Only answers questions" },
-    { id: "light", label: "Gentle", desc: "Subtle side suggestions" },
-    { id: "normal", label: "Balanced", desc: "Standard recommendations" },
-    { id: "aggressive", label: "Proactive", desc: "Max upsell pairings" }
-  ].map((lvl) => <button
-    type="button"
-    key={lvl.id}
-    onClick={() => set("upsell_level", lvl.id)}
-    className={cn(
-      "p-3 rounded-xl border text-left transition-all",
-      form.upsell_level === lvl.id ? "border-amber-500 bg-amber-50/60 dark:bg-amber-950/40 shadow-xs" : "border-border/80 hover:bg-surface-alt"
-    )}
-  >
-                  <p className="font-bold text-sm text-text capitalize">{lvl.label}</p>
-                  <p className="text-[11px] text-text-muted mt-0.5 leading-snug">{lvl.desc}</p>
-                </button>)}
-            </div>
-          </div>
+function ToggleRow({ label, checked, onChange }) {
+  return (
+    <label className="flex cursor-pointer items-center justify-between gap-4 rounded-md border border-border px-3 py-2.5">
+      <span className="text-[13px] text-text">{label}</span>
+      <Toggle label={label} checked={checked} onChange={onChange} />
+    </label>
+  );
+}
 
-          <div className="p-3.5 rounded-xl border border-amber-200/70 bg-amber-50/40 text-xs text-amber-900 dark:text-amber-300 leading-relaxed">
-            <span className="font-bold flex items-center gap-1.5 mb-1">
-              <Sparkles className="w-4 h-4 text-amber-600" /> How AI recommendations work:
+/** Radio cards for choices that need a sentence of explanation each. */
+function ChoiceGroup({ name, value, onChange, options, columns = 2 }) {
+  return (
+    <div role="radiogroup" aria-label={name} className={cn("grid gap-2", columns === 2 ? "sm:grid-cols-2" : "")}>
+      {options.map((o) => {
+        const selected = value === o.id;
+        return (
+          <button
+            key={o.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            onClick={() => onChange(o.id)}
+            className={cn(
+              "flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
+              selected ? "border-text bg-surface ring-1 ring-text" : "border-border hover:border-border-strong hover:bg-surface-alt/50"
+            )}
+          >
+            <span
+              className={cn(
+                "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border",
+                selected ? "border-text" : "border-border-strong"
+              )}
+            >
+              {selected && <span className="size-2 rounded-full bg-text" />}
             </span>
-            Dishes marked with <b>Waiter&apos;s Pick</b> in your menu catalog and pairings with verified allergens are prioritized when diners ask &ldquo;What should I order?&rdquo; or add items to their table cart.
-          </div>
-        </section>
-      </form>
-    </>;
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium text-text">{o.label}</span>
+              <span className="mt-0.5 block text-xs leading-5 text-text-muted">{o.desc}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }

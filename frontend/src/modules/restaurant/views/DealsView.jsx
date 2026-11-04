@@ -1,166 +1,199 @@
-"use client";
-import * as React from "react";
+'use client';
+
+import * as React from 'react';
+import { Pencil, Plus, Tag, Trash2 } from 'lucide-react';
+import { formatCurrency } from '@/shared/lib/formatCurrency';
+import { formatDateTimeIST, parseServerDate } from '@/shared/lib/formatTime';
+import { usePanelAuth } from '../api/client';
+import { useDeleteDeal, useFullMenu, useSaveDeal } from '../api/hooks';
+import { paiseToRupeesInput, rupeesToPaise } from '../lib/order-flow';
 import {
-  Clock,
-  Plus,
-  Tag,
-  Trash2
-} from "lucide-react";
-import { Button } from "@/shared/ui/button";
-import { Badge } from "@/shared/ui/badge";
-import { Skeleton } from "@/shared/ui/skeleton";
-import { cn } from "@/shared/lib/cn";
-import { formatCurrency } from "@/shared/lib/formatCurrency";
-import { formatDateTimeIST, parseServerDate } from "@/shared/lib/formatTime";
-import { usePanelAuth } from "../api/client";
-import { useDeleteDeal, useFullMenu, useSaveDeal } from "../api/hooks";
-import { paiseToRupeesInput, rupeesToPaise } from "../lib/order-flow";
-import { Drawer, EmptyState, PageHeader, Select, TextField, Textarea, Toggle } from "../components/ui";
-function dealSummary(d) {
-  const off = d.discount_type === "percentage" ? `${d.discount_value}% off` : `${formatCurrency(d.discount_value)} off`;
-  const cap = d.discount_type === "percentage" && d.max_discount_paise ? ` (up to ${formatCurrency(d.max_discount_paise)})` : "";
-  const min = d.condition?.min_cart_total_paise ? ` on orders above ${formatCurrency(d.condition.min_cart_total_paise)}` : "";
-  return `${off}${cap}${min}`;
+  Badge,
+  Button,
+  Card,
+  Drawer,
+  EmptyState,
+  IconButton,
+  PageHeader,
+  Select,
+  Skeleton,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  TextField,
+  Textarea,
+  Toggle,
+} from '../components/ui';
+
+function discountLabel(d) {
+  const off = d.discount_type === 'percentage' ? `${d.discount_value}% off` : `${formatCurrency(d.discount_value)} off`;
+  const cap = d.discount_type === 'percentage' && d.max_discount_paise ? ` · up to ${formatCurrency(d.max_discount_paise)}` : '';
+  return `${off}${cap}`;
 }
-function isLive(d, now = Date.now()) {
+
+/** Where a deal stands right now: off, scheduled, live or expired. */
+function dealState(d, now = Date.now()) {
+  if (!d.is_active) return { label: 'Off', tone: 'gray' };
   const from = parseServerDate(d.valid_from ?? null);
   const until = parseServerDate(d.valid_until ?? null);
-  return d.is_active && (!from || from.getTime() <= now) && (!until || until.getTime() >= now);
+  if (from && from.getTime() > now) return { label: 'Scheduled', tone: 'gray' };
+  if (until && until.getTime() < now) return { label: 'Expired', tone: 'gray' };
+  return { label: 'Live', tone: 'green' };
 }
+
+function validityLabel(d) {
+  if (!d.valid_from && !d.valid_until) return 'No end date';
+  if (d.valid_from && d.valid_until) return `${formatDateTimeIST(d.valid_from)} – ${formatDateTimeIST(d.valid_until)}`;
+  if (d.valid_from) return `From ${formatDateTimeIST(d.valid_from)}`;
+  return `Until ${formatDateTimeIST(d.valid_until)}`;
+}
+
 export function DealsView() {
   const { data, isLoading } = useFullMenu();
   const save = useSaveDeal();
   const remove = useDeleteDeal();
-  const isOwner = usePanelAuth((s) => s.session?.role) !== "staff";
+  const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
   const [editing, setEditing] = React.useState(null);
   const deals = data?.deals ?? [];
-  const activeDeals = deals.filter((d) => isLive(d));
-  return <>
+  const liveCount = deals.filter((d) => dealState(d).label === 'Live').length;
+
+  return (
+    <div>
       <PageHeader
-    title="Promotions & Deals"
-    subtitle={<span className="flex items-center gap-2">
-            Discount vouchers and coupon codes. Diners can apply them during QR checkout or ask the AI waiter.
-            {activeDeals.length > 0 && <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md text-xs border border-emerald-200">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                {activeDeals.length} active now
-              </span>}
-          </span>}
-    actions={<Button size="sm" onClick={() => setEditing("new")} className="shadow-xs font-semibold">
-            <Plus className="w-4 h-4 mr-1.5" /> Create Offer
-          </Button>}
-  />
+        title="Deals"
+        description="Coupon codes diners can apply at checkout or ask the AI waiter about."
+        meta={liveCount > 0 ? <Badge tone="green" dot>{liveCount} live</Badge> : null}
+        actions={
+          <Button variant="primary" onClick={() => setEditing('new')}>
+            <Plus />
+            Create deal
+          </Button>
+        }
+      />
 
-      {isLoading ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-44 rounded-2xl" />)}
-        </div> : deals.length === 0 ? <div className="py-16 bg-surface rounded-2xl border border-border/80 shadow-xs">
-          <EmptyState
-    icon={<Tag className="w-12 h-12 text-brand-500" />}
-    title="No promotional offers yet"
-    body="Create coupons like FIRST50, CHAI10, or FESTIVE20 to incentivize larger diner orders."
-    action={<Button size="sm" onClick={() => setEditing("new")} className="mt-2 font-semibold">
-                <Plus className="w-4 h-4 mr-1.5" /> Create First Coupon
-              </Button>}
-  />
-        </div> : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {deals.map((d) => {
-    const live = isLive(d);
-    return <div
-      key={d.id}
-      className={cn(
-        "relative rounded-2xl border bg-surface p-5 shadow-xs transition-all flex flex-col justify-between",
-        live ? "border-brand-300 dark:border-brand-800" : "border-border/80 opacity-80"
-      )}
-    >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <div className="px-3 py-1.5 rounded-xl border-2 border-dashed border-brand-500/60 bg-brand-50/50 dark:bg-brand-950/40 font-mono text-base font-black tracking-wider text-brand-700 dark:text-brand-300">
-                        {d.code}
+      {isLoading ? (
+        <Skeleton className="h-64 rounded-card" />
+      ) : deals.length === 0 ? (
+        <EmptyState
+          icon={<Tag />}
+          title="No deals yet"
+          description="Create a code like FIRST50 or CHAI10 to reward larger orders."
+          action={
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              <Plus />
+              Create deal
+            </Button>
+          }
+        />
+      ) : (
+        <Card className="overflow-hidden">
+          <Table>
+            <THead>
+              <tr>
+                <TH>Code</TH>
+                <TH>Deal</TH>
+                <TH className="hidden md:table-cell">Discount</TH>
+                <TH align="right" className="hidden sm:table-cell">Min. order</TH>
+                <TH className="hidden lg:table-cell">Validity</TH>
+                <TH>Status</TH>
+                <TH>Active</TH>
+                <TH align="right">
+                  <span className="sr-only">Actions</span>
+                </TH>
+              </tr>
+            </THead>
+            <TBody>
+              {deals.map((d) => {
+                const state = dealState(d);
+                return (
+                  <TR key={d.id}>
+                    <TD>
+                      <span className="font-mono text-xs font-medium text-text">{d.code}</span>
+                    </TD>
+                    <TD>
+                      <p className="min-w-[160px] text-[13px] font-medium text-text">{d.title}</p>
+                      {d.description && <p className="max-w-xs truncate text-xs text-text-muted">{d.description}</p>}
+                      <p className="text-xs text-text-muted md:hidden">{discountLabel(d)}</p>
+                    </TD>
+                    <TD className="hidden whitespace-nowrap text-[13px] md:table-cell">{discountLabel(d)}</TD>
+                    <TD align="right" className="hidden whitespace-nowrap text-[13px] sm:table-cell">
+                      {d.condition?.min_cart_total_paise ? formatCurrency(d.condition.min_cart_total_paise) : '—'}
+                    </TD>
+                    <TD className="hidden whitespace-nowrap text-xs text-text-muted lg:table-cell">{validityLabel(d)}</TD>
+                    <TD>
+                      <Badge tone={state.tone} dot>
+                        {state.label}
+                      </Badge>
+                    </TD>
+                    <TD>
+                      <Toggle
+                        size="sm"
+                        label={d.is_active ? `Turn off ${d.code}` : `Turn on ${d.code}`}
+                        checked={d.is_active}
+                        onChange={(v) => save.mutate({ id: d.id, data: { is_active: v } })}
+                      />
+                    </TD>
+                    <TD align="right">
+                      <div className="flex items-center justify-end gap-0.5">
+                        <IconButton label={`Edit ${d.code}`} size="icon-sm" onClick={() => setEditing(d)}>
+                          <Pencil />
+                        </IconButton>
+                        {isOwner && (
+                          <IconButton
+                            label={`Delete ${d.code}`}
+                            size="icon-sm"
+                            variant="danger-ghost"
+                            onClick={() =>
+                              window.confirm(`Delete coupon "${d.code}"? Customers will no longer be able to use it.`) && remove.mutate(d.id)
+                            }
+                          >
+                            <Trash2 />
+                          </IconButton>
+                        )}
                       </div>
-                      {live && <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Live & redeemable" />}
-                    </div>
-                    <Toggle
-      checked={d.is_active}
-      onChange={(v) => save.mutate({ id: d.id, data: { is_active: v } })}
-    />
-                  </div>
+                    </TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
+        </Card>
+      )}
 
-                  <h3 className="font-bold text-text text-base mt-3">{d.title}</h3>
-                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    {dealSummary(d)}
-                  </p>
-
-                  {d.description && <p className="text-xs text-text-muted mt-2 line-clamp-2 leading-relaxed">
-                      {d.description}
-                    </p>}
-
-                  {(d.valid_from || d.valid_until) && <div className="mt-3 flex items-center gap-1.5 text-[11px] text-text-muted">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>
-                        {d.valid_from ? `From ${formatDateTimeIST(d.valid_from)}` : ""}{" "}
-                        {d.valid_until ? `until ${formatDateTimeIST(d.valid_until)}` : ""}
-                      </span>
-                    </div>}
-                </div>
-
-                <div className="mt-5 pt-3 border-t border-border/60 flex items-center justify-between">
-                  {live ? <Badge variant="success" dot className="text-xs font-bold">
-                      Live for Diners
-                    </Badge> : <Badge variant="neutral" className="text-xs">
-                      Paused / Inactive
-                    </Badge>}
-
-                  <div className="flex items-center gap-1.5">
-                    <Button
-      size="sm"
-      variant="secondary"
-      className="text-xs font-bold h-8"
-      onClick={() => setEditing(d)}
-    >
-                      Edit Details
-                    </Button>
-                    {isOwner && <Button
-      size="sm"
-      variant="tertiary"
-      aria-label="Delete offer"
-      className="h-8 w-8 p-0"
-      onClick={() => window.confirm(`Delete coupon "${d.code}"? Customers will no longer be able to use it.`) && remove.mutate(d.id)}
-    >
-                        <Trash2 className="w-4 h-4 text-rose-500" />
-                      </Button>}
-                  </div>
-                </div>
-              </div>;
-  })}
-        </div>}
-
-      {editing && <DealEditor deal={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-    </>;
+      {editing && <DealEditor deal={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+    </div>
+  );
 }
+
 function toLocalInput(value) {
   const d = parseServerDate(value ?? null);
-  if (!d) return "";
-  const pad = (n) => String(n).padStart(2, "0");
+  if (!d) return '';
+  const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
+
 function DealEditor({ deal, onClose }) {
   const save = useSaveDeal();
   const [form, setForm] = React.useState({
-    title: deal?.title ?? "",
-    description: deal?.description ?? "",
-    code: deal?.code ?? "",
-    discount_type: deal?.discount_type ?? "percentage",
-    value: deal ? deal.discount_type === "percentage" ? String(deal.discount_value) : paiseToRupeesInput(deal.discount_value) : "",
+    title: deal?.title ?? '',
+    description: deal?.description ?? '',
+    code: deal?.code ?? '',
+    discount_type: deal?.discount_type ?? 'percentage',
+    value: deal ? (deal.discount_type === 'percentage' ? String(deal.discount_value) : paiseToRupeesInput(deal.discount_value)) : '',
     max: paiseToRupeesInput(deal?.max_discount_paise),
     min: paiseToRupeesInput(deal?.condition?.min_cart_total_paise),
     from: toLocalInput(deal?.valid_from),
     until: toLocalInput(deal?.valid_until),
-    is_active: deal?.is_active ?? true
+    is_active: deal?.is_active ?? true,
   });
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const pct = form.discount_type === 'percentage';
+
   const submit = (e) => {
     e.preventDefault();
-    const pct = form.discount_type === "percentage";
     const data = {
       title: form.title.trim(),
       description: form.description.trim(),
@@ -171,89 +204,92 @@ function DealEditor({ deal, onClose }) {
       condition: { min_cart_total_paise: rupeesToPaise(form.min), required_item_ids: deal?.condition?.required_item_ids ?? [] },
       is_active: form.is_active,
       valid_from: form.from ? new Date(form.from).toISOString() : null,
-      valid_until: form.until ? new Date(form.until).toISOString() : null
+      valid_until: form.until ? new Date(form.until).toISOString() : null,
     };
     save.mutate({ id: deal?.id, data }, { onSuccess: onClose });
   };
-  return <Drawer
-    open
-    onOpenChange={(o) => !o && onClose()}
-    title={deal ? `Edit Coupon "${deal.code}"` : "Create New Promotional Offer"}
-    description="Customers apply this discount code in their cart or ask the AI waiter for recommendations."
-    footer={<Button type="submit" form="deal-form" fullWidth isLoading={save.isPending} className="font-bold shadow-sm">
-          {deal ? "Save Coupon Changes" : "Launch Offer"}
-        </Button>}
-  >
+
+  return (
+    <Drawer
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={deal ? `Edit ${deal.code}` : 'Create deal'}
+      description="Diners enter the code in their cart, or the AI waiter suggests it."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="deal-form" variant="primary" loading={save.isPending}>
+            {deal ? 'Save changes' : 'Create deal'}
+          </Button>
+        </>
+      }
+    >
       <form id="deal-form" onSubmit={submit} className="space-y-4">
         <TextField
-    label="Coupon Code"
-    required
-    value={form.code}
-    onChange={(e) => set("code", e.target.value.toUpperCase())}
-    placeholder="e.g. MONSOON20"
-  />
-
-        <TextField
-    label="Headline Title"
-    required
-    value={form.title}
-    onChange={(e) => set("title", e.target.value)}
-    placeholder="e.g. 20% Off on All Hot Beverages"
-  />
-
+          label="Code"
+          required
+          value={form.code}
+          onChange={(e) => set('code', e.target.value.toUpperCase())}
+          placeholder="MONSOON20"
+          className="font-mono"
+        />
+        <TextField label="Title" required value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="20% off hot beverages" />
         <Textarea
-    label="Description / Terms"
-    rows={2}
-    value={form.description}
-    onChange={(e) => set("description", e.target.value)}
-    placeholder="Valid on dining orders above ₹300."
-  />
-
+          label="Terms"
+          optional
+          rows={2}
+          value={form.description}
+          onChange={(e) => set('description', e.target.value)}
+          placeholder="Valid on dine-in orders above ₹300."
+        />
         <div className="grid grid-cols-2 gap-3">
-          <Select label="Discount Type" value={form.discount_type} onChange={(e) => set("discount_type", e.target.value)}>
-            <option value="percentage">Percentage Off (%)</option>
-            <option value="flat_paise">Flat Rupee Off (₹)</option>
+          <Select label="Discount type" value={form.discount_type} onChange={(e) => set('discount_type', e.target.value)}>
+            <option value="percentage">Percentage</option>
+            <option value="flat_paise">Flat amount</option>
           </Select>
           <TextField
-    label={form.discount_type === "percentage" ? "Percentage %" : "Flat Amount (\u20B9)"}
-    required
-    inputMode="decimal"
-    value={form.value}
-    onChange={(e) => set("value", e.target.value)}
-    placeholder={form.discount_type === "percentage" ? "20" : "100"}
-  />
+            label={pct ? 'Percent off' : 'Amount off (₹)'}
+            required
+            inputMode="decimal"
+            value={form.value}
+            onChange={(e) => set('value', e.target.value)}
+            placeholder={pct ? '20' : '100'}
+          />
         </div>
-
-        {form.discount_type === "percentage" && <TextField
-    label="Maximum Discount Cap (₹, optional)"
-    inputMode="decimal"
-    value={form.max}
-    onChange={(e) => set("max", e.target.value)}
-    placeholder="e.g. 150"
-    hint="Limits max savings per order"
-  />}
-
+        {pct && (
+          <TextField
+            label="Maximum discount (₹)"
+            optional
+            inputMode="decimal"
+            value={form.max}
+            onChange={(e) => set('max', e.target.value)}
+            placeholder="150"
+            hint="Caps the saving on a single order."
+          />
+        )}
         <TextField
-    label="Minimum Order Subtotal (₹, optional)"
-    inputMode="decimal"
-    value={form.min}
-    onChange={(e) => set("min", e.target.value)}
-    placeholder="e.g. 400"
-    hint="Cart must reach this amount before discount applies"
-  />
-
+          label="Minimum order (₹)"
+          optional
+          inputMode="decimal"
+          value={form.min}
+          onChange={(e) => set('min', e.target.value)}
+          placeholder="400"
+          hint="The cart subtotal must reach this before the discount applies."
+        />
         <div className="grid grid-cols-2 gap-3">
-          <TextField label="Valid From" type="datetime-local" value={form.from} onChange={(e) => set("from", e.target.value)} />
-          <TextField label="Valid Until" type="datetime-local" value={form.until} onChange={(e) => set("until", e.target.value)} />
+          <TextField label="Starts" optional type="datetime-local" value={form.from} onChange={(e) => set('from', e.target.value)} />
+          <TextField label="Ends" optional type="datetime-local" value={form.until} onChange={(e) => set('until', e.target.value)} />
         </div>
-
-        <div className="p-3.5 rounded-xl border border-border/80 bg-surface-alt/40 flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5">
           <div>
-            <p className="text-sm font-bold text-text">Offer Active</p>
-            <p className="text-xs text-text-muted">Customers can apply this coupon immediately</p>
+            <p className="text-[13px] font-medium text-text">Active</p>
+            <p className="mt-0.5 text-xs text-text-muted">Diners can use the code within its dates.</p>
           </div>
-          <Toggle checked={form.is_active} onChange={(v) => set("is_active", v)} />
+          <Toggle label="Deal active" checked={form.is_active} onChange={(v) => set('is_active', v)} />
         </div>
       </form>
-    </Drawer>;
+    </Drawer>
+  );
 }
+
+export default DealsView;

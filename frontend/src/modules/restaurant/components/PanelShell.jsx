@@ -5,13 +5,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
-  Bell,
-  BellOff,
   ChefHat,
-  ChevronsLeft,
-  ChevronsRight,
   ClipboardList,
-  Coffee,
   CreditCard,
   HandPlatter,
   History,
@@ -19,57 +14,70 @@ import {
   LogOut,
   Menu as MenuIcon,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
   Settings,
   Tag,
   UserCog,
   Users,
   UtensilsCrossed,
-  X,
   Volume2,
   VolumeX,
-  Sparkles,
-  ExternalLink,
-  Search,
+  WifiOff,
+  X,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { usePanelAuth } from '../api/client';
-import { useBoard, useCafe, useOverview, useStaffCalls, useUpdateCafe } from '../api/hooks';
+import { errorMessage, usePanelAuth } from '../api/client';
+import { useBoard, useCafe, useStaffCalls, useUpdateCafe } from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
 import { isSoundEnabled, playAlert, requestNotificationPermission, setSoundEnabled, unlockAudio } from '../lib/alerts';
-import { Toggle } from './ui';
-import { ThemeToggle } from '@/shared/ui/theme-toggle';
+import { CommandPalette } from './CommandPalette';
+import { OrderDetailDrawer } from './OrderDetailDrawer';
+import { Button, ButtonLink, Callout, Dot, IconButton, Kbd, ThemeButton, Toggle, usePanelScope } from './ui';
 
 const NAV = [
   {
-    section: 'Live Floor',
+    section: 'Service',
     items: [
-      { href: '/restaurant/orders', label: 'Live Orders', icon: ClipboardList, badge: 'orders' },
-      { href: '/restaurant/payments', label: 'Payments & UTR', icon: CreditCard, badge: 'payments' },
-      { href: '/restaurant/calls', label: 'Table Requests', icon: HandPlatter, badge: 'calls' },
-      { href: '/restaurant/tables', label: 'Tables & Floor', icon: LayoutGrid },
-      { href: '/restaurant/kitchen', label: 'Kitchen KDS', icon: ChefHat },
+      { href: '/restaurant/orders', label: 'Live orders', icon: ClipboardList, count: 'orders', tone: 'blue' },
+      { href: '/restaurant/payments', label: 'Payments', icon: CreditCard, count: 'payments', tone: 'amber' },
+      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber' },
+      { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid },
+      { href: '/restaurant/kitchen', label: 'Kitchen display', icon: ChefHat },
     ],
   },
   {
-    section: 'Menu & Storefront',
+    section: 'Menu',
     items: [
-      { href: '/restaurant/web-design', label: 'User Web Designer', icon: Palette, badgeNew: true },
-      { href: '/restaurant/menu', label: 'Menu Catalog', icon: UtensilsCrossed },
-      { href: '/restaurant/deals', label: 'Discounts & Deals', icon: Tag },
-      { href: '/restaurant/history', label: 'Order History', icon: History },
+      { href: '/restaurant/menu', label: 'Menu', icon: UtensilsCrossed },
+      { href: '/restaurant/deals', label: 'Deals', icon: Tag },
+      { href: '/restaurant/web-design', label: 'Storefront', icon: Palette },
     ],
   },
   {
-    section: 'Business Ops',
+    section: 'Business',
     items: [
-      { href: '/restaurant/reports', label: 'Sales Reports', icon: BarChart3, ownerOnly: true },
-      { href: '/restaurant/customers', label: 'Guest Directory', icon: Users, ownerOnly: true },
-      { href: '/restaurant/staff', label: 'Staff Management', icon: UserCog, ownerOnly: true },
-      { href: '/restaurant/settings', label: 'Store Settings', icon: Settings, ownerOnly: true },
+      { href: '/restaurant/history', label: 'Order history', icon: History },
+      { href: '/restaurant/reports', label: 'Reports', icon: BarChart3, ownerOnly: true },
+      { href: '/restaurant/customers', label: 'Guests', icon: Users, ownerOnly: true },
+      { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
+      { href: '/restaurant/settings', label: 'Settings', icon: Settings, ownerOnly: true },
     ],
   },
 ];
+
+const COUNT_PILL = {
+  blue: 'bg-tone-blue-soft text-tone-blue-fg',
+  amber: 'bg-tone-amber-soft text-tone-amber-fg',
+};
+
+const CONNECTION = {
+  connected: { label: 'Live', tone: 'green' },
+  connecting: { label: 'Connecting', tone: 'amber' },
+  reconnecting: { label: 'Reconnecting', tone: 'amber', pulse: true },
+  disconnected: { label: 'Offline', tone: 'red' },
+};
 
 const COLLAPSE_KEY = 'panel_sidebar_collapsed';
 
@@ -84,32 +92,58 @@ function useNavCounts() {
   };
 }
 
-function useLogout() {
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-  const logout = usePanelAuth((s) => s.logout);
-  return () => {
-    logout();
-    qc.removeQueries({ queryKey: ['panel'] });
-    navigate('/restaurant/login', { replace: true });
-  };
+function useVisibleNav() {
+  const role = usePanelAuth((s) => s.session?.role);
+  return React.useMemo(
+    () =>
+      NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.ownerOnly || role !== 'staff') })).filter((g) => g.items.length),
+    [role]
+  );
+}
+
+function isActive(href, pathname) {
+  if (href === '/restaurant/orders') return pathname === '/restaurant' || pathname === href;
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function PanelShell({ children }) {
-  const location = useLocation();
-  const pathname = location.pathname;
+  const { pathname } = useLocation();
+  const nav = useVisibleNav();
+  const counts = useNavCounts();
+  const cafeQuery = useCafe();
+  const cafe = cafeQuery.data;
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [collapsed, setCollapsed] = React.useState(false);
-  const counts = useNavCounts();
-  const { data: cafe } = useCafe();
+  const [paletteOpen, setPaletteOpen] = React.useState(false);
+  const [paletteOrderId, setPaletteOrderId] = React.useState(null);
+
+  usePanelScope();
 
   React.useEffect(() => {
     try {
       setCollapsed(localStorage.getItem(COLLAPSE_KEY) === '1');
     } catch {
-      // ignore
+      // storage unavailable: default expanded
     }
   }, []);
+
+  React.useEffect(() => setMobileOpen(false), [pathname]);
+
+  React.useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  React.useEffect(() => {
+    const pending = counts.orders + counts.payments + counts.calls;
+    document.title = `${pending ? `(${pending}) ` : ''}${cafe?.name ?? 'Restaurant'} · Panel`;
+  }, [counts.orders, counts.payments, counts.calls, cafe?.name]);
 
   const toggleCollapsed = () =>
     setCollapsed((c) => {
@@ -121,241 +155,201 @@ export function PanelShell({ children }) {
       return !c;
     });
 
-  React.useEffect(() => setMobileOpen(false), [pathname]);
-
-  React.useEffect(() => {
-    const pending = counts.orders + counts.payments + counts.calls;
-    document.title = `${pending ? `(${pending}) ` : ''}${cafe?.name ?? 'Restaurant'} · Restaurant Panel`;
-  }, [counts.orders, counts.payments, counts.calls, cafe?.name]);
-
-  const current = NAV.flatMap((g) => g.items).find((i) => pathname === i.href || pathname?.startsWith(`${i.href}/`));
+  const current = nav.flatMap((g) => g.items).find((i) => isActive(i.href, pathname));
+  const pages = React.useMemo(() => nav.flatMap((g) => g.items.map((i) => ({ ...i, section: g.section }))), [nav]);
 
   return (
-    <div className={cn('min-h-dvh bg-[#F8F9FA] dark:bg-zinc-950 transition-all text-zinc-900 dark:text-zinc-100', collapsed ? 'lg:pl-[76px]' : 'lg:pl-[280px]')}>
-      {/* Desktop sidebar - Eatiefy dark theme */}
+    <div className={cn('min-h-dvh bg-bg text-text transition-[padding] duration-200', collapsed ? 'lg:pl-[60px]' : 'lg:pl-60')}>
       <aside
         className={cn(
-          'hidden lg:flex fixed inset-y-0 left-0 z-30 flex-col border-r border-[#202226] bg-[#121316] text-zinc-200 shadow-xl transition-[width] duration-200 select-none',
-          collapsed ? 'w-[76px]' : 'w-[280px]'
+          'ui-dark fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-border bg-surface text-text transition-[width] duration-200 lg:flex',
+          collapsed ? 'w-[60px]' : 'w-60'
         )}
       >
-        <SidebarContent collapsed={collapsed} counts={counts} pathname={pathname} onToggleCollapse={toggleCollapsed} />
+        <Sidebar nav={nav} counts={counts} pathname={pathname} collapsed={collapsed} onToggleCollapse={toggleCollapsed} />
       </aside>
 
-      {/* Mobile / tablet drawer */}
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 animate-in fade-in duration-200">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-xs" onClick={() => setMobileOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[300px] max-w-[88vw] bg-[#121316] text-zinc-200 flex flex-col shadow-2xl border-r border-[#202226] animate-in slide-in-from-left duration-250">
-            <button
-              onClick={() => setMobileOpen(false)}
-              className="absolute right-3.5 top-4 p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors z-10"
-              aria-label="Close menu"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <SidebarContent collapsed={false} counts={counts} pathname={pathname} />
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-black/30 dark:bg-black/60" onClick={() => setMobileOpen(false)} aria-hidden="true" />
+          <aside className="ui-dark absolute inset-y-0 left-0 flex w-[272px] max-w-[85vw] flex-col border-r border-border bg-surface text-text shadow-pop">
+            <IconButton label="Close menu" size="icon-sm" onClick={() => setMobileOpen(false)} className="absolute right-3 top-3.5 z-10">
+              <X />
+            </IconButton>
+            <Sidebar nav={nav} counts={counts} pathname={pathname} collapsed={false} />
           </aside>
         </div>
       )}
 
-      {/* Top Header */}
-      <TopBar title={current?.label ?? 'Dashboard'} onMenu={() => setMobileOpen(true)} />
-      
-      {/* Main Content Area */}
-      <main className="px-4 py-5 sm:px-6 lg:px-8 lg:py-6 max-w-[1700px] mx-auto animate-in fade-in-50 duration-200">
+      <TopBar
+        section={current?.label ?? 'Dashboard'}
+        cafeName={cafe?.name}
+        onMenu={() => setMobileOpen(true)}
+        onSearch={() => setPaletteOpen(true)}
+      />
+
+      <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {cafeQuery.isError && !cafe && (
+          <Callout
+            tone="red"
+            icon={<WifiOff />}
+            title="Can't reach the restaurant server"
+            className="mb-6"
+            actions={
+              <Button size="sm" onClick={() => cafeQuery.refetch()} loading={cafeQuery.isFetching}>
+                Retry
+              </Button>
+            }
+          >
+            {errorMessage(cafeQuery.error)} Orders and actions on this page won't update until the connection is back.
+          </Callout>
+        )}
         {children}
       </main>
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        pages={pages}
+        onOpenOrder={(id) => setPaletteOrderId(id)}
+      />
+      <OrderDetailDrawer orderId={paletteOrderId} onClose={() => setPaletteOrderId(null)} />
     </div>
   );
 }
 
-function SidebarContent({
-  collapsed,
-  counts,
-  pathname,
-  onToggleCollapse,
-}) {
-  const session = usePanelAuth((s) => s.session);
-
+function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
   return (
     <>
-      {/* Restaurant Header & Brand */}
-      <div className={cn('flex items-center h-16 border-b border-[#202226] shrink-0 px-4', collapsed ? 'justify-center px-2' : 'gap-3')}>
-        <CafeBrand collapsed={collapsed} />
+      <div className={cn('flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-3', collapsed && 'justify-center px-0')}>
+        <Workspace collapsed={collapsed} />
         {onToggleCollapse && !collapsed && (
-          <button 
-            onClick={onToggleCollapse} 
-            className="ml-auto p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors cursor-pointer" 
-            title="Collapse sidebar" 
-            aria-label="Collapse sidebar"
-          >
-            <ChevronsLeft className="w-4 h-4" />
-          </button>
+          <IconButton label="Collapse sidebar" size="icon-sm" onClick={onToggleCollapse} className="ml-auto text-text-subtle">
+            <PanelLeftClose />
+          </IconButton>
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto no-scrollbar py-2">
-        {/* Search Menu Box (Like Eatiefy) */}
-        {!collapsed && (
-          <div className="px-3 pt-1 pb-2">
-            <div className="flex items-center gap-2 bg-[#1a1c20] border border-[#26282e] rounded-xl px-3 py-2 text-xs text-zinc-400">
-              <Search className="w-3.5 h-3.5 text-zinc-500" />
-              <span className="flex-1 text-[11px] font-medium">Search Menu...</span>
-            </div>
-          </div>
-        )}
+      {!collapsed && <OrderingSwitch />}
 
-        {!collapsed && (
-          <div className="px-3 pb-2">
-            <StatusCard />
-          </div>
-        )}
-
-        {/* Navigation Categories */}
-        <nav className={cn('flex flex-col gap-3 pb-3', collapsed ? 'px-2 pt-2' : 'px-3')}>
-          {NAV.map((group) => {
-            const items = group.items.filter((i) => !i.ownerOnly || session?.role !== 'staff');
-            if (!items.length) return null;
-            return (
-              <div key={group.section} className="space-y-1">
-                {!collapsed && (
-                  <p className="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500 select-none">
-                    {group.section}
-                  </p>
-                )}
-                {collapsed && <div className="mx-2 my-2 border-t border-[#202226] first:hidden" />}
-                
-                {items.map((item) => {
-                  const active = pathname === item.href || (item.href !== '/restaurant/orders' && pathname?.startsWith(`${item.href}/`)) || (item.href === '/restaurant/orders' && (pathname === '/restaurant' || pathname === '/restaurant/orders'));
-                  const count = item.badge ? counts[item.badge] : 0;
-                  const Icon = item.icon;
-
-                  return (
+      <nav className={cn('flex-1 overflow-y-auto pb-4', collapsed ? 'px-2.5' : 'px-3')} aria-label="Panel">
+        {nav.map((group) => (
+          <div key={group.section} className="mt-5 first:mt-3">
+            {collapsed ? (
+              <div className="mx-1 mb-2 border-t border-border" />
+            ) : (
+              <p className="mb-1 px-2 text-xs font-medium text-text-subtle">{group.section}</p>
+            )}
+            <ul className="space-y-px">
+              {group.items.map((item) => {
+                const active = isActive(item.href, pathname);
+                const count = item.count ? counts[item.count] : 0;
+                const Icon = item.icon;
+                return (
+                  <li key={item.href}>
                     <Link
-                      key={item.href}
                       to={item.href}
                       title={collapsed ? item.label : undefined}
+                      aria-current={active ? 'page' : undefined}
                       className={cn(
-                        'relative flex items-center rounded-xl text-xs sm:text-sm font-semibold transition-all duration-150 group select-none',
-                        collapsed ? 'justify-center h-10 w-10 mx-auto' : 'gap-3 px-3 py-2',
-                        active 
-                          ? 'bg-[#22252a] text-white shadow-xs font-bold border border-zinc-700/60' 
-                          : 'text-zinc-400 hover:bg-[#1a1c20] hover:text-white'
+                        'group relative flex h-8 items-center rounded-md text-[13px] font-medium transition-colors',
+                        collapsed ? 'justify-center' : 'gap-2.5 px-2',
+                        active
+                          ? 'bg-surface-strong text-text'
+                          : 'text-text-muted hover:bg-surface-alt hover:text-text'
                       )}
                     >
-                      <Icon className={cn('w-4 h-4 shrink-0 transition-transform duration-150', active ? 'text-white scale-105' : 'text-zinc-500 group-hover:text-white')} />
+                      <Icon className={cn('size-4 shrink-0', active ? 'text-text' : 'text-text-subtle group-hover:text-text-muted')} />
                       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                      {!collapsed && item.badgeNew && (
-                        <span className="text-[9px] font-extrabold uppercase bg-amber-400 text-zinc-950 px-1.5 py-0.5 rounded shadow-2xs">
-                          NEW
-                        </span>
-                      )}
-                      
-                      {count > 0 && (
-                        collapsed ? (
-                          <span className={cn(
-                            'absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full text-white text-[10px] font-extrabold flex items-center justify-center shadow-xs',
-                            item.badge === 'orders' ? 'bg-rose-500 animate-pulse' : item.badge === 'calls' ? 'bg-amber-500' : 'bg-sky-500'
-                          )}>
-                            {count}
-                          </span>
+                      {count > 0 &&
+                        (collapsed ? (
+                          <span className={cn('absolute right-1 top-1 size-1.5 rounded-full', item.tone === 'blue' ? 'bg-tone-blue' : 'bg-tone-amber')} />
                         ) : (
-                          <span className={cn(
-                            'min-w-5 h-5 px-1.5 rounded-full text-white text-[10px] font-black flex items-center justify-center tabular-nums shadow-xs',
-                            item.badge === 'orders' ? 'bg-rose-500 animate-pulse' : item.badge === 'calls' ? 'bg-amber-500' : 'bg-sky-500'
-                          )}>
+                          <span className={cn('min-w-5 rounded px-1.5 text-center text-xs font-semibold leading-5 tabular-nums', COUNT_PILL[item.tone])}>
                             {count}
                           </span>
-                        )
-                      )}
+                        ))}
                     </Link>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </nav>
-      </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
 
-      <SidebarFooter collapsed={collapsed} onExpand={collapsed ? onToggleCollapse : undefined} />
+      <UserFooter collapsed={collapsed} onExpand={collapsed ? onToggleCollapse : undefined} />
     </>
   );
 }
 
-function CafeBrand({ collapsed }) {
+function Workspace({ collapsed }) {
   const { data: cafe } = useCafe();
+  const role = usePanelAuth((s) => s.session?.role);
+  const name = cafe?.name ?? '';
+  const initial = (name.trim()[0] || 'R').toUpperCase();
+
   return (
-    <>
-      <div 
-        className="w-10 h-10 rounded-xl bg-zinc-800 text-white flex items-center justify-center shrink-0 shadow-xs border border-zinc-700" 
-        title={collapsed ? cafe?.name : undefined}
+    <div className="flex min-w-0 items-center gap-2.5">
+      <div
+        className="flex size-7 shrink-0 items-center justify-center rounded-md bg-inverse text-[13px] font-semibold text-inverse-fg"
+        title={collapsed ? name : undefined}
+        aria-hidden={!collapsed}
       >
-        <Coffee className="w-5 h-5" />
+        {initial}
       </div>
       {!collapsed && (
-        <div className="min-w-0 flex-1">
-          <p className="font-extrabold text-sm text-white truncate leading-tight tracking-tight">
-            {cafe?.name ?? 'Restaurant'}
-          </p>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <p className="text-[11px] text-zinc-400 font-medium">Panel Hub</p>
-          </div>
+        <div className="min-w-0 leading-tight">
+          {name ? (
+            <p className="truncate text-[13px] font-semibold text-text">{name}</p>
+          ) : (
+            <div className="h-3.5 w-24 animate-pulse rounded bg-surface-strong" />
+          )}
+          <p className="mt-0.5 text-xs capitalize text-text-subtle">{role ?? ''}</p>
         </div>
       )}
-    </>
+    </div>
   );
 }
 
-const CONNECTION = {
-  connected: { label: 'Live Floor', dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
-  connecting: { label: 'Connecting…', dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
-  reconnecting: { label: 'Reconnecting…', dot: 'bg-amber-500 animate-ping', text: 'text-amber-600 dark:text-amber-400' },
-  disconnected: { label: 'Offline', dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },
-};
-
-/** Ordering on/off, payment mode and realtime health: the three things staff must trust at a glance. */
-function StatusCard() {
+/** The one switch staff must trust during a rush: whether diners can place new orders. */
+function OrderingSwitch() {
   const { data: cafe } = useCafe();
-  const session = usePanelAuth((s) => s.session);
   const updateCafe = useUpdateCafe();
-  const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
+  const accepting = cafe?.is_accepting_orders !== false;
 
   return (
-    <div className="rounded-xl border border-[#26282e] bg-[#181a1e] p-3 space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className={cn('text-xs font-bold uppercase tracking-tight', cafe?.is_accepting_orders === false ? 'text-rose-400' : 'text-emerald-400')}>
-            {cafe ? (cafe.is_accepting_orders ? 'Taking Orders' : 'Orders Paused') : '…'}
-          </p>
-          <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
-            {session?.role === 'staff' ? 'Managed by Owner' : 'Pause during rush hour'}
+    <div className="mx-3 mt-3 rounded-lg border border-border bg-surface-alt px-3 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-text">Accepting orders</p>
+          <p className={cn('mt-0.5 truncate text-xs', cafe && !accepting ? 'text-tone-amber-fg' : 'text-text-subtle')}>
+            {!cafe ? '—' : accepting ? (cafe.payment_mode === 'pay_after' ? 'Pay after the meal' : 'Pay first by UPI') : 'Paused for new diners'}
           </p>
         </div>
-        {cafe && (
-          <Toggle
-            label="Accept new orders"
-            checked={cafe.is_accepting_orders}
-            disabled={session?.role === 'staff' || updateCafe.isPending}
-            onChange={(next) => updateCafe.mutate({ is_accepting_orders: next })}
-          />
-        )}
-      </div>
-
-      <div className="flex items-center justify-between text-xs pt-1.5 border-t border-[#26282e]">
-        <span className="text-[11px] text-zinc-400 font-medium truncate max-w-[140px]">
-          {cafe?.payment_mode === 'pay_after' ? 'Dine-in (Pay After)' : 'Pay First (UPI)'}
-        </span>
-        <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-semibold shrink-0', conn.text)}>
-          <span className={cn('w-1.5 h-1.5 rounded-full', conn.dot)} /> {conn.label}
-        </span>
+        <Toggle
+          label="Accept new orders"
+          checked={accepting}
+          disabled={!cafe || updateCafe.isPending}
+          onChange={(next) => updateCafe.mutate({ is_accepting_orders: next })}
+        />
       </div>
     </div>
   );
 }
 
-function SidebarFooter({ collapsed, onExpand }) {
+function useLogout() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const logout = usePanelAuth((s) => s.logout);
+  return () => {
+    logout();
+    qc.removeQueries({ queryKey: ['panel'] });
+    navigate('/restaurant/login', { replace: true });
+  };
+}
+
+function UserFooter({ collapsed, onExpand }) {
   const session = usePanelAuth((s) => s.session);
   const logout = useLogout();
   const [sound, setSound] = React.useState(true);
@@ -373,24 +367,30 @@ function SidebarFooter({ collapsed, onExpand }) {
   };
 
   const initials = (session?.name ?? '?')
-    .split(' ')
+    .replace(/\(.*?\)/g, '')
+    .trim()
+    .split(/\s+/)
     .map((p) => p[0])
     .join('')
     .slice(0, 2)
     .toUpperCase();
 
+  const soundButton = (
+    <IconButton label={sound ? 'Mute new-order sound' : 'Turn on new-order sound'} size="icon-sm" onClick={toggleSound}>
+      {sound ? <Volume2 /> : <VolumeX />}
+    </IconButton>
+  );
+
   if (collapsed) {
     return (
-      <div className="border-t border-[#202226] p-2 flex flex-col items-center gap-1.5">
-        <IconButton label={sound ? 'Mute alert sound' : 'Turn alert sound on'} onClick={toggleSound}>
-          {sound ? <Volume2 className="w-[18px] h-[18px] text-emerald-400" /> : <VolumeX className="w-[18px] h-[18px] text-zinc-500" />}
-        </IconButton>
-        <IconButton label="Log out" onClick={logout}>
-          <LogOut className="w-[18px] h-[18px] text-zinc-500 hover:text-rose-400" />
+      <div className="flex flex-col items-center gap-1 border-t border-border py-3">
+        {soundButton}
+        <IconButton label="Sign out" size="icon-sm" onClick={logout}>
+          <LogOut />
         </IconButton>
         {onExpand && (
-          <IconButton label="Expand sidebar" onClick={onExpand}>
-            <ChevronsRight className="w-[18px] h-[18px]" />
+          <IconButton label="Expand sidebar" size="icon-sm" onClick={onExpand}>
+            <PanelLeftOpen />
           </IconButton>
         )}
       </div>
@@ -398,114 +398,87 @@ function SidebarFooter({ collapsed, onExpand }) {
   }
 
   return (
-    <div className="border-t border-[#202226] p-3 bg-[#16181c]">
-      <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-xl bg-zinc-800 text-white flex items-center justify-center text-xs font-black shrink-0 border border-zinc-700">
-          {initials}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-zinc-200 truncate leading-tight">{session?.name}</p>
-          <span className="inline-block text-[9px] font-bold uppercase tracking-wider text-zinc-400 mt-0.5 bg-[#22252a] border border-[#2e3138] px-1.5 py-0.5 rounded-md">
-            {session?.role}
-          </span>
-        </div>
-        
-        {/* Alert sound toggle button */}
-        <button
-          onClick={toggleSound}
-          title={sound ? 'Live audio alert active (click to mute)' : 'Muted (click to enable)'}
-          aria-label="Toggle alert sound"
-          className={cn(
-            'p-2 rounded-xl transition-colors cursor-pointer',
-            sound ? 'bg-emerald-950/60 text-emerald-400 hover:bg-emerald-900/60' : 'text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300'
-          )}
-        >
-          {sound ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-        </button>
-
-        {/* Logout */}
-        <button
-          onClick={logout}
-          title="Sign out of panel"
-          aria-label="Sign out"
-          className="p-2 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
+    <div className="flex items-center gap-2.5 border-t border-border px-3 py-3">
+      <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-strong text-[11px] font-semibold text-text-muted">
+        {initials || '?'}
       </div>
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="truncate text-[13px] font-medium text-text">{session?.name}</p>
+        <p className="mt-0.5 truncate text-xs text-text-subtle">{session?.email ?? session?.role}</p>
+      </div>
+      {soundButton}
+      <IconButton label="Sign out" size="icon-sm" onClick={logout}>
+        <LogOut />
+      </IconButton>
     </div>
   );
 }
 
-function IconButton({ label, onClick, children }) {
-  return (
-    <button 
-      onClick={onClick} 
-      title={label} 
-      aria-label={label} 
-      className="p-2 rounded-xl text-zinc-500 hover:bg-zinc-800 hover:text-white transition-colors cursor-pointer"
-    >
-      {children}
-    </button>
-  );
-}
 
-/** Desktop: page title, live clock, kitchen shortcut. Mobile: menu button + live status. */
-function TopBar({ title, onMenu }) {
-  const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
-  const [clock, setClock] = React.useState('');
-
+function Clock() {
+  const [now, setNow] = React.useState('');
   React.useEffect(() => {
-    const fmt = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-    const tick = () => setClock(fmt.format(new Date()));
+    const fmt = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+    const tick = () => setNow(fmt.format(new Date()));
     tick();
     const id = setInterval(tick, 20_000);
     return () => clearInterval(id);
   }, []);
+  return <span className="hidden text-xs tabular-nums text-text-subtle xl:inline">{now}</span>;
+}
+
+function TopBar({ section, cafeName, onMenu, onSearch }) {
+  const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
 
   return (
-    <header className="sticky top-0 z-20 h-16 border-b border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 shadow-xs">
-      <div className="flex items-center gap-3 min-w-0">
-        <button 
-          onClick={onMenu} 
-          className="lg:hidden p-2 -ml-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-900 dark:text-zinc-100 transition-colors cursor-pointer" 
-          aria-label="Open menu"
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-bg/85 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+      <IconButton label="Open menu" onClick={onMenu} className="-ml-2 lg:hidden">
+        <MenuIcon />
+      </IconButton>
+
+      <div className="flex min-w-0 items-center gap-2 text-[13px]">
+        {cafeName && <span className="hidden truncate text-text-subtle sm:inline">{cafeName}</span>}
+        {cafeName && <span className="hidden text-border-strong sm:inline">/</span>}
+        <span className="truncate font-medium text-text">{section}</span>
+      </div>
+
+      <span
+        className="ml-1 inline-flex items-center gap-1.5 text-xs font-medium text-text-muted"
+        title={conn.tone === 'green' ? 'Live updates are on' : 'Live updates are not connected'}
+      >
+        <Dot tone={conn.tone} pulse={conn.pulse} />
+        {conn.label}
+      </span>
+
+      <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        <button
+          type="button"
+          onClick={onSearch}
+          className="hidden h-8 w-60 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-[13px] text-text-subtle shadow-hairline transition-colors hover:border-border-strong md:flex"
         >
-          <MenuIcon className="w-5 h-5" />
+          <Search className="size-3.5" />
+          <span className="flex-1 text-left">Search…</span>
+          <Kbd>Ctrl K</Kbd>
         </button>
-        <h1 className="text-base sm:text-lg font-bold text-zinc-800 dark:text-zinc-100 tracking-tight truncate">
-          {title}
-        </h1>
-        <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60', conn.text)}>
-          <span className={cn('w-2 h-2 rounded-full', conn.dot)} /> {conn.label}
-        </span>
-      </div>
-
-      {/* Global Search Pill (Like Eatiefy) */}
-      <div className="hidden md:flex items-center gap-2 bg-zinc-100/80 dark:bg-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 px-3.5 py-1.5 rounded-full text-xs text-zinc-500 w-72 lg:w-88 transition-all focus-within:border-zinc-400">
-        <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-        <span className="flex-1 text-[11px] font-medium truncate select-none">Search orders, tables, items...</span>
-        <kbd className="px-1.5 py-0.2 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[10px] font-mono font-bold text-zinc-400">Ctrl+K</kbd>
-      </div>
-
-      <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-        <span className="hidden xl:inline-flex items-center text-xs font-semibold text-zinc-600 dark:text-zinc-400 bg-zinc-100/80 dark:bg-zinc-800/70 border border-zinc-200/80 dark:border-zinc-700/60 px-3 py-1.5 rounded-xl tabular-nums">
-          {clock}
-        </span>
-        
-        <ThemeToggle />
-        
-        <Link
-          to="/restaurant/kitchen"
-          className="inline-flex items-center gap-2 h-9 px-3.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 text-xs font-medium shadow-xs transition-all active:scale-95 border border-zinc-700/40"
-        >
-          <ChefHat className="w-4 h-4" />
-          <span className="hidden sm:inline">Kitchen KDS</span>
-        </Link>
+        <IconButton label="Search" onClick={onSearch} className="md:hidden">
+          <Search />
+        </IconButton>
+        <Clock />
+        <ThemeButton />
+        <ButtonLink to="/restaurant/kitchen" size="md" className="hidden sm:inline-flex">
+          <ChefHat />
+          Kitchen display
+        </ButtonLink>
       </div>
     </header>
   );
 }
 
 export default PanelShell;
-

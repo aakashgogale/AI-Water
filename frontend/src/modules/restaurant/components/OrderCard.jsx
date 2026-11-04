@@ -1,13 +1,13 @@
 'use client';
 
 import * as React from 'react';
-import { Clock, AlertCircle, CheckCircle2, ChevronRight, User, Phone, Sparkles } from 'lucide-react';
-import { Button } from '@/shared/ui/button';
+import { Clock } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
 import { useTransitionOrder } from '../api/hooks';
-import { AGE_LATE_MIN, AGE_WARN_MIN, NEXT_STEP, isPaid, latestPayment, needsVerification, orderNo } from '../lib/order-flow';
+import { AGE_LATE_MIN, AGE_WARN_MIN, latestPayment, needsVerification, orderNo } from '../lib/order-flow';
+import { Button, PaymentStatusBadge } from './ui';
 
 /** Re-renders every 30s so ticket ages stay current without refetching. */
 export function useNow(intervalMs = 30_000) {
@@ -27,167 +27,97 @@ export function stageAge(order, now) {
   return minutesSince(last, now);
 }
 
-export function OrderCard({
-  order,
-  now,
-  onOpen,
-  kitchen = false,
-}) {
+export function OrderCard({ order, now, onOpen, kitchen = false }) {
   const transition = useTransitionOrder();
   const age = minutesSince(order?.created_at, now);
-  const isLate = age >= AGE_LATE_MIN && !['served', 'awaiting_payment'].includes(order?.order_status);
+  const running = !['served', 'awaiting_payment'].includes(order?.order_status);
+  const ageTone = running && age >= AGE_LATE_MIN ? 'late' : running && age >= AGE_WARN_MIN ? 'warn' : 'ok';
   const isFresh = order?.order_status === 'new' && stageAge(order, now) < 2;
-
   const action = quickAction(order, kitchen);
 
   return (
     <article
       className={cn(
-        'group rounded-2xl border bg-white dark:bg-zinc-900 transition-all duration-150 overflow-hidden relative shadow-[0_2px_4px_rgba(0,0,0,0.03)] hover:shadow-md hover:border-zinc-300 dark:hover:border-zinc-700 select-none flex flex-col justify-between',
-        isFresh
-          ? 'ring-1 ring-zinc-900 dark:ring-white border-zinc-900 dark:border-white'
-          : 'border-zinc-200/90 dark:border-zinc-800'
+        'group rounded-lg border bg-surface shadow-hairline transition-colors',
+        isFresh ? 'border-tone-blue-line ring-1 ring-tone-blue/25' : 'border-border hover:border-border-strong'
       )}
     >
-      {/* Top Header Card */}
-      <button 
-        type="button" 
-        onClick={() => onOpen(order.id)} 
-        className={cn(
-          "block w-full text-left transition-colors cursor-pointer",
-          kitchen ? "p-4 pb-3" : "p-3.5 pb-2.5"
-        )}
+      <button
+        type="button"
+        onClick={() => onOpen(order.id)}
+        className={cn('block w-full text-left', kitchen ? 'p-4' : 'p-3')}
+        aria-label={`Open order for table ${order.table_number}`}
       >
-        {/* Ticket Header: Table Number & Status Pill */}
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className={cn(
-                "font-bold text-zinc-800 dark:text-zinc-100 tracking-tight",
-                kitchen ? "text-base sm:text-lg" : "text-sm"
-              )}>
-                Table {order.table_number}
-              </span>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded border border-zinc-200/60 dark:border-zinc-700/60">
-                Dine-In
-              </span>
-            </div>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-medium truncate mt-0.5">
-              {order.customer_name ? `Guest: ${order.customer_name}` : 'Dine-In Guest'}
-            </p>
+            <p className={cn('font-semibold text-text', kitchen ? 'text-lg leading-6' : 'text-sm')}>Table {order.table_number}</p>
+            <p className="mt-0.5 truncate text-xs text-text-muted">{order.customer_name || 'Guest'}</p>
           </div>
-
-          {/* Right: Order ID & Time Elapsed */}
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-mono text-xs font-bold text-zinc-400 dark:text-zinc-500">{orderNo(order.id)}</span>
-              <span
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold tabular-nums border',
-                  isLate 
-                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800' 
-                    : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 border-zinc-200 dark:border-zinc-700'
-                )}
-              >
-                <Clock className="w-3 h-3" />
-                <span>{age}m</span>
-              </span>
-            </div>
+          <div className="flex shrink-0 flex-col items-end gap-0.5">
+            <span className="font-mono text-[11px] text-text-subtle">{order.order_no || orderNo(order.id)}</span>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1 text-xs font-medium tabular-nums',
+                ageTone === 'late' ? 'text-tone-red-fg' : ageTone === 'warn' ? 'text-tone-amber-fg' : 'text-text-subtle'
+              )}
+              title={`Placed ${age} minute${age === 1 ? '' : 's'} ago`}
+            >
+              <Clock className="size-3" />
+              {age}m
+            </span>
           </div>
         </div>
 
-        {/* Food Items List (Clean Receipt Style) */}
-        <ul className={cn(
-          'mt-2.5 space-y-2 border-t border-zinc-100 dark:border-zinc-800 pt-2',
-          kitchen ? 'text-sm sm:text-base' : 'text-xs'
-        )}>
+        <ul className={cn('mt-3 space-y-1.5 border-t border-border pt-3', kitchen ? 'text-[15px]' : 'text-[13px]')}>
           {(order.items ?? []).map((item, i) => {
             const addOns = item.selected_add_ons ?? item.add_ons ?? [];
             const note = item.special_instructions ?? item.notes;
-            const itemId = item.item_id || item.id || `item_${i}`;
             return (
-              <li key={`${itemId}-${i}`} className="space-y-0.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-1.5 min-w-0">
-                    <span className="font-bold text-zinc-800 dark:text-zinc-200 tabular-nums shrink-0">
-                      {item.quantity}×
-                    </span>
-                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">
-                      {item.name}
-                    </span>
-                  </div>
+              <li key={`${item.item_id || item.id || 'item'}-${i}`}>
+                <div className="flex items-baseline gap-2">
+                  <span className="w-5 shrink-0 font-medium tabular-nums text-text-muted">{item.quantity}×</span>
+                  <span className="min-w-0 flex-1 text-text">{item.name}</span>
                 </div>
-
                 {addOns.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pl-4">
-                    {addOns.map((a, idx) => (
-                      <span key={`${a.name || a}-${idx}`} className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                        + {a.name || a}
-                      </span>
-                    ))}
-                  </div>
+                  <p className="pl-7 text-xs text-text-subtle">{addOns.map((a) => `+ ${a.name || a}`).join('  ')}</p>
                 )}
-
                 {note && (
-                  <div className="pl-4 pt-0.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-700 dark:text-zinc-300 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-1.5 py-0.5 font-medium italic">
-                      “{note}”
-                    </span>
-                  </div>
+                  <p className="ml-7 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 text-xs text-tone-amber-fg">{note}</p>
                 )}
               </li>
             );
           })}
         </ul>
 
-        {/* Order-level special instruction */}
         {order.special_instructions && (
-          <div className="mt-2 rounded bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 px-2 py-1 flex items-center gap-1.5 text-xs text-amber-900 dark:text-amber-200">
-            <span className="font-bold text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400">Note:</span>
-            <span className="truncate font-medium">{order.special_instructions}</span>
-          </div>
+          <p className="mt-2.5 rounded-md bg-tone-amber-soft px-2 py-1.5 text-xs text-tone-amber-fg">
+            <span className="font-medium">Note</span> · {order.special_instructions}
+          </p>
         )}
 
-        {/* Footer: Price + Payment Status (Hidden in Kitchen view) */}
         {!kitchen && (
-          <div className="mt-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
-            <span className={cn(
-              'inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border',
-              isPaid(order)
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800'
-                : 'bg-zinc-100 text-zinc-700 border-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700'
-            )}>
-              <span className={cn('w-1.5 h-1.5 rounded-full', isPaid(order) ? 'bg-emerald-500' : 'bg-zinc-400')} />
-              {isPaid(order) ? 'Paid' : 'Unpaid'}
-            </span>
-            <span className="text-sm font-semibold tabular-nums text-zinc-800 dark:text-zinc-100">
-              {formatCurrency(order.total_paise)}
-            </span>
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3">
+            <PaymentStatusBadge status={order.payment_status} />
+            <span className="text-sm font-semibold tabular-nums text-text">{formatCurrency(order.total_paise)}</span>
           </div>
         )}
 
-        {needsVerification(order) && !kitchen && (
-          <div className="mt-2 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 font-mono font-medium flex items-center justify-between">
-            <span className="text-[10px] uppercase tracking-wider font-medium text-zinc-500 dark:text-zinc-400">Verify UTR</span>
-            <span className="tracking-wider">{latestPayment(order)?.utr ?? 'Pending'}</span>
+        {!kitchen && needsVerification(order) && (
+          <div className="mt-2 flex items-center justify-between rounded-md bg-surface-alt px-2.5 py-1.5 text-xs">
+            <span className="text-text-muted">UTR</span>
+            <span className="font-mono tracking-wide text-text">{latestPayment(order)?.utr ?? '—'}</span>
           </div>
         )}
       </button>
 
-      {/* Quick Action Button */}
       {action && (
-        <div className={cn("p-3 pt-0", kitchen && "p-3.5 pt-0")}>
+        <div className={cn(kitchen ? 'px-4 pb-4' : 'px-3 pb-3')}>
           <Button
-            size={kitchen ? 'lg' : 'sm'}
+            variant={action.kind === 'move' ? 'primary' : 'secondary'}
+            size={kitchen ? 'xl' : 'md'}
             fullWidth
-            isLoading={transition.isPending}
-            onClick={() =>
-              action.kind === 'open' ? onOpen(order.id) : transition.mutate({ orderId: order.id, to: action.to })
-            }
-            className={cn(
-              "rounded-xl font-medium shadow-xs active:scale-[0.98] transition-all tracking-tight bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white border border-zinc-700/40",
-              kitchen ? "py-3 text-sm" : "py-2 text-xs"
-            )}
+            loading={transition.isPending}
+            onClick={() => (action.kind === 'open' ? onOpen(order.id) : transition.mutate({ orderId: order.id, to: action.to }))}
           >
             {action.label}
           </Button>
@@ -198,28 +128,25 @@ export function OrderCard({
 }
 
 function quickAction(order, kitchen) {
-  if (order.order_status === 'awaiting_payment') {
-    if (kitchen) return null;
-    return needsVerification(order)
-      ? { kind: 'open', label: 'Verify UTR Payment →' }
-      : { kind: 'open', label: 'Collect Cash / UPI →' };
+  switch (order.order_status) {
+    case 'awaiting_payment':
+      if (kitchen) return null;
+      return { kind: 'open', label: needsVerification(order) ? 'Verify payment' : 'Collect payment' };
+    case 'new':
+      return { kind: 'move', label: 'Accept order', to: 'preparing' };
+    case 'preparing':
+      return { kind: 'move', label: 'Mark ready', to: 'ready' };
+    case 'ready':
+      return { kind: 'move', label: 'Mark served', to: 'served' };
+    case 'served':
+      if (kitchen) return null;
+      if (order.payment_status !== 'paid' && order.payment_status !== 'verified') {
+        return { kind: 'open', label: `Collect ${formatCurrency(order.total_paise)}` };
+      }
+      return { kind: 'move', label: 'Close order', to: 'completed' };
+    default:
+      return null;
   }
-  if (order.order_status === 'new') {
-    return { kind: 'move', label: 'Accept & Start Cooking →', to: 'preparing' };
-  }
-  if (order.order_status === 'preparing') {
-    return { kind: 'move', label: 'Mark Food as Ready ✓', to: 'ready' };
-  }
-  if (order.order_status === 'ready') {
-    return { kind: 'move', label: 'Delivered to Table ✓', to: 'served' };
-  }
-  if (order.order_status === 'served') {
-    if (kitchen) return null;
-    if (!isPaid(order)) return { kind: 'open', label: `Collect ${formatCurrency(order.total_paise)} Bill` };
-    return { kind: 'move', label: 'Complete & Close Ticket ✓', to: 'completed' };
-  }
-  return null;
 }
 
 export default OrderCard;
-

@@ -16,9 +16,10 @@ export const ORDER_STATUS_META = {
   expired: { label: 'Expired', tone: 'neutral' },
 };
 
+// Amber means "someone must act"; an unpaid pay-at-counter order is normal, so it stays neutral.
 export const PAYMENT_STATUS_META = {
-  unpaid: { label: 'Unpaid', tone: 'warning' },
-  submitted: { label: 'UTR to verify', tone: 'info' },
+  unpaid: { label: 'Unpaid', tone: 'neutral' },
+  submitted: { label: 'UTR to verify', tone: 'warning' },
   verified: { label: 'Paid (UPI)', tone: 'success' },
   paid: { label: 'Paid', tone: 'success' },
   rejected: { label: 'Payment rejected', tone: 'danger' },

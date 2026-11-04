@@ -15,11 +15,12 @@ export function PanelGate({ children }) {
 
   if (!hydrated) {
     return (
-      <div className="min-h-dvh flex items-center justify-center text-sm text-zinc-500">Loading panel…</div>
+      <div className="flex min-h-dvh items-center justify-center bg-bg text-[13px] text-text-subtle">Loading…</div>
     );
   }
 
-  if (!session) {
+  // A platform admin session left over from before the panels were split is not a restaurant login.
+  if (!session || session.role === 'platform_admin') {
     return <Navigate to="/restaurant/login" replace />;
   }
 

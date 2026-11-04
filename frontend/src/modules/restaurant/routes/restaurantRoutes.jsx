@@ -7,7 +7,10 @@ import { PanelShell } from '../components/PanelShell';
 import { LiveOrdersView } from '../views/LiveOrdersView';
 import { KitchenView } from '../views/KitchenView';
 import { TablesView } from '../views/TablesView';
-import { MenuView } from '../views/MenuView';
+import { HubMenuView } from '../views/menu/HubMenuView';
+import { ItemDetailsView } from '../views/menu/ItemDetailsView';
+import { MenuCategoriesView } from '../views/menu/MenuCategoriesView';
+import { MenuImportReviewView, MenuImportUploadView } from '../views/menu/MenuImportView';
 import { CallsView } from '../views/CallsView';
 import { PaymentsView } from '../views/PaymentsView';
 import { HistoryView } from '../views/HistoryView';
@@ -24,9 +27,9 @@ function RestaurantPanelLayout() {
     <PanelGate>
       <PanelShell>
         <Suspense fallback={
-          <div className="py-20 flex flex-col items-center justify-center text-center">
-            <div className="w-8 h-8 rounded-full border-2 border-zinc-300 border-t-zinc-900 dark:border-zinc-700 dark:border-t-white animate-spin mb-3" />
-            <p className="text-xs font-semibold text-zinc-400">Loading section…</p>
+          <div className="flex items-center justify-center gap-2 py-24 text-[13px] text-text-subtle">
+            <span className="size-4 animate-spin rounded-full border-2 border-border border-t-text-muted" aria-hidden="true" />
+            Loading…
           </div>
         }>
           <Outlet />
@@ -48,7 +51,11 @@ export const restaurantRoutes = (
       <Route path="orders" element={<LiveOrdersView />} />
       <Route path="kitchen" element={<KitchenView />} />
       <Route path="tables" element={<TablesView />} />
-      <Route path="menu" element={<MenuView />} />
+      <Route path="menu" element={<HubMenuView />} />
+      <Route path="menu/item/:id" element={<ItemDetailsView />} />
+      <Route path="menu/categories" element={<MenuCategoriesView />} />
+      <Route path="menu/import" element={<MenuImportUploadView />} />
+      <Route path="menu/import/:id" element={<MenuImportReviewView />} />
       <Route path="web-design" element={<StorefrontDesignerView />} />
       <Route path="designer" element={<Navigate to="/restaurant/web-design" replace />} />
       <Route path="storefront" element={<Navigate to="/restaurant/web-design" replace />} />
