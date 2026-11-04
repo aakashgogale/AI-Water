@@ -46,6 +46,8 @@ async def get_public_menu(
         "tagline": cafe.get("tagline"),
         "storefront": public_storefront(cafe),
         "charges": public_charges(cafe),
+        # Pay-by-UPI needs the restaurant's UPI ID; without one the diner is not offered UPI.
+        "payments": {"upi": bool((cafe.get("upi_id") or "").strip())},
         "categories": [normalize_doc_id(c) for c in categories],
         "items": [normalize_public_item(i) for i in items],
         "deals": [normalize_doc_id(d) for d in deals],

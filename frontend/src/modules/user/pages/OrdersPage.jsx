@@ -7,6 +7,7 @@ import { BottomNav } from '../components/BottomNav';
 import { Button } from '@/shared/components/Button';
 import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
+import { UpiPay } from '../components/UpiPay';
 
 const ACTIVE_POLL_MS = 5_000;
 const IDLE_POLL_MS = 15_000;
@@ -207,7 +208,17 @@ export function OrdersPage() {
                       <p className="text-[11px] font-semibold text-zinc-500">{PAYMENT_LABEL[ord.paymentStatus]}</p>
                     )}
 
-                    {needsPayment(ord) && ord.trackingToken && (
+                    {needsPayment(ord) && ord.trackingToken && ord.upi && (
+                      <div className="space-y-2.5 rounded-xl border border-zinc-200 p-3">
+                        <p className="text-xs text-zinc-700">
+                          Pay <strong className="text-zinc-950">{formatCurrency(ord.totalAmount)}</strong> to {ord.upi.name}
+                        </p>
+                        <UpiPay order={ord} onSubmitted={setOrders} />
+                      </div>
+                    )}
+
+                    {/* Older orders saved before the payee was sent: reference only */}
+                    {needsPayment(ord) && ord.trackingToken && !ord.upi && (
                       <div className="space-y-1.5 rounded-xl bg-zinc-50 p-3">
                         <label className="text-[11px] font-semibold text-zinc-700 block" htmlFor={`utr-${ord.id}`}>
                           Paid by UPI? Enter the reference (UTR) so staff can confirm.

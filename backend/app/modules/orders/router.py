@@ -93,9 +93,10 @@ def get_order_service(db=Depends(get_database)) -> OrderService:
     )
 
 
-def public_order_payload(order: Dict[str, Any], cafe_name: Optional[str] = None) -> Dict[str, Any]:
+def public_order_payload(order: Dict[str, Any], cafe: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     order_status = order.get("order_status", "new")
-    return {
+    cafe_name = cafe.get("name") if cafe else None
+    payload = {
         "id": str(order["_id"]),
         "orderId": order.get("order_no") or make_order_no(order["_id"]),
         "status": STATUS_LABELS.get(order_status, order_status),
@@ -114,6 +115,13 @@ def public_order_payload(order: Dict[str, Any], cafe_name: Optional[str] = None)
         "updatedAt": order.get("updated_at"),
         "cafeName": cafe_name,
     }
+    # Who to pay, for a UPI order still waiting for payment: the diner's UPI app opens with this payee.
+    if (
+        cafe and cafe.get("upi_id") and order.get("payment_method") == "manual_upi"
+        and order.get("payment_status") in ("unpaid", "rejected")
+    ):
+        payload["upi"] = {"payee": cafe["upi_id"], "name": cafe_name or "Restaurant"}
+    return payload
 
 
 # ----------------------------------------------------------------------------- customer (QR session)
@@ -512,7 +520,7 @@ async def create_public_table_order(
             data={"order_id": str(order_id), "table_number": order_doc["table_number"], "utr": utr, "amount_paise": order_doc["total_paise"]},
         )
 
-    payload = public_order_payload(order_doc, cafe.get("name"))
+    payload = public_order_payload(order_doc, cafe)
     payload["trackingToken"] = order_doc["public_token"]
     return payload
 
@@ -536,7 +544,7 @@ async def track_public_order(
     """Live status for the diner's own order; the unguessable tracking token acts as the credential."""
     order = await _load_public_order(db, order_id, token)
     cafe = await CafeRepository(db).get_by_id(order["cafe_id"])
-    return public_order_payload(order, cafe.get("name") if cafe else None)
+    return public_order_payload(order, cafe)
 
 
 @router.post("/public/orders/{order_id}/payment-submission", dependencies=[Depends(public_write_rate_limit)])

@@ -344,3 +344,24 @@ async def test_veg_non_veg_and_egg_follow_the_panel_rule(client, world):
     assert (items["Egg Roll"]["foodType"], items["Egg Roll"]["isVeg"]) == ("egg", False)
     assert (items["Chicken Roll"]["foodType"], items["Chicken Roll"]["isVeg"]) == ("non-veg", False)
     assert items["Jain Bowl"]["foodType"] == "veg"
+
+
+@pytest.mark.asyncio
+async def test_upi_orders_tell_the_diner_whom_to_pay(client, world):
+    db = world["db"]
+    assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": True}
+
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])
+    upi = (await client.post("/v1/public/orders", json=order_payload(item, payment_method="upi"))).json()
+    assert upi["upi"] == {"payee": "cafe@upi", "name": upi["cafeName"]}
+    tracked = (await client.get(f"/v1/public/orders/{upi['id']}", params={"token": upi["trackingToken"]})).json()
+    assert tracked["upi"]["payee"] == "cafe@upi"
+
+    # once a reference is sent, or for counter orders, there is nothing to pay by UPI
+    paid = await client.post(f"/v1/public/orders/{upi['id']}/payment-submission", json={"token": upi["trackingToken"], "utr": "UTR123456"})
+    assert paid.status_code == 200 and "upi" not in paid.json()
+    assert "upi" not in (await client.post("/v1/public/orders", json=order_payload(item))).json()
+
+    # a restaurant without a UPI ID is not offered as UPI
+    await db.cafes.update_one({"slug": "cafe-alpha"}, {"$set": {"upi_id": ""}})
+    assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": False}

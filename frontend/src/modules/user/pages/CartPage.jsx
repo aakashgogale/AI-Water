@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, Smartphone, ShieldCheck, AlertCircle, Tag, Receipt } from 'lucide-react';
+import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
 import { MealSuggestions } from '../components/MealSuggestions';
+import { BrandLogo, UpiBadge } from '../components/PaymentLogos';
+import { UpiPay } from '../components/UpiPay';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
@@ -22,6 +24,44 @@ function BillRow({ label, value, className = 'text-zinc-600' }) {
       <dt>{label}</dt>
       <dd className="tabular-nums">{value}</dd>
     </div>
+  );
+}
+
+function PayGroup({ title, children }) {
+  return (
+    // min-w-0: a fieldset otherwise refuses to shrink below its content and pushes the radio off screen
+    <fieldset className="min-w-0">
+      <legend className="mb-1.5 text-xs font-medium text-zinc-500">{title}</legend>
+      <div className="rounded-2xl border border-zinc-200 divide-y divide-zinc-100 overflow-hidden">{children}</div>
+    </fieldset>
+  );
+}
+
+/** One way to pay: icon, name, hint, the brands it covers, and a radio. */
+function PayOption({ id, selected, onSelect, icon, title, hint, logos = [] }) {
+  const checked = selected === id;
+  return (
+    <label className={`flex items-center gap-3 px-3.5 py-3 cursor-pointer transition-colors ${checked ? 'bg-zinc-50' : 'bg-white hover:bg-zinc-50/60'}`}>
+      <input type="radio" name="payment-method" value={id} checked={checked} onChange={() => onSelect(id)} className="sr-only" />
+      <span className="w-9 h-9 shrink-0 rounded-lg border border-zinc-100 bg-white flex items-center justify-center">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-zinc-900">{title}</span>
+        <span className="block text-xs text-zinc-500 truncate">{hint}</span>
+      </span>
+      {logos.length > 0 && (
+        <span className="flex items-center gap-1.5" aria-hidden="true">
+          {logos.map((brand) => (
+            <BrandLogo key={brand} brand={brand} className="w-4 h-4" />
+          ))}
+        </span>
+      )}
+      <span
+        aria-hidden="true"
+        className={`w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center ${checked ? 'border-zinc-900' : 'border-zinc-300'}`}
+      >
+        {checked && <span className="w-2.5 h-2.5 rounded-full bg-zinc-900" />}
+      </span>
+    </label>
   );
 }
 
@@ -52,7 +92,8 @@ export function CartPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [orderError, setOrderError] = useState('');
-  const [utr, setUtr] = useState('');
+  const [upiAvailable, setUpiAvailable] = useState(true); // false when the restaurant has no UPI ID
+  const [upiSent, setUpiSent] = useState(false);
   const [orderingPaused, setOrderingPaused] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
@@ -84,6 +125,7 @@ export function CartPage() {
       .then((menu) => {
         setDeals(menu.deals || []);
         setCharges(menu.charges || { gstPercent: 0, serviceChargePercent: 0 });
+        setUpiAvailable(menu.payments?.upi !== false);
       })
       .catch(() => setDeals([]));
   }, []);
@@ -92,6 +134,7 @@ export function CartPage() {
   const estimatedDiscount = appliedDeal ? estimateDealDiscount(appliedDeal, cartTotal) : 0;
   const minShortfall = appliedDeal && estimatedDiscount === 0 ? Math.max(0, (appliedDeal.minOrder || 0) - cartTotal) : 0;
   const bill = estimateBill(cartTotal, estimatedDiscount, charges);
+  const method = paymentMethod === 'upi' && !upiAvailable ? 'counter' : paymentMethod;
   const noCharges = charges && !charges.gstPercent && !charges.serviceChargePercent;
   // Only send a code the server will accept; below the minimum it would be rejected.
   const dealCodeToSend = appliedDeal && estimatedDiscount > 0 ? appliedDeal.code : undefined;
@@ -141,15 +184,14 @@ export function CartPage() {
         guestName: session.guestName || 'Guest',
         phone: session.phone,
         items,
-        paymentMethod,
-        utr: paymentMethod === 'upi' ? utr.trim() : '',
+        paymentMethod: method,
         cafeSlug: session.cafeId,
         specialInstructions: buildDietNote(session.dietaryPreferences),
         marketingConsent: hasValidPhone ? marketingConsent : undefined,
         dealCode: dealCodeToSend,
       });
       clearCart();
-      setUtr('');
+      setUpiSent(false);
       setPaymentModalOpen(false);
       setOrderSuccess(placed);
     } catch (e) {
@@ -385,108 +427,49 @@ export function CartPage() {
         </div>
       </Modal>
 
-      {/* Payment Selection & Checkout Modal */}
-      <Modal
-        isOpen={paymentModalOpen}
-        onClose={() => setPaymentModalOpen(false)}
-        title="Complete Payment"
-      >
+      {/* Payment: choose how to pay, then place the order. UPI is paid in the next step, once the order exists. */}
+      <Modal isOpen={paymentModalOpen} onClose={() => setPaymentModalOpen(false)} title="Payment">
         <div className="space-y-4">
-          <dl className="bg-zinc-50 p-3 rounded-xl space-y-1.5 text-xs">
-            <BillRow label="Item total" value={money(bill.subtotal)} />
-            {bill.discount > 0 && (
-              <BillRow label={`Discount (${appliedDeal.code})`} value={`−${money(bill.discount)}`} className="text-emerald-700 font-semibold" />
-            )}
-            {bill.gst + bill.service > 0 && <BillRow label="Taxes & charges" value={money(bill.gst + bill.service)} />}
-            <BillRow
-              label="To pay"
-              value={money(bill.total)}
-              className="border-t border-zinc-200 pt-1.5 text-sm font-extrabold text-zinc-950"
-            />
-          </dl>
-
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-zinc-700 block">
-              Select Payment Method:
-            </label>
-
-            {/* UPI Option */}
-            <div
-              onClick={() => setPaymentMethod('upi')}
-              className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                paymentMethod === 'upi'
-                  ? 'border-zinc-900 bg-zinc-900/5'
-                  : 'border-zinc-200 hover:bg-zinc-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Smartphone className="w-4 h-4 text-zinc-700" />
-                <div>
-                  <span className="text-xs font-bold block text-zinc-900">UPI</span>
-                  <span className="text-[10px] text-zinc-500">GPay, PhonePe, Paytm. Staff confirm your payment</span>
-                </div>
-              </div>
-              <input type="radio" checked={paymentMethod === 'upi'} readOnly />
-            </div>
-
-            {/* Card Option */}
-            <div
-              onClick={() => setPaymentMethod('card')}
-              className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                paymentMethod === 'card'
-                  ? 'border-zinc-900 bg-zinc-900/5'
-                  : 'border-zinc-200 hover:bg-zinc-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <CreditCard className="w-4 h-4 text-zinc-700" />
-                <div>
-                  <span className="text-xs font-bold block text-zinc-900">Card</span>
-                  <span className="text-[10px] text-zinc-500">Pay by card at the counter</span>
-                </div>
-              </div>
-              <input type="radio" checked={paymentMethod === 'card'} readOnly />
-            </div>
-
-            {/* Pay at Counter Option */}
-            <div
-              onClick={() => setPaymentMethod('counter')}
-              className={`p-3 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                paymentMethod === 'counter'
-                  ? 'border-zinc-900 bg-zinc-900/5'
-                  : 'border-zinc-200 hover:bg-zinc-50'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Banknote className="w-4 h-4 text-zinc-700" />
-                <div>
-                  <span className="text-xs font-bold block text-zinc-900">Pay at Counter (Cash)</span>
-                  <span className="text-[10px] text-zinc-500">Pay after meal at billing counter</span>
-                </div>
-              </div>
-              <input type="radio" checked={paymentMethod === 'counter'} readOnly />
-            </div>
+          <div className="flex items-center justify-between rounded-xl bg-zinc-50 px-3.5 py-3">
+            <span className="text-sm text-zinc-600">To pay</span>
+            <span className="text-lg font-bold text-zinc-950 tabular-nums">{money(bill.total)}</span>
           </div>
 
-          {paymentMethod === 'upi' && (
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-zinc-700 block" htmlFor="utr">
-                UPI reference (UTR), optional
-              </label>
-              <input
-                id="utr"
-                value={utr}
-                onChange={(e) => setUtr(e.target.value)}
-                placeholder="12-digit reference after you pay"
-                maxLength={22}
-                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+          {upiAvailable && (
+            <PayGroup title="Pay now">
+              <PayOption
+                id="upi"
+                selected={method}
+                onSelect={setPaymentMethod}
+                icon={<UpiBadge className="h-5" />}
+                title="UPI"
+                hint="Any UPI app"
+                logos={['gpay', 'phonepe', 'paytm']}
               />
-              <span className="text-[10px] text-zinc-400 block">You can also add it later from Your Orders.</span>
-            </div>
+            </PayGroup>
           )}
+          <PayGroup title="Pay at the counter">
+            <PayOption
+              id="card"
+              selected={method}
+              onSelect={setPaymentMethod}
+              icon={<CreditCard className="w-[18px] h-[18px] text-zinc-700" />}
+              title="Card"
+              hint="Debit or credit card"
+              logos={['visa', 'mastercard']}
+            />
+            <PayOption
+              id="counter"
+              selected={method}
+              onSelect={setPaymentMethod}
+              icon={<Banknote className="w-[18px] h-[18px] text-zinc-700" />}
+              title="Cash"
+              hint="Pay at the billing counter"
+            />
+          </PayGroup>
 
           {hasValidPhone && (
-            <label className="flex items-start gap-2.5 rounded-xl border border-zinc-200 p-3 text-[11px] leading-relaxed text-zinc-600 cursor-pointer">
+            <label className="flex items-start gap-2.5 text-xs leading-relaxed text-zinc-500 cursor-pointer">
               <input
                 type="checkbox"
                 checked={marketingConsent}
@@ -494,83 +477,78 @@ export function CartPage() {
                 className="mt-0.5 h-4 w-4 shrink-0 accent-zinc-900"
               />
               <span>
-                I agree to receive offers and updates from <strong className="text-zinc-800">{session.cafeName || 'this restaurant'}</strong> on{' '}
-                <strong className="text-zinc-800">{phoneDigits.slice(-10)}</strong>. You can withdraw any time. This is optional and does not affect your order.
+                Send me offers from <strong className="font-semibold text-zinc-700">{session.cafeName || 'this restaurant'}</strong> on{' '}
+                {phoneDigits.slice(-10)}. Optional, and you can stop any time.
               </span>
             </label>
           )}
 
           {orderError && (
-            <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-700">
+            <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{orderError}</span>
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-400 justify-center pt-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Your order goes straight to the kitchen</span>
-          </div>
-
-          <Button
-            variant="primary"
-            size="full"
-            isLoading={isProcessing}
-            onClick={handleConfirmOrder}
-            className="rounded-full font-bold"
-          >
-            {paymentMethod === 'counter' ? 'Place Order & Pay at Counter' : 'Place Order'}
+          <Button variant="primary" size="full" isLoading={isProcessing} onClick={handleConfirmOrder} className="rounded-full font-bold">
+            {method === 'upi' ? `Place order & pay ${money(bill.total)}` : 'Place order'}
           </Button>
+          <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+            Your order goes straight to the kitchen
+          </p>
         </div>
       </Modal>
 
-      {/* Order Confirmed Success Modal */}
+      {/* Order placed; a UPI order is paid right here */}
       <Modal
         isOpen={Boolean(orderSuccess)}
         onClose={() => {
           setOrderSuccess(null);
           navigate('/user/orders');
         }}
-        title="Order Received!"
+        title="Order placed"
       >
-        <div className="text-center space-y-4 py-2">
-          <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-8 h-8 stroke-[2.5]" />
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-zinc-900">
-              Your order has reached the kitchen
-            </h3>
-            <p className="text-xs text-zinc-500 mt-1">
-              Order ID: <strong className="text-zinc-800">{orderSuccess?.orderId}</strong>
-            </p>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Directly delivering to <strong className="text-zinc-800">Table {orderSuccess?.tableNumber}</strong>
-            </p>
-            {orderSuccess?.discount > 0 && (
-              <p className="text-xs text-emerald-700 mt-0.5">
-                Discount{orderSuccess.dealCode ? ` (${orderSuccess.dealCode})` : ''}:{' '}
-                <strong>−{money(orderSuccess.discount)}</strong>
+        <div className="space-y-4 pt-1">
+          <div className="flex items-center gap-3">
+            <span className="w-11 h-11 shrink-0 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center">
+              <CheckCircle2 className="w-6 h-6 stroke-[2.5]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-zinc-900">Sent to the kitchen</p>
+              <p className="text-xs text-zinc-500">
+                {orderSuccess?.orderId} · Table {orderSuccess?.tableNumber}
+                {orderSuccess?.discount > 0 && ` · saved ${money(orderSuccess.discount)}`}
               </p>
-            )}
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Total to pay: <strong className="text-zinc-800">{money(orderSuccess?.totalAmount)}</strong>
-            </p>
+            </div>
           </div>
 
-          <div className="pt-2">
-            <Button
-              variant="primary"
-              size="full"
-              className="rounded-full"
-              onClick={() => {
-                setOrderSuccess(null);
-                navigate('/user/orders');
-              }}
-            >
-              Track Live Order Status
-            </Button>
-          </div>
+          {orderSuccess?.upi && !upiSent ? (
+            <div className="space-y-3 border-t border-zinc-100 pt-4">
+              <p className="text-sm text-zinc-700">
+                Pay <strong className="text-zinc-950">{money(orderSuccess.totalAmount)}</strong> to {orderSuccess.upi.name}
+              </p>
+              <UpiPay order={orderSuccess} onSubmitted={() => setUpiSent(true)} />
+            </div>
+          ) : (
+            <p className="rounded-xl bg-zinc-50 px-3.5 py-3 text-sm text-zinc-600">
+              {upiSent
+                ? 'Payment reference sent. The staff will confirm it shortly.'
+                : `To pay: ${money(orderSuccess?.totalAmount)}${orderSuccess?.paymentMethod === 'card' ? ' by card' : ''} at the counter.`}
+            </p>
+          )}
+
+          <Button
+            variant={orderSuccess?.upi && !upiSent ? 'secondary' : 'primary'}
+            size="full"
+            className="rounded-full"
+            onClick={() => {
+              setOrderSuccess(null);
+              navigate('/user/orders');
+            }}
+          >
+            {orderSuccess?.upi && !upiSent ? 'Pay later from Your Orders' : 'Track your order'}
+          </Button>
         </div>
       </Modal>
     </div>

@@ -136,6 +136,27 @@ export function buildDietNote(prefIds = []) {
   return labels.length ? `Diet: ${labels.join(', ')}` : '';
 }
 
+const UPI_APPS = {
+  // App links open that app's pay screen with everything filled in; upi:// lets the phone offer any UPI app.
+  gpay: () => (/iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'gpay://upi/pay' : 'tez://upi/pay'),
+  phonepe: () => 'phonepe://pay',
+  paytm: () => 'paytmmp://pay',
+  any: () => 'upi://pay',
+};
+
+/** Link that opens a UPI app to pay this order: payee, amount and the order number as the note. */
+export function upiPayLink(app, order) {
+  const params = {
+    pa: order.upi.payee,
+    pn: order.upi.name,
+    am: Number(order.totalAmount || 0).toFixed(2),
+    cu: 'INR',
+    tn: `Order ${order.orderId}`,
+  };
+  const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  return `${(UPI_APPS[app] || UPI_APPS.any)()}?${query}`;
+}
+
 /** "veg", "egg" or "non-veg" for any dish, including demo dishes that only say isVeg. */
 export function foodTypeOf(item) {
   return item?.foodType || (item?.isVeg === false ? 'non-veg' : 'veg');
@@ -182,6 +203,7 @@ export function mapPublicMenu(data) {
     cafeName: data.cafe_name,
     tagline: data.tagline || '',
     storefront: mapStorefront(data.storefront),
+    payments: { upi: data.payments?.upi !== false },
     charges: {
       gstPercent: Number(data.charges?.gst_percent) || 0,
       serviceChargePercent: Number(data.charges?.service_charge_percent) || 0,
@@ -261,6 +283,7 @@ function applyTracking(order, live) {
     paymentStatus: live.paymentStatus,
     paymentMethod: live.paymentMethod ?? order.paymentMethod,
     totalAmount: live.totalAmount,
+    upi: live.upi || null, // whom to pay while a UPI order is unpaid; gone once a reference is sent
     items: hasItems
       ? order.items
       : (live.items || []).map((i, idx) => ({ id: `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price })),
@@ -443,6 +466,7 @@ export const userApiService = {
       tableNumber: data.tableNumber,
       cafeName: data.cafeName,
       cafeSlug: slug,
+      upi: data.upi || null,
       createdAt: data.createdAt || new Date().toISOString(),
       // itemId: the dish, so "You ordered this before" suggestions can find it again.
       items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),

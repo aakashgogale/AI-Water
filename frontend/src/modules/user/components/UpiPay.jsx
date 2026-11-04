@@ -1,0 +1,100 @@
+import React, { useState } from 'react';
+import { Check, Copy } from 'lucide-react';
+import { Button } from '@/shared/components/Button';
+import { userApiService, upiPayLink } from '../services/userApiService';
+import { BrandLogo, UpiBadge } from './PaymentLogos';
+
+const APPS = [
+  { id: 'gpay', label: 'GPay' },
+  { id: 'phonepe', label: 'PhonePe' },
+  { id: 'paytm', label: 'Paytm' },
+  { id: 'any', label: 'Other UPI' },
+];
+
+/**
+ * Pay an unpaid UPI order: open a UPI app with the payee, amount and order number filled in, or copy the UPI ID,
+ * then send the payment reference (UTR) so the staff can confirm it. `order.upi` comes from the server.
+ */
+export function UpiPay({ order, onSubmitted }) {
+  const [utr, setUtr] = useState('');
+  const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  if (!order?.upi) return null;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(order.upi.payee);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // the UPI ID stays selectable on screen
+    }
+  };
+
+  const submit = async () => {
+    setSending(true);
+    setError('');
+    try {
+      const orders = await userApiService.submitPayment(order, utr.trim());
+      onSubmitted?.(orders);
+    } catch (err) {
+      setError(err.message || 'The reference could not be sent. Please try again.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 text-left">
+      <div className="grid grid-cols-4 gap-2">
+        {APPS.map((app) => (
+          <a
+            key={app.id}
+            href={upiPayLink(app.id, order)}
+            className="flex flex-col items-center gap-1.5 rounded-xl border border-zinc-200 bg-white py-2.5 hover:border-zinc-300 active:scale-[0.97] transition"
+          >
+            <span className="w-8 h-8 rounded-full bg-zinc-50 flex items-center justify-center">
+              {app.id === 'any' ? <UpiBadge /> : <BrandLogo brand={app.id} className="w-5 h-5" />}
+            </span>
+            <span className="text-[11px] font-semibold text-zinc-700">{app.label}</span>
+          </a>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-50 px-3 py-2">
+        <span className="min-w-0 text-xs text-zinc-500">
+          UPI ID <strong className="select-all font-semibold text-zinc-900">{order.upi.payee}</strong>
+        </span>
+        <button type="button" onClick={copy} className="shrink-0 flex items-center gap-1 text-xs font-semibold text-zinc-700 cursor-pointer">
+          {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+
+      <div className="space-y-1.5">
+        <label htmlFor={`utr-${order.id}`} className="block text-xs font-medium text-zinc-600">
+          Paid? Enter the 12-digit UTR from your UPI app so the staff can confirm it.
+        </label>
+        <div className="flex gap-2">
+          <input
+            id={`utr-${order.id}`}
+            value={utr}
+            onChange={(e) => setUtr(e.target.value.replace(/\s/g, ''))}
+            inputMode="numeric"
+            maxLength={22}
+            placeholder="UTR / reference no."
+            className="flex-1 min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+          />
+          <Button size="sm" variant="primary" onClick={submit} isLoading={sending} disabled={!utr.trim()} className="rounded-xl">
+            Send
+          </Button>
+        </div>
+        {error && <p role="alert" className="text-xs font-medium text-rose-600">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+export default UpiPay;
