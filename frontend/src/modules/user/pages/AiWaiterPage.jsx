@@ -95,6 +95,7 @@ export function AiWaiterPage() {
             onError: (message) => setError(message || GENERIC_ERROR),
           },
           controller.signal,
+          session.dietaryPreferences || [],
         );
       } catch (err) {
         if (err?.name !== 'AbortError') {
@@ -109,7 +110,7 @@ export function AiWaiterPage() {
         busyRef.current = false;
       }
     },
-    [messages],
+    [messages, session.dietaryPreferences],
   );
 
   const submitUtr = async () => {

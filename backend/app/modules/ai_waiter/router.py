@@ -22,6 +22,7 @@ router = APIRouter(prefix="/v1", tags=["AI Waiter Chatbot"])
 
 class ChatTurnRequest(BaseModel):
     messages: List[Dict[str, Any]] = Field(min_length=1, max_length=40, description="History of chat messages with role and content")
+    preferences: List[str] = Field(default_factory=list, max_length=10, description="Guest's diet choices, e.g. veg_only, jain, no_nuts")
 
 
 def get_ai_waiter_service(db=Depends(get_database)) -> AIWaiterService:
@@ -83,6 +84,7 @@ async def chat_turn(
         table_id=session.table_id,
         table_number=session.table_number,
         messages=data.messages,
+        preferences=data.preferences,
     )
 
     return EventSourceResponse(

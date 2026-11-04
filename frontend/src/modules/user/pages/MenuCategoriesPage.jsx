@@ -5,14 +5,14 @@ import { UserHeader } from '../components/UserHeader';
 import { CategoryPills } from '../components/CategoryPills';
 import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
-import { userApiService } from '../services/userApiService';
+import { userApiService, foodTypeOf } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { CartBar } from '../components/CartBar';
 import { useUserSession } from '../context/UserSessionContext';
 
 export function MenuCategoriesPage() {
-  const { session } = useUserSession();
+  const { session, setDietaryPreference } = useUserSession();
   const [searchParams, setSearchParams] = useSearchParams();
   const [menuCategories, setMenuCategories] = useState(() => userApiService.peekCategories() ?? []);
   const categories = menuCategories.length > 0 ? [{ id: 'all', label: 'All' }, ...menuCategories] : [];
@@ -23,8 +23,15 @@ export function MenuCategoriesPage() {
   const [activeCategory, setActiveCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [searchOpen, setSearchOpen] = useState(Boolean(initialSearch));
-  // Starts on Veg when the guest chose "Veg only" (welcome screen or Profile), like the home screen.
-  const [vegFilter, setVegFilter] = useState(() => (session.dietaryPreferences?.includes('veg_only') ? 'veg' : 'all')); // 'all', 'veg', 'non_veg'
+  // Pure Veg is the guest's Veg Mode (same switch as Home and Profile), so it holds on every screen;
+  // Non-Veg is just a way to browse this list.
+  const vegMode = session.dietaryPreferences?.includes('veg_only') ?? false;
+  const [nonVegOnly, setNonVegOnly] = useState(false);
+  const vegFilter = vegMode ? 'veg' : nonVegOnly ? 'non_veg' : 'all';
+  const setVegFilter = (filter) => {
+    setDietaryPreference('veg_only', filter === 'veg');
+    setNonVegOnly(filter === 'non_veg');
+  };
   // A menu already loaded (e.g. on Home) is drawn at once, and switching categories never shows a loader.
   const [items, setItems] = useState(() => userApiService.peekMenu(initialCategory, initialSearch) ?? []);
   const [loading, setLoading] = useState(() => !userApiService.peekMenu());
@@ -72,8 +79,8 @@ export function MenuCategoriesPage() {
   const categoryTitle = currentCategoryObj && activeCategory !== 'all' ? currentCategoryObj.label : 'Menu';
 
   const displayedItems = items.filter((item) => {
-    if (vegFilter === 'veg') return item.isVeg === true;
-    if (vegFilter === 'non_veg') return item.isVeg === false;
+    if (vegFilter === 'veg') return foodTypeOf(item) === 'veg';
+    if (vegFilter === 'non_veg') return foodTypeOf(item) !== 'veg'; // non-veg and egg dishes
     return true;
   });
 

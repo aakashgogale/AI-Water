@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Set
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.service import CartService
 from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
-from app.modules.menu.serializers import is_veg
+from app.modules.menu.serializers import food_type, is_veg
 from app.modules.orders.service import OrderService
 from app.modules.realtime.event_bus import EventBus
 from app.logging import logger
@@ -19,6 +19,7 @@ def _brief(item: Dict[str, Any], with_description: bool = True) -> Dict[str, Any
         "price_rupees": f"{item['price_paise'] / 100:.2f}",
         "category": item.get("category", ""),
         "veg": is_veg(item),
+        "food_type": food_type(item),
     }
     if with_description:
         brief["description"] = (item.get("description") or "")[:120]
@@ -164,7 +165,9 @@ class AIWaiterToolExecutor:
         order_service: OrderService,
         cafe_repo: CafeRepository,
         event_bus: EventBus,
+        diet_note: str = "",
     ):
+        self.diet_note = diet_note  # the guest's diet/allergy choices, added to orders like the cart does
         self.cafe_id = cafe_id
         self.session_id = session_id
         self.table_id = table_id
@@ -218,7 +221,9 @@ class AIWaiterToolExecutor:
             if dietary_tag in ("veg", "vegetarian"):
                 return is_veg(item)
             if dietary_tag in ("non-veg", "nonveg", "non veg", "non-vegetarian"):
-                return not is_veg(item)
+                return food_type(item) == "non-veg"
+            if dietary_tag == "egg":
+                return food_type(item) == "egg"
             return not dietary_tag or dietary_tag in [t.lower() for t in item.get("dietary_tags", [])]
 
         # Words in any order, singular or plural ("veg burgers" finds "Veg Burger"); a category matches on any
@@ -362,7 +367,7 @@ class AIWaiterToolExecutor:
             session_id=self.session_id,
             table_id=self.table_id,
             table_number=self.table_number,
-            special_instructions=args.get("special_instructions"),
+            special_instructions="; ".join(filter(None, [str(args.get("special_instructions") or "").strip(), self.diet_note])) or None,
             customer_name=args.get("customer_name"),
             source="ai_waiter",
         )

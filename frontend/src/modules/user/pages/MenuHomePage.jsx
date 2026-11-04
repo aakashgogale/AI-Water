@@ -7,7 +7,7 @@ import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
 import { CartBar } from '../components/CartBar';
 import { useUserCart } from '../context/UserCartContext';
-import { userApiService, describeDeal, fetchPublicMenu } from '../services/userApiService';
+import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { useUserSession } from '../context/UserSessionContext';
@@ -57,11 +57,12 @@ export function MenuHomePage() {
   const items = menu?.items ?? [];
   const deals = menu?.deals ?? [];
   const announcement = storefront?.announcement || (deals.length > 0 ? describeDeal(deals[0]) : '');
-  const visible = isVegMode ? items.filter((item) => item.isVeg) : items;
+  const visible = isVegMode ? items.filter((item) => foodTypeOf(item) === 'veg') : items;
   const specials = showSpecials ? visible.filter((item) => item.isPopular) : [];
   const specialIds = new Set(specials.map((i) => i.id));
   const fromMenu = visible.filter((item) => !specialIds.has(item.id)).slice(0, 8);
-  const categories = (menu?.categories ?? []).filter((c) => items.some((i) => norm(i.category) === norm(c.label)));
+  // Only sections with something to show (in Veg Mode, a section of only non-veg dishes is left out).
+  const categories = (menu?.categories ?? []).filter((c) => visible.some((i) => norm(i.category) === norm(c.label)));
   const cafeName = menu?.cafeName || session.cafeName || '';
 
   const sectionHeader = (title, extra) => (

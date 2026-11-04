@@ -75,6 +75,14 @@ export function UserSessionProvider({ children }) {
     });
   };
 
+  /** Turns one choice on or off (e.g. Veg Mode from the menu's Pure Veg / All filter). */
+  const setDietaryPreference = (prefId, on) => {
+    setSession((prev) => {
+      const current = (prev.dietaryPreferences || []).filter((id) => id !== prefId);
+      return { ...prev, dietaryPreferences: on ? [...current, prefId] : current };
+    });
+  };
+
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
@@ -83,6 +91,7 @@ export function UserSessionProvider({ children }) {
     session,
     updateSession,
     toggleDietaryPreference,
+    setDietaryPreference,
     language,
     setLanguage,
     theme,
@@ -103,6 +112,7 @@ export function PreviewUserSessionProvider({ session, children }) {
     session: { ...EMPTY_SESSION, ...session, isPreview: true },
     updateSession: noop,
     toggleDietaryPreference: noop,
+    setDietaryPreference: noop,
     language: 'EN',
     setLanguage: noop,
     theme: 'light',

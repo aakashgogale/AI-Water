@@ -326,3 +326,21 @@ async def test_banner_link_reaches_diners_and_rejects_unsafe_links(client, world
 
     cleared = await client.patch("/v1/cafes/settings", json={"storefront": {"banner_link": "  "}}, headers=bearer(world["owner_a"]))
     assert cleared.json()["storefront"]["banner_link"] is None
+
+
+@pytest.mark.asyncio
+async def test_veg_non_veg_and_egg_follow_the_panel_rule(client, world):
+    db = world["db"]
+    base = {"cafe_id": world["cafe_a"], "category": "Quick Bites & Snacks", "price_paise": 10000, "status": "published",
+            "is_available": True, "description": ""}
+    await db.menu_items.insert_many([
+        {**base, "name": "No Tag Fries", "dietary_tags": []},  # the panel shows an untagged dish as Veg
+        {**base, "name": "Egg Roll", "dietary_tags": ["egg"]},
+        {**base, "name": "Chicken Roll", "dietary_tags": ["Non-Veg"]},
+        {**base, "name": "Jain Bowl", "dietary_tags": ["veg", "jain"]},
+    ])
+    items = {i["name"]: i for i in (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["items"]}
+    assert (items["No Tag Fries"]["foodType"], items["No Tag Fries"]["isVeg"]) == ("veg", True)
+    assert (items["Egg Roll"]["foodType"], items["Egg Roll"]["isVeg"]) == ("egg", False)
+    assert (items["Chicken Roll"]["foodType"], items["Chicken Roll"]["isVeg"]) == ("non-veg", False)
+    assert items["Jain Bowl"]["foodType"] == "veg"

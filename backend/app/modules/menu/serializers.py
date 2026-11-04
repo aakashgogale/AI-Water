@@ -30,15 +30,28 @@ def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     return item
 
 
+NON_VEG_TAGS = {"non-veg", "non_veg", "nonveg", "non veg"}
+
+
+def food_type(item: Dict[str, Any]) -> str:
+    """"veg", "egg" or "non-veg", the same rule as the restaurant panel: a dish is veg unless tagged otherwise."""
+    tags = {str(t).strip().lower() for t in item.get("dietary_tags") or []}
+    if tags & NON_VEG_TAGS:
+        return "non-veg"
+    if "egg" in tags:
+        return "egg"
+    return "veg"
+
+
 def is_veg(item: Dict[str, Any]) -> bool:
-    tags = {t.lower() for t in item.get("dietary_tags", [])}
-    return bool(tags & {"veg", "vegan", "jain"}) and "non-veg" not in tags
+    return food_type(item) == "veg"
 
 
 def normalize_public_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     item = normalize_item(doc)
     item["price"] = round(item.get("price_paise", 0) / 100, 2)
-    item["isVeg"] = is_veg(item)
+    item["foodType"] = food_type(item)
+    item["isVeg"] = item["foodType"] == "veg"
     item["isPopular"] = bool(item.get("is_promoted"))
     return item
 

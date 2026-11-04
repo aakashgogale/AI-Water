@@ -1,6 +1,6 @@
 import json
 import time
-from typing import Any, AsyncGenerator, Dict, List
+from typing import Any, AsyncGenerator, Dict, List, Optional
 import uuid
 from app.modules.ai_waiter.llm_client import LLMClient
 from app.modules.ai_waiter.tools import AI_WAITING_TOOLS, AIWaiterToolExecutor
@@ -10,6 +10,25 @@ from app.modules.menu.repository import DealRepository, MenuRepository, hidden_c
 from app.modules.orders.service import OrderService
 from app.modules.platform.service import get_platform_settings, record_ai_conversation
 from app.modules.realtime.event_bus import EventBus
+
+# The diner's choices on the welcome screen / Profile (DIETARY_PREFERENCES in the frontend): label for the
+# kitchen note, and how the waiter should treat it.
+PREFERENCES = {
+    "veg_only": ("Veg only", "Vegetarian only (Veg Mode is on): suggest and add only dishes with food_type \"veg\", never meat, fish or egg. If they ask for one, mention Veg Mode is on and ask before adding it."),
+    "eggless": ("Eggless", "No egg: avoid dishes with food_type \"egg\" and dishes that mention egg."),
+    "jain": ("Jain", "Jain: no onion, garlic or root vegetables. Suggest dishes that suit, and say the kitchen will confirm."),
+    "vegan": ("Vegan", "Vegan: no meat, egg, dairy or honey."),
+    "no_nuts": ("No nuts", "Nut allergy: check get_allergens before suggesting a dish, and tell them to confirm with the staff."),
+    "no_dairy": ("No dairy", "No dairy: check get_allergens before suggesting a dish."),
+    "no_gluten": ("No gluten", "No gluten: check get_allergens before suggesting a dish."),
+}
+
+
+def diet_note(preferences: List[str]) -> str:
+    """Same note the cart sends with an order ("Diet: Jain, No nuts"); Veg only filters the menu instead."""
+    labels = [PREFERENCES[p][0] for p in preferences if p in PREFERENCES and p != "veg_only"]
+    return f"Diet: {', '.join(labels)}" if labels else ""
+
 
 # What the diner sees while a tool runs.
 TOOL_LABELS = {
@@ -44,7 +63,7 @@ class AIWaiterService:
         self.event_bus = event_bus
         self.llm_client = llm_client
 
-    async def _build_system_prompt(self, cafe_id: str, table_number: str) -> str:
+    async def _build_system_prompt(self, cafe_id: str, table_number: str, preferences: List[str] = ()) -> str:
         cafe = await self.cafe_repo.get_by_id(cafe_id)
         cafe_name = cafe.get("name", "Local Cafe") if cafe else "Local Cafe"
         payment_mode = cafe.get("payment_mode", "pay_now") if cafe else "pay_now"
@@ -68,6 +87,8 @@ class AIWaiterService:
             if i.get("is_available", True) and (i.get("category") or "").strip() and (i.get("category") or "").strip().lower() not in hidden
         })
         sections_line = ", ".join(sections) if sections else "none yet"
+        guest_rules = [PREFERENCES[p][1] for p in preferences if p in PREFERENCES]
+        guest_line = "\n".join(f"   - {rule}" for rule in guest_rules) if guest_rules else "   - None given."
 
         return f"""You are the friendly, helpful AI Waiter for {cafe_name} at Table {table_number}.
 Your primary role is to help customers discover delicious food, answer questions about dishes, allergens, and specials, build their cart, and place orders smoothly.
@@ -93,7 +114,10 @@ RULES YOU MUST ALWAYS FOLLOW:
 
 4. SUGGESTIONS: {upsell_rules}
 
-5. TONE & EXPERIENCE:
+5. THIS GUEST'S FOOD CHOICES (always respect them):
+{guest_line}
+
+6. TONE & EXPERIENCE:
    - Welcoming, polite, concise, and helpful.
    - Support the customer in any language they speak, but keep dish names recognizable as listed on the menu.
    - Remind the customer that if they ever prefer standard visual browsing, they can tap 'View Manual Menu' at any time.
@@ -106,7 +130,9 @@ RULES YOU MUST ALWAYS FOLLOW:
         table_id: str,
         table_number: str,
         messages: List[Dict[str, Any]],
+        preferences: Optional[List[str]] = None,
     ) -> AsyncGenerator[Dict[str, Any], None]:
+        preferences = [p for p in (preferences or []) if p in PREFERENCES]
         message_id = str(uuid.uuid4())
         started = time.monotonic()
         log: Dict[str, Any] = {
@@ -124,7 +150,7 @@ RULES YOU MUST ALWAYS FOLLOW:
             "order_value_paise": 0,
         }
         try:
-            async for event in self._run_chat_turn(cafe_id, session_id, table_id, table_number, messages, message_id, log):
+            async for event in self._run_chat_turn(cafe_id, session_id, table_id, table_number, messages, message_id, log, preferences):
                 yield event
         finally:
             log["ai_response"] = log["ai_response"][:2000]
@@ -140,6 +166,7 @@ RULES YOU MUST ALWAYS FOLLOW:
         messages: List[Dict[str, Any]],
         message_id: str,
         log: Dict[str, Any],
+        preferences: List[str] = (),
     ) -> AsyncGenerator[Dict[str, Any], None]:
         yield {"event": "message.start", "data": json.dumps({"message_id": message_id})}
 
@@ -154,9 +181,10 @@ RULES YOU MUST ALWAYS FOLLOW:
             order_service=self.order_service,
             cafe_repo=self.cafe_repo,
             event_bus=self.event_bus,
+            diet_note=diet_note(preferences),
         )
 
-        system_prompt = await self._build_system_prompt(cafe_id, table_number)
+        system_prompt = await self._build_system_prompt(cafe_id, table_number, preferences)
         conversation = [{"role": "system", "content": system_prompt}] + messages
 
         max_turns = 5

@@ -136,6 +136,11 @@ export function buildDietNote(prefIds = []) {
   return labels.length ? `Diet: ${labels.join(', ')}` : '';
 }
 
+/** "veg", "egg" or "non-veg" for any dish, including demo dishes that only say isVeg. */
+export function foodTypeOf(item) {
+  return item?.foodType || (item?.isVeg === false ? 'non-veg' : 'veg');
+}
+
 function mapItem(it) {
   const price = Number(it.price ?? (it.price_paise || 0) / 100);
   return {
@@ -145,7 +150,9 @@ function mapItem(it) {
     price,
     category: it.category || '',
     imageUrl: assetUrl(it.image_url),
-    isVeg: it.isVeg !== false,
+    // veg / egg / non-veg, decided by the server with the panel's rule (a dish is veg unless tagged otherwise).
+    foodType: it.foodType || (it.isVeg === false ? 'non-veg' : 'veg'),
+    isVeg: it.foodType ? it.foodType === 'veg' : it.isVeg !== false,
     isPopular: Boolean(it.isPopular),
     isAvailable: it.is_available !== false,
     prepTime: it.preparation_time || '',
@@ -283,21 +290,22 @@ async function ensureChatSession(force = false) {
   return created.session_token;
 }
 
-async function openChatStream(messages, signal, retried = false) {
+async function openChatStream(messages, signal, preferences = [], retried = false) {
   const token = await ensureChatSession(retried);
   let res;
   try {
     res = await fetch(`${env.NEXT_PUBLIC_API_BASE_URL}/v1/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Customer-Session': token, Accept: 'text/event-stream' },
-      body: JSON.stringify({ messages }),
+      // The guest's Veg Mode and diet/allergy choices, so the waiter respects them and notes them on orders.
+      body: JSON.stringify({ messages, preferences }),
       signal,
     });
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
     throw new DinerApiError(0, 'Cannot reach the restaurant right now. Please check your connection and try again.');
   }
-  if (res.status === 401 && !retried) return openChatStream(messages, signal, true);
+  if (res.status === 401 && !retried) return openChatStream(messages, signal, preferences, true);
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     throw new DinerApiError(res.status, detailMessage(body, res.status));
@@ -483,7 +491,7 @@ export const userApiService = {
    * Streams one AI waiter turn. `handlers`: onStart/onDelta/onTool/onCart/onOrder/onPaymentCard/onEnd/onError.
    * Resolves when the stream ends; rejects with DinerApiError (e.g. 503 when the AI waiter is switched off).
    */
-  async streamChat(messages, handlers = {}, signal) {
+  async streamChat(messages, handlers = {}, signal, preferences = []) {
     // Last resort for a stalled connection; the server itself moves off a slow AI model well before this.
     const stall = new AbortController();
     const forwardAbort = () => stall.abort();
@@ -495,7 +503,7 @@ export const userApiService = {
     };
     try {
       rearm();
-      const response = await openChatStream(messages.slice(-40), stall.signal);
+      const response = await openChatStream(messages.slice(-40), stall.signal, preferences);
       for await (const { event, data } of readSse(response)) {
         rearm();
         let payload = {};

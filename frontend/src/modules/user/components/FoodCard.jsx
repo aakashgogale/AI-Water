@@ -3,10 +3,18 @@ import { Plus, Minus, X } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
+import { foodTypeOf } from '../services/userApiService';
+
+const FOOD_MARK = {
+  veg: { label: 'Veg', box: 'border-emerald-600 bg-emerald-50', dot: 'bg-emerald-600' },
+  egg: { label: 'Contains egg', box: 'border-amber-500 bg-amber-50', dot: 'bg-amber-500' },
+  'non-veg': { label: 'Non-Veg', box: 'border-rose-600 bg-rose-50', dot: 'bg-rose-600' },
+};
 
 export function FoodCard({ item }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
   const [pickingSize, setPickingSize] = useState(false);
+  const type = foodTypeOf(item);
   const hasSizes = (item.variants || []).length > 0;
   const sizeLines = hasSizes ? getDishLines(item.id).filter((l) => l.variantId) : [];
   const quantity = hasSizes ? sizeLines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
@@ -54,20 +62,14 @@ export function FoodCard({ item }) {
         {/* Item Info */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            {/* Veg / Non-Veg Badge */}
+            {/* Veg / Egg / Non-Veg mark, as on Indian menus */}
             <span
-              className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${
-                item.isVeg !== false
-                  ? 'border-emerald-600 bg-emerald-50'
-                  : 'border-rose-600 bg-rose-50'
-              }`}
-              title={item.isVeg !== false ? 'Pure Veg' : 'Non-Veg'}
+              className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${FOOD_MARK[type].box}`}
+              title={FOOD_MARK[type].label}
+              role="img"
+              aria-label={FOOD_MARK[type].label}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  item.isVeg !== false ? 'bg-emerald-600' : 'bg-rose-600'
-                }`}
-              />
+              <span className={`w-1.5 h-1.5 rounded-full ${FOOD_MARK[type].dot}`} />
             </span>
             <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
               {item.name}

@@ -110,3 +110,40 @@ async def test_pay_first_cafe_asks_for_upi_payment(world):
     card = json.loads(next(e for e in events if e["event"] == "ui.payment_card")["data"])
     assert order["order_status"] == "awaiting_payment"
     assert card["upi_id"] == "alpha@okhdfc" and card["total_rupees"] == "99.00" and card["order_id"] == order["order_id"]
+
+
+class RecordingLLM(ScriptedLLM):
+    """ScriptedLLM that keeps the system prompt of each turn."""
+
+    def __init__(self, turns):
+        super().__init__(turns)
+        self.prompts = []
+
+    async def chat_stream(self, messages, tools=None):
+        self.prompts.append(messages[0]["content"])
+        async for chunk in super().chat_stream(messages, tools):
+            yield chunk
+
+
+@pytest.mark.asyncio
+async def test_guest_food_choices_reach_the_waiter_and_its_orders(world):
+    db = world["db"]
+    item = await db.menu_items.find_one({"cafe_id": world["cafe_a"], "name": "Classic Cold Coffee"})
+    llm = RecordingLLM([
+        [tool("add_to_cart", item_id=str(item["_id"]), quantity=1)],
+        [tool("place_order", special_instructions="less ice")],
+        [{"type": "text_delta", "content": "Done."}],
+    ])
+    service = build_service(db, llm)
+    table = await db.tables.find_one({"cafe_id": world["cafe_a"], "number": "2"})
+    events = [e async for e in service.stream_chat_turn(
+        world["cafe_a"], "sess-ai-1", str(table["_id"]), "2",
+        [{"role": "user", "content": "one coffee and order"}],
+        preferences=["veg_only", "jain", "no_nuts", "made_up"],
+    )]
+
+    assert "Veg Mode is on" in llm.prompts[0] and "Jain" in llm.prompts[0] and "Nut allergy" in llm.prompts[0]
+    order_no = json.loads(next(e for e in events if e["event"] == "ui.order")["data"])["order_no"]
+    stored = await db.orders.find_one({"order_no": order_no})
+    # the same "Diet: ..." note the cart sends; Veg only filters the menu, so it is not in the note
+    assert stored["special_instructions"] == "less ice; Diet: Jain, No nuts"
