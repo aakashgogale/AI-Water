@@ -30,7 +30,7 @@ export function FoodMark({ item }) {
  * Light "ADD +" button that turns into a "- 1 +" stepper of the same size, so the card doesn't shift.
  * Dishes with sizes (Half / Full) open a size sheet first.
  */
-export function DishAddButton({ item }) {
+export function DishAddButton({ item, compact = false }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
   const [pickingSize, setPickingSize] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
@@ -70,14 +70,18 @@ export function DishAddButton({ item }) {
   return (
     <>
       {quantity > 0 ? (
-        <div className="w-[84px] h-9 flex items-center justify-between rounded-xl border border-emerald-600/25 bg-emerald-50 text-emerald-700 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.1)] text-sm font-extrabold">
+        <div
+          className={`flex items-center justify-between border border-emerald-600/25 bg-emerald-50 text-emerald-700 font-extrabold ${
+            compact ? 'w-[68px] h-7 rounded-lg text-xs' : 'w-[84px] h-9 rounded-xl text-sm shadow-[0_2px_8px_-2px_rgba(0,0,0,0.1)]'
+          }`}
+        >
           <button
             type="button"
             onClick={handleDecrement}
             aria-label={`Remove one ${item.name}`}
-            className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
+            className={`h-full hover:text-emerald-900 cursor-pointer ${compact ? 'px-2' : 'px-2.5'}`}
           >
-            <Minus className="w-3.5 h-3.5 stroke-[3]" />
+            <Minus className={`stroke-[3] ${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
           </button>
           <span key={quantity} className="motion-safe:animate-badge-pop">
             {quantity}
@@ -86,9 +90,9 @@ export function DishAddButton({ item }) {
             type="button"
             onClick={handleIncrement}
             aria-label={`Add one more ${item.name}`}
-            className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
+            className={`h-full hover:text-emerald-900 cursor-pointer ${compact ? 'px-2' : 'px-2.5'}`}
           >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <Plus className={`stroke-[3] ${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
           </button>
         </div>
       ) : (
@@ -96,10 +100,12 @@ export function DishAddButton({ item }) {
           type="button"
           onClick={handleAdd}
           aria-label={`Add ${item.name}`}
-          className="w-[84px] h-9 flex items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white text-emerald-700 text-sm font-extrabold tracking-wide shadow-[0_2px_8px_-2px_rgba(0,0,0,0.12)] hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-95 transition cursor-pointer"
+          className={`flex items-center justify-center gap-1 border border-zinc-200 bg-white text-emerald-700 font-extrabold tracking-wide hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-95 transition cursor-pointer ${
+            compact ? 'w-[60px] h-7 rounded-lg text-xs' : 'w-[84px] h-9 rounded-xl text-sm shadow-[0_2px_8px_-2px_rgba(0,0,0,0.12)]'
+          }`}
         >
           ADD
-          <Plus className="w-3.5 h-3.5 stroke-[3]" />
+          <Plus className={`stroke-[3] ${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
         </button>
       )}
 

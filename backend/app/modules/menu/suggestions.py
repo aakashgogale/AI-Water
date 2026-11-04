@@ -18,19 +18,20 @@ ORDERS_LOOKED_AT = 1000  # the most recent orders are enough to see what goes to
 STATS_CACHE_S = 300
 MIN_TIMES_TOGETHER = 2  # one order is a coincidence, two is a pattern
 
-DRINK_SECTION_WORDS = ("drink", "beverage", "brew", "juice", "shake", "lassi", "coffee", "tea", "chai", "mocktail", "cooler", "smoothie", "soda")
-DRINK_NAME_WORDS = ("drink", "juice", "lassi", "shake", "coffee", "chai", "soda", "mocktail", "smoothie", "cooler", "water", "lemonade", "buttermilk", "butter milk", "tea")
+DRINK_SECTION_WORDS = ("drink", "beverage", "brew", "juice", "shake", "lassi", "coffee", "tea", "chai", "mocktail", "cooler",
+                       "smoothie", "soda", "espresso", "blended", "frappe", "cold coffee", "hot chocolate")
+DRINK_NAME_WORDS = ("drink", "juice", "lassi", "shake", "coffee", "chai", "soda", "mocktail", "smoothie", "cooler", "water", "lemonade",
+                    "buttermilk", "tea", "espresso", "expresso", "americano", "cappuccino", "latte", "macchiato", "mocha", "matcha",
+                    "frappe", "cold brew", "hot chocolate", "mojito", "cola", "coke", "pepsi", "sprite", "jaljeera", "shikanji", "nimbu pani")
 SWEET_WORDS = ("dessert", "sweet", "ice cream", "kulfi", "cake", "brownie", "pastry", "gulab jamun", "rasmalai", "halwa", "mithai", "falooda")
 # "Sweet" alone says little in a dish name (Sweet Corn, Sweet Lassi); it only counts as a section name.
 SWEET_NAME_WORDS = tuple(w for w in SWEET_WORDS if w != "sweet")
 
-REASONS = {  # short: they sit under the dish name on a small card
+# Shown under the dish name only for what guests actually did; drink/dessert/food gaps are a guess from the
+# menu's wording, so they rank dishes but make no claim on screen.
+REASONS = {
     "together": "Often ordered together",
     "before": "You ordered this before",
-    "drink": "Goes with your meal",
-    "sweet": "A sweet finish",
-    "food": "Something to eat",
-    "popular": "Popular here",
 }
 
 _stats_cache: Dict[str, Tuple[float, Counter, Dict[str, Counter]]] = {}
@@ -47,7 +48,8 @@ def _kind(item: Dict[str, Any]) -> str:
     # The restaurant's section says it best; in a dish name, a drink word wins ("Sweet Lassi" is a drink).
     if _has_word(section, SWEET_WORDS):
         return "sweet"
-    if _has_word(section, DRINK_SECTION_WORDS) or _has_word(name, DRINK_NAME_WORDS):
+    # "milk" names a drink only at the end ("Butter Milk", "Badam Milk"), not in "Milk Cake".
+    if _has_word(section, DRINK_SECTION_WORDS) or _has_word(name, DRINK_NAME_WORDS) or name.split()[-1:] == ["milk"]:
         return "drink"
     if _has_word(name, SWEET_NAME_WORDS):
         return "sweet"
@@ -132,7 +134,7 @@ async def suggest_for_cart(
             continue
         per_section[section] += 1
         per_kind[kind] += 1
-        picked.append({**normalize_public_item(item), "reason": REASONS[reason]})
+        picked.append({**normalize_public_item(item), "reason": REASONS.get(reason)})
         if len(picked) >= limit:
             break
     return picked

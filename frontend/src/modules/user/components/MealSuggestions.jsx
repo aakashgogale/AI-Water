@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
@@ -53,35 +52,31 @@ export function MealSuggestions() {
   if (!cartKey || visible.length === 0) return null;
 
   return (
-    <section aria-labelledby="meal-suggestions" className="space-y-2.5">
-      <div className="flex items-center gap-1.5">
-        <Sparkles className="w-4 h-4 text-diner" />
-        <h3 id="meal-suggestions" className="text-sm font-bold text-zinc-900">
-          Complete your meal
-        </h3>
-      </div>
+    <section aria-labelledby="meal-suggestions" className="space-y-2">
+      <h3 id="meal-suggestions" className="text-[13px] font-semibold text-zinc-800">
+        Complete your meal
+      </h3>
       {/* scroll-px keeps the first card off the screen edge: snapping ignores the row's own padding */}
-      <div className="-mx-5 sm:-mx-7 px-5 sm:px-7 scroll-px-5 sm:scroll-px-7 flex gap-3 overflow-x-auto no-scrollbar pb-1 snap-x">
+      <div className="-mx-5 sm:-mx-7 px-5 sm:px-7 scroll-px-5 sm:scroll-px-7 flex gap-2 overflow-x-auto no-scrollbar snap-x">
         {visible.map((dish) => (
-          <article key={dish.id} className="snap-start shrink-0 w-[148px] rounded-2xl border border-zinc-200 bg-white overflow-hidden">
-            <FoodImage src={dish.imageUrl} alt={dish.name} className="w-full h-24 object-cover bg-zinc-100" />
-            <div className="p-2.5 space-y-2">
-              <div>
-                <div className="flex items-start gap-1.5 min-h-[34px]">
-                  <span className="mt-0.5">
-                    <FoodMark item={dish} />
-                  </span>
-                  <h4 className="text-xs font-semibold text-zinc-900 leading-snug line-clamp-2">{dish.name}</h4>
-                </div>
-                <p className="mt-1 text-[10.5px] font-medium text-amber-700 truncate" data-reason>
-                  {dish.reason}
-                </p>
+          <article
+            key={dish.id}
+            className="snap-start shrink-0 w-[232px] flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white p-2"
+          >
+            {dish.imageUrl && (
+              <FoodImage src={dish.imageUrl} alt="" className="w-12 h-12 shrink-0 rounded-lg object-cover bg-zinc-100" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <FoodMark item={dish} />
+                <h4 className="text-xs font-semibold text-zinc-900 truncate">{dish.name}</h4>
               </div>
-              <span className="block text-xs font-bold text-zinc-900">{formatCurrency(dish.price)}</span>
-              <div className="flex justify-center [&>button]:w-full [&>div]:w-full">
-                <DishAddButton item={dish} />
-              </div>
+              <p className="mt-0.5 text-xs text-zinc-600 truncate">
+                <span className="font-semibold text-zinc-900">{formatCurrency(dish.price)}</span>
+                {dish.reason && <span className="text-zinc-400"> · {dish.reason}</span>}
+              </p>
             </div>
+            <DishAddButton item={dish} compact />
           </article>
         ))}
       </div>

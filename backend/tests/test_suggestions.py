@@ -38,8 +38,8 @@ async def test_dishes_ordered_together_come_first_and_a_drink_fills_the_gap(clie
 
     got = await suggest(client, cart=burger)
     assert got[0] == ("Masala French Fries", "Often ordered together")
-    # coffee was ordered with the burger only once, but the cart has no drink yet
-    assert ("Classic Cold Coffee", "Goes with your meal") in got
+    # coffee was ordered with the burger only once, but the cart has no drink yet: suggested, with no label
+    assert ("Classic Cold Coffee", None) in got
     assert all(name != "Signature Crispy Burger" for name, _ in got)  # never what is already in the cart
 
 
@@ -78,6 +78,10 @@ async def test_suggestions_only_for_live_restaurants_and_bounded_input(client, w
     ("Soft Drinks", "Beverages", "drink"), ("Masala Chai", "Hot", "drink"), ("Lassi Sweet", "Others", "drink"),
     ("Water Bottle", "Others", "drink"), ("Gulab Jamun", "Mains", "sweet"), ("Anything", "Sweets", "sweet"),
     ("Chocolate Cakes", "Bakery", "sweet"), ("Steak", "Mains", "food"), ("Sweet Corn", "Starters", "food"),
+    # real section names seen on menus
+    ("Americano", "ESPRESSO", "drink"), ("Cookies and Cream", "ICE BLENDED", "drink"), ("TEA", "BRECKFAST", "drink"),
+    ("CHEESE SANDWICH", "BRECKFAST", "food"), ("MILK", "BRECKFAST", "drink"), ("Badam Milk", "Others", "drink"),
+    ("Milk Cake", "Others", "sweet"), ("Cappuccino", "Hot", "drink"),
 ])
 def test_what_counts_as_a_drink_or_a_dessert(name, section, kind):
     assert suggestions._kind({"name": name, "category": section}) == kind
