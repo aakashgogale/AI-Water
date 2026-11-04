@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 from typing import Optional
 import uuid
@@ -31,6 +30,22 @@ ALLOWED_DOC_TYPES = {
     "image/webp": "webp",
 }
 
+def _canonical(content_type: str) -> str:
+    return "image/jpeg" if content_type == "image/jpg" else content_type
+
+
+def sniff_content_type(data: bytes) -> Optional[str]:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    return None
+
+
 # Ensure base uploads folder exists
 LOCAL_UPLOADS_DIR = Path("uploads")
 LOCAL_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
@@ -51,8 +66,8 @@ async def _save_file(
             detail=f"Invalid file type '{content_type}'. Allowed types: {list(allowed_types.keys())}",
         )
 
-    # Read binary content
-    contents = await file.read()
+    # Read at most one byte past the limit so an oversized upload is rejected without buffering all of it.
+    contents = await file.read(max_bytes + 1)
     size_bytes = len(contents)
     if size_bytes > max_bytes:
         max_mb = max_bytes // (1024 * 1024)
@@ -61,7 +76,28 @@ async def _save_file(
             detail=f"File exceeds maximum allowed size of {max_mb}MB",
         )
 
-    ext = allowed_types[content_type]
+    # The declared Content-Type is client-controlled; the file's real signature must agree with it.
+    detected = sniff_content_type(contents)
+    if detected is None or detected != _canonical(content_type):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File content does not match its declared type",
+        )
+
+    return store_bytes(cafe_id, contents, allowed_types[content_type], _canonical(content_type), subfolder, is_public)
+
+
+def store_bytes(
+    cafe_id: str,
+    contents: bytes,
+    ext: str,
+    content_type: str,
+    subfolder: str = "",
+    is_public: bool = True,
+) -> UploadedFileResponse:
+    """Stores already-validated bytes in R2 when configured, else under ./uploads. Used by uploads and by
+    server-generated images (menu import)."""
+    size_bytes = len(contents)
     file_id = uuid.uuid4().hex
     if subfolder:
         key = f"{cafe_id}/{subfolder}/{file_id}.{ext}"
