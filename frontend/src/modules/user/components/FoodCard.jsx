@@ -4,8 +4,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
 
-export function FoodCard({ item, displayMode = 'menu' }) {
-  // displayMode: 'popular' (icon button +) or 'menu' (pill "Add" / "- 1 +")
+export function FoodCard({ item }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
   const [pickingSize, setPickingSize] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
@@ -98,50 +97,40 @@ export function FoodCard({ item, displayMode = 'menu' }) {
         </div>
       </div>
 
-      {/* Action Button: '+' icon or 'Add' pill / Stepper */}
+      {/* Action: light "ADD +" button, then a "- 1 +" stepper of the same size so the card doesn't shift */}
       <div className="shrink-0">
-        {displayMode === 'popular' ? (
-          quantity > 0 ? (
-            <div className="flex items-center bg-zinc-900 text-white rounded-xl px-2 py-1 gap-2 text-xs font-bold">
-              <button onClick={handleDecrement} className="p-0.5 hover:text-zinc-300 cursor-pointer">
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span className="min-w-3 text-center">{quantity}</span>
-              <button onClick={handleIncrement} className="p-0.5 hover:text-zinc-300 cursor-pointer">
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
+        {quantity > 0 ? (
+          <div className="w-[84px] h-9 flex items-center justify-between rounded-xl border border-emerald-600/25 bg-emerald-50 text-emerald-700 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.1)] text-sm font-extrabold">
             <button
               type="button"
-              onClick={handleAdd}
-              aria-label={`Add ${item.name}`}
-              className="w-9 h-9 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white flex items-center justify-center transition-colors shadow-xs active:scale-95 cursor-pointer"
+              onClick={handleDecrement}
+              aria-label={`Remove one ${item.name}`}
+              className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
             >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <Minus className="w-3.5 h-3.5 stroke-[3]" />
             </button>
-          )
+            <span key={quantity} className="motion-safe:animate-badge-pop">
+              {quantity}
+            </span>
+            <button
+              type="button"
+              onClick={handleIncrement}
+              aria-label={`Add one more ${item.name}`}
+              className="h-full px-2.5 hover:text-emerald-900 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            </button>
+          </div>
         ) : (
-          /* displayMode === 'menu' (Matches Screen 3) */
-          quantity > 0 ? (
-            <div className="flex items-center bg-zinc-900 text-white rounded-full px-2.5 py-1 gap-2 text-xs font-bold shadow-xs">
-              <button onClick={handleDecrement} className="p-0.5 hover:text-zinc-300 cursor-pointer">
-                <Minus className="w-3.5 h-3.5" />
-              </button>
-              <span className="min-w-3.5 text-center text-xs">{quantity}</span>
-              <button onClick={handleIncrement} className="p-0.5 hover:text-zinc-300 cursor-pointer">
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={handleAdd}
-              className="px-4 py-1.5 rounded-full bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
-            >
-              Add
-            </button>
-          )
+          <button
+            type="button"
+            onClick={handleAdd}
+            aria-label={`Add ${item.name}`}
+            className="w-[84px] h-9 flex items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white text-emerald-700 text-sm font-extrabold tracking-wide shadow-[0_2px_8px_-2px_rgba(0,0,0,0.12)] hover:border-emerald-600/40 hover:bg-emerald-50/60 active:scale-95 transition cursor-pointer"
+          >
+            ADD
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+          </button>
         )}
       </div>
 

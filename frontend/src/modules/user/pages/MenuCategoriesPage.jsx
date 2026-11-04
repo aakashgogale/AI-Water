@@ -192,7 +192,7 @@ export function MenuCategoriesPage() {
             />
           ) : (
             displayedItems.map((item) => (
-              <FoodCard key={item.id} item={item} displayMode="menu" />
+              <FoodCard key={item.id} item={item} />
             ))
           )}
         </div>

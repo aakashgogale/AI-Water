@@ -148,7 +148,7 @@ export function MenuHomePage() {
                   {sectionHeader("Today's Special", vegBadge)}
                   <div className="space-y-2.5">
                     {specials.slice(0, 4).map((item) => (
-                      <FoodCard key={item.id} item={item} displayMode="popular" />
+                      <FoodCard key={item.id} item={item} />
                     ))}
                   </div>
                 </section>
@@ -159,7 +159,7 @@ export function MenuHomePage() {
                   {sectionHeader('From the Menu', specials.length === 0 ? vegBadge : null)}
                   <div className="space-y-2.5">
                     {fromMenu.map((item) => (
-                      <FoodCard key={item.id} item={item} displayMode="popular" />
+                      <FoodCard key={item.id} item={item} />
                     ))}
                   </div>
                 </section>
