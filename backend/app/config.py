@@ -118,8 +118,10 @@ class Settings(BaseSettings):
         if not self.is_production:
             return self
         problems = []
-        if self.SECRET_KEY == INSECURE_DEFAULT_SECRET or len(self.SECRET_KEY) < 32:
-            problems.append("SECRET_KEY must be a unique random value of at least 32 characters")
+        if self.SECRET_KEY == INSECURE_DEFAULT_SECRET:
+            problems.append("SECRET_KEY is still the built-in insecure default; set a unique random value of at least 32 characters")
+        elif len(self.SECRET_KEY) < 32:
+            problems.append(f"SECRET_KEY is only {len(self.SECRET_KEY)} characters; use a unique random value of at least 32")
         if "*" in self.cors_origin_list:
             problems.append("CORS_ORIGINS must list explicit origins (no '*')")
         if problems:
