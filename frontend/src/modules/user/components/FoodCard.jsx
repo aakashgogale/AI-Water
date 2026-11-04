@@ -48,7 +48,7 @@ export function FoodCard({ item }) {
         <FoodImage
           src={item.imageUrl}
           alt={item.name}
-          className="w-16 h-16 sm:w-18 sm:h-18 object-cover rounded-xl bg-zinc-100 shrink-0 shadow-2xs"
+          className="w-16 h-16 sm:w-[72px] sm:h-[72px] object-cover rounded-xl bg-zinc-100 shrink-0 shadow-2xs"
         />
 
         {/* Item Info */}

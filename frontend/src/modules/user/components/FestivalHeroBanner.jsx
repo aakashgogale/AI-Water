@@ -76,24 +76,28 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
     navigate(cartCount > 0 ? '/user/cart' : '/user/menu');
   };
 
+  // Light frosted chips read on any banner picture as well as on the dark accent header.
+  const chip = 'h-9 bg-white/90 backdrop-blur-md text-zinc-900 border border-white/60 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.3)]';
   const controls = (
-    <div className="absolute top-0 left-0 right-0 p-4 sm:p-5 flex items-center justify-between z-20">
-      <div className="flex items-center gap-2">
+    <div className="absolute top-0 left-0 right-0 p-4 sm:p-5 flex items-center justify-between gap-2 z-20">
+      <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
           onClick={() => navigate('/user/welcome')}
-          className="w-9 h-9 rounded-full bg-black/45 backdrop-blur-md text-white flex items-center justify-center hover:bg-black/65 active:scale-95 transition border border-white/20 shadow-md cursor-pointer"
+          className={`${chip} w-9 shrink-0 rounded-full flex items-center justify-center hover:bg-white active:scale-95 transition cursor-pointer`}
           aria-label="Back to Table Setup"
         >
           <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
         </button>
 
         {session.tableNumber && (
-          <div className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md text-white rounded-full px-3 py-1.5 border border-white/20 shadow-md">
-            <MapPin className="w-3.5 h-3.5 text-diner shrink-0" />
-            <span className="text-xs font-bold tracking-tight">Table {session.tableNumber}</span>
-            <span className="text-white/40 text-xs">•</span>
-            <span className="text-[11px] text-white/90 font-medium">Dine-in</span>
+          <div className={`${chip} min-w-0 rounded-full pl-1.5 pr-3 flex items-center gap-2`}>
+            <span className="w-6 h-6 shrink-0 rounded-full bg-diner text-diner-fg flex items-center justify-center">
+              <MapPin className="w-3.5 h-3.5 stroke-[2.5]" />
+            </span>
+            <span className="text-xs font-extrabold tracking-tight whitespace-nowrap">Table {session.tableNumber}</span>
+            <span className="w-1 h-1 shrink-0 rounded-full bg-zinc-300" aria-hidden="true" />
+            <span className="text-[11px] font-semibold text-zinc-500 whitespace-nowrap">Dine-in</span>
           </div>
         )}
       </div>
@@ -101,13 +105,16 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
       <button
         type="button"
         onClick={() => navigate('/user/cart')}
-        className="flex items-center gap-1.5 bg-black/45 backdrop-blur-md text-white rounded-full px-3 py-1.5 border border-white/20 shadow-md hover:bg-black/65 active:scale-95 transition cursor-pointer"
-        aria-label="Shopping Cart"
+        className={`${chip} relative w-9 shrink-0 rounded-full flex items-center justify-center hover:bg-white active:scale-95 transition cursor-pointer`}
+        aria-label={cartCount > 0 ? `Cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}` : 'Cart'}
       >
-        <ShoppingBag className="w-4 h-4 text-white" />
+        <ShoppingBag className="w-[18px] h-[18px] stroke-[2.2]" />
         {cartCount > 0 && (
-          <span className="bg-diner text-diner-fg text-[11px] font-black w-4.5 h-4.5 rounded-full flex items-center justify-center -mr-0.5 shadow-xs">
-            {cartCount}
+          <span
+            key={cartCount}
+            className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-diner text-diner-fg text-[10px] font-black leading-none flex items-center justify-center ring-2 ring-white motion-safe:animate-badge-pop"
+          >
+            {cartCount > 99 ? '99+' : cartCount}
           </span>
         )}
       </button>
