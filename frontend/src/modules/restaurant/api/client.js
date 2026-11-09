@@ -117,6 +117,19 @@ function getMockFallback(path) {
   return undefined;
 }
 
+// A server that is restarting, or waking from sleep (Render's free plan), refuses or drops the first
+// connections. Reads and sign-in are safe to send again; other writes are not retried.
+const NETWORK_RETRY_DELAYS_MS = [1500, 4000];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function unreachableMessage() {
+  const base = env.NEXT_PUBLIC_API_BASE_URL || '';
+  if (/localhost|127\.0\.0\.1/.test(base)) {
+    return `The backend at ${base} is not running. Start it with run_backend.bat (or run_all.bat) and try again.`;
+  }
+  return 'Cannot reach the server. It may be waking up, so please try again in a minute and check your internet connection.';
+}
+
 export async function panelFetch(path, opts = {}) {
   // Canned data is a local-development convenience only; real failures must surface to the user.
   const demoFallback = (p) => (env.ENABLE_DEMO_FALLBACK && !opts.noMock ? getMockFallback(p) : undefined);
@@ -147,18 +160,27 @@ export async function panelFetch(path, opts = {}) {
   const token = auth.getState().session?.access_token;
   if (token && !opts.anonymous) headers.Authorization = `Bearer ${token}`;
 
+  const method = opts.method ?? 'GET';
+  const retries = method === 'GET' || opts.retry ? NETWORK_RETRY_DELAYS_MS : [];
   let res;
-  try {
-    res = await fetch(url.toString(), {
-      method: opts.method ?? 'GET',
-      headers,
-      // `formData` is for file uploads; the browser sets the multipart Content-Type itself.
-      body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
-    });
-  } catch {
-    const fallback = demoFallback(path);
-    if (fallback !== undefined) return fallback;
-    throw new PanelApiError(0, 'Cannot reach the server. Check the internet connection or backend URL.');
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      res = await fetch(url.toString(), {
+        method,
+        headers,
+        // `formData` is for file uploads; the browser sets the multipart Content-Type itself.
+        body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+      });
+      break;
+    } catch {
+      if (attempt < retries.length) {
+        await sleep(retries[attempt]);
+        continue;
+      }
+      const fallback = demoFallback(path);
+      if (fallback !== undefined) return fallback;
+      throw new PanelApiError(0, unreachableMessage());
+    }
   }
 
   if (res.status === 401 && !opts.anonymous) {

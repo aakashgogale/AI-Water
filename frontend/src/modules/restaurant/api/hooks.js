@@ -28,7 +28,8 @@ const enabled = () => Boolean(usePanelAuth.getState().session);
 // ------------------------------------------------------------------ Auth
 
 export function loginRequest(email, password) {
-  return panelFetch('/v1/auth/login', { method: 'POST', body: { email, password }, anonymous: true });
+  // Signing in twice is harmless, so a dropped first attempt (server waking up) is retried.
+  return panelFetch('/v1/auth/login', { method: 'POST', body: { email, password }, anonymous: true, retry: true });
 }
 
 /** Uploads a JPEG/PNG/WebP (max 5MB) and returns `{ url }`; local uploads come back as `/uploads/...`. */
