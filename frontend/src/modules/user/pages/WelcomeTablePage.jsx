@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Utensils, User as UserIcon, ChevronDown, AlertCircle, Wifi } from 'lucide-react';
+import { Utensils, User as UserIcon, ChevronDown, AlertCircle, Wifi, Hash } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { TableCard } from '../components/TableCard';
 import { DietaryPreferences } from '../components/DietaryPreferences';
@@ -12,37 +12,52 @@ import { userApiService } from '../services/userApiService';
 import { validators } from '@/shared/utils/validators';
 import { IndiaFlagIcon } from '@/shared/assets/icons';
 
-const INVALID_LINK_MESSAGE = "This table link isn't valid. Please scan the QR code on your table again.";
+const INVALID_LINK_MESSAGE = "This link isn't valid. Please scan the QR code on your table again.";
 
 export function WelcomeTablePage() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { session, updateSession } = useUserSession();
   const { clearCart } = useUserCart();
   const [name, setName] = useState(session.guestName || '');
   const [phone, setPhone] = useState(session.phone || '');
   const [phoneError, setPhoneError] = useState('');
-  // status: loading | ready | invalid | error
+  // status: loading | ready | pick (ask for the table number) | invalid | error
   const [link, setLink] = useState({ status: 'loading', info: null, message: '' });
   const [retryKey, setRetryKey] = useState(0);
 
   const slug = searchParams.get('cafe') || session.cafeId || '';
-  const table = searchParams.get('table') || (slug === session.cafeId ? session.tableNumber : '') || '';
+  const [tableInput, setTableInput] = useState(() => (slug === session.cafeId ? session.tableNumber || '' : ''));
+  // A scanned link names the restaurant; without a table it is a restaurant-wide QR, so the guest confirms the
+  // table instead of silently reusing one from an earlier visit. Coming back here inside the app (no ?cafe)
+  // keeps the current table.
+  const scannedWithoutTable = Boolean(searchParams.get('cafe')) && !searchParams.get('table');
+  const table = searchParams.get('table') || (!scannedWithoutTable && slug === session.cafeId ? session.tableNumber : '') || '';
 
   // Resolve the cafe and table from the link against the server instead of trusting the URL.
   useEffect(() => {
-    if (!slug || !table) {
+    if (!slug) {
       setLink({ status: 'invalid', info: null, message: INVALID_LINK_MESSAGE });
       return undefined;
     }
     let active = true;
     setLink({ status: 'loading', info: null, message: '' });
     userApiService
-      .getCafeInfo(slug, table)
+      .getCafeInfo(slug, table || undefined)
       .then((info) => {
         if (!active) return;
+        // A restaurant-wide QR (counter, door, menu card) has no table: ask which table the guest is at.
+        if (!table) {
+          setLink({ status: 'pick', info, message: '' });
+          return;
+        }
+        // A table that doesn't exist (an old QR, or a typo): let the guest type the right one.
         if (info.table_valid === false) {
-          setLink({ status: 'invalid', info, message: INVALID_LINK_MESSAGE });
+          setLink({
+            status: 'pick',
+            info,
+            message: `Table ${table} isn't at ${info.cafe_name || 'this restaurant'}. Check the number on your table.`,
+          });
           return;
         }
         // A cart from a different restaurant would be rejected at checkout, so start clean.
@@ -79,12 +94,19 @@ export function WelcomeTablePage() {
     navigate('/user/home');
   };
 
+  const chooseTable = (e) => {
+    e.preventDefault();
+    const number = tableInput.trim();
+    if (number) setSearchParams({ cafe: slug, table: number }, { replace: true });
+  };
+
   const handleSkip = () => {
     navigate('/user/home');
   };
 
   const isReady = link.status === 'ready';
   const activeCafeName = link.info?.cafe_name || (slug === session.cafeId ? session.cafeName : '');
+  const picking = link.status === 'pick';
   // In the panel's Storefront preview the unsaved look comes from the preview session, not the server.
   const activeTagline = session.isPreview ? session.cafeTagline : link.info?.tagline || '';
   const storefront = session.isPreview
@@ -136,6 +158,41 @@ export function WelcomeTablePage() {
               <div className="h-24 rounded-2xl bg-zinc-100 animate-pulse" />
               <div className="h-12 rounded-xl bg-zinc-100 animate-pulse" />
             </div>
+          )}
+
+          {picking && (
+            <form onSubmit={chooseTable} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 space-y-3">
+              <div>
+                <label htmlFor="table-number" className="block text-sm font-bold text-zinc-900">
+                  Which table are you at?
+                </label>
+                <p className="text-xs text-zinc-500 mt-0.5">Enter the number printed on your table.</p>
+              </div>
+              {link.message && (
+                <p role="alert" className="flex items-start gap-1.5 text-xs font-medium text-rose-700">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  {link.message}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Hash className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <input
+                    id="table-number"
+                    autoFocus
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="e.g. 4"
+                    value={tableInput}
+                    onChange={(e) => setTableInput(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-zinc-200 bg-white pl-9 pr-3 text-sm font-semibold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
+                  />
+                </div>
+                <Button type="submit" variant="primary" disabled={!tableInput.trim()} className="rounded-xl px-5">
+                  Continue
+                </Button>
+              </div>
+            </form>
           )}
 
           {(link.status === 'invalid' || link.status === 'error') && (
