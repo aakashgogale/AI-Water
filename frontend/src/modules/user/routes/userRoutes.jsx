@@ -1,6 +1,7 @@
 import React, { lazy, useEffect, useLayoutEffect } from 'react';
 import { Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useLenis } from '@/core/providers/SmoothScrollProvider';
+import { SessionEndedNotice } from '../components/SessionEndedNotice';
 
 const pages = {
   welcome: () => import('../pages/WelcomeTablePage'),
@@ -45,7 +46,12 @@ function DinerShell() {
     return () => clearTimeout(t);
   }, []);
 
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <SessionEndedNotice />
+    </>
+  );
 }
 
 export const userRoutes = (

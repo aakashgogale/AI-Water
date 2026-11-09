@@ -1,149 +1,195 @@
 import json
+from datetime import datetime, timedelta, timezone
 import pytest
-from app.modules.ai_waiter.service import AIWaiterService
+from app.modules.ai_waiter.menu_index import MenuIndex
+from app.modules.ai_waiter.service import MAX_MODEL_CALLS, AIWaiterService
+from app.modules.auth_tenancy.sessions import invalidate_session_cache
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.repository import CartRepository
 from app.modules.cart.service import CartService
 from app.modules.menu.repository import DealRepository, MenuRepository
-from app.modules.orders.repository import OrderRepository
-from app.modules.orders.service import OrderService
-from app.modules.realtime.event_bus import EventBus
 
 
 class ScriptedLLM:
-    """Replays a fixed sequence of model turns: each turn is a list of chunks the real client would yield."""
+    """Replays a fixed sequence of model turns and records what each call was given."""
 
     def __init__(self, turns):
         self.turns = list(turns)
+        self.calls = []  # (messages, tools) per model call
 
     async def chat_stream(self, messages, tools=None):
+        self.calls.append((messages, tools))
         for chunk in self.turns.pop(0):
             yield chunk
         yield {"type": "finish"}
 
+    @property
+    def prompts(self):
+        return [messages[0]["content"] for messages, _ in self.calls]
+
 
 def build_service(db, llm):
-    cafes, menu, deals, carts, orders = CafeRepository(db), MenuRepository(db), DealRepository(db), CartRepository(db), OrderRepository(db)
-    cart_service = CartService(cart_repo=carts, menu_repo=menu, deal_repo=deals, cafe_repo=cafes)
-    order_service = OrderService(order_repo=orders, cart_repo=carts, menu_repo=menu, cafe_repo=cafes)
-    return AIWaiterService(
-        cafe_repo=cafes, menu_repo=menu, deal_repo=deals, cart_service=cart_service,
-        order_service=order_service, event_bus=EventBus(db), llm_client=llm,
-    )
+    carts = CartService(CartRepository(db), MenuRepository(db), DealRepository(db), CafeRepository(db))
+    return AIWaiterService(db=db, cart_service=carts, llm_client=llm)
 
 
-def tool(name, **args):
-    return {"type": "tool_call", "id": f"call_{name}", "name": name, "arguments": args, "extra_content": None}
+def tool(name, call_id=None, **args):
+    return {"type": "tool_call", "id": call_id or f"call_{name}", "name": name, "arguments": args, "extra_content": None}
 
 
-async def collect(service, world, messages):
-    table = await world["db"].tables.find_one({"cafe_id": world["cafe_a"], "number": "2"})
-    events = []
-    async for ev in service.stream_chat_turn(world["cafe_a"], "sess-ai-1", str(table["_id"]), "2", messages):
-        events.append(ev)
-    return events
+def say(text):
+    return [{"type": "text_delta", "content": text}]
+
+
+async def open_session(client, table="2"):
+    res = await client.post("/v1/public/sessions", json={"cafe_slug": "cafe-alpha", "table_number": table})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+async def turn(service, sess, message, preferences=None):
+    return [ev async for ev in service.stream_chat_turn(
+        sess["cafe_id"], sess["session_id"], sess["table_id"], sess["table_number"], message, preferences
+    )]
+
+
+async def code_of(db, cafe_id, name):
+    item = await db.menu_items.find_one({"cafe_id": cafe_id, "name": name})
+    return MenuIndex.build([item]).code(item["_id"])
 
 
 @pytest.mark.asyncio
-async def test_add_to_cart_and_place_order_stream_valid_json_and_log_the_conversation(world):
+async def test_the_waiter_fills_the_shared_cart_and_remembers_it_across_turns(client, world):
     db = world["db"]
-    item = await db.menu_items.find_one({"cafe_id": world["cafe_a"], "name": "Classic Cold Coffee"})
-    llm = ScriptedLLM([
-        [tool("add_to_cart", item_id=str(item["_id"]), quantity=2)],
-        [{"type": "text_delta", "content": "Added two coffees."}],
-    ])
+    sess = await open_session(client)
+    coffee = await code_of(db, world["cafe_a"], "Classic Cold Coffee")
+    llm = ScriptedLLM([[tool("add_item", item=coffee, quantity=2)], say("Added two coffees."), say("You have two coffees.")])
     service = build_service(db, llm)
-    events = await collect(service, world, [{"role": "user", "content": "two coffees please"}])
 
+    events = await turn(service, sess, "two coffees please")
     names = [e["event"] for e in events]
     assert names[0] == "message.start" and names[-1] == "message.end"
-    cart_event = next(e for e in events if e["event"] == "ui.cart")
-    cart = json.loads(cart_event["data"])  # used to crash: datetimes are not JSON serialisable
-    assert cart["items"][0]["name"] == "Classic Cold Coffee" and cart["items"][0]["quantity"] == 2
-    assert cart["subtotal_paise"] == 24000
+    cart = json.loads(next(e for e in events if e["event"] == "ui.cart")["data"])
+    assert cart["items"][0]["name"] == "Classic Cold Coffee" and cart["items"][0]["quantity"] == 2 and cart["subtotal_paise"] == 24000
 
-    llm.turns = [[tool("place_order")], [{"type": "text_delta", "content": "Order sent."}]]
-    events = await collect(service, world, [{"role": "user", "content": "place my order"}])
-    order_event = json.loads(next(e for e in events if e["event"] == "ui.order")["data"])
-    assert order_event["status"] == "success" and order_event["order_no"].startswith("ORD-") and order_event["tracking_token"]
-    assert order_event["order_status"] == "new"
-    assert not any(e["event"] == "ui.payment_card" for e in events)  # pay-after cafe: kitchen starts immediately
+    # the menu screens read the same cart
+    headers = {"X-Customer-Session": sess["session_token"]}
+    menu_cart = (await client.get("/v1/cart", headers=headers)).json()
+    assert menu_cart["items"][0]["line_id"] == cart["items"][0]["line_id"] and menu_cart["ai_assisted"] is True
 
-    stored = await db.orders.find_one({"order_no": order_event["order_no"]})
-    assert stored["source"] == "ai_waiter" and stored["total_paise"] == 24000 and stored["public_token"] == order_event["tracking_token"]
+    # next turn: only the new message is sent, yet the model sees the earlier turn, its tool call and the cart
+    await turn(service, sess, "what's in my cart?")
+    messages, _ = llm.calls[-1]
+    roles = [m["role"] for m in messages]
+    assert roles == ["system", "user", "assistant", "tool", "assistant", "user"]
+    assert messages[2]["tool_calls"][0]["function"]["name"] == "add_item"
+    assert f"line {cart['items'][0]['line_id']}: 2 × Classic Cold Coffee" in messages[0]["content"]
 
-    logs = await db.ai_conversations.find({"cafe_id": world["cafe_a"]}).sort("created_at", 1).to_list(length=10)
-    assert [l["customer_query"] for l in logs] == ["two coffees please", "place my order"]
-    assert logs[0]["items_recommended"] == ["Classic Cold Coffee"] and logs[0]["tools_used"] == ["add_to_cart"]
-    assert logs[1]["converted_to_order"] is True and logs[1]["order_value_paise"] == 24000 and logs[1]["ai_response"] == "Order sent."
+    logs = await db.ai_conversations.find({"session_id": sess["session_id"]}).sort("created_at", 1).to_list(length=10)
+    assert [l["customer_query"] for l in logs] == ["two coffees please", "what's in my cart?"]
+    assert logs[0]["items_recommended"] == ["Classic Cold Coffee"] and logs[0]["tools_used"] == ["add_item"]
 
 
 @pytest.mark.asyncio
-async def test_call_staff_tool_creates_a_visible_staff_call(world):
-    llm = ScriptedLLM([[tool("call_staff", reason="needs the bill")], [{"type": "text_delta", "content": "On the way."}]])
-    await collect(build_service(world["db"], llm), world, [{"role": "user", "content": "bill please"}])
+async def test_checkout_hands_the_cart_to_the_guest_who_confirms_on_the_cart_screen(client, world):
+    db = world["db"]
+    sess = await open_session(client)
+    fries = await code_of(db, world["cafe_a"], "Masala French Fries")
+    llm = ScriptedLLM([
+        [tool("add_item", item=fries)], say("Added."),
+        [tool("checkout")], say("Tap Review & pay to confirm."),
+    ])
+    service = build_service(db, llm)
+    await turn(service, sess, "fries")
+    events = await turn(service, sess, "that's all")
+
+    card = json.loads(next(e for e in events if e["event"] == "ui.checkout")["data"])
+    assert card == {"total_paise": 9900, "item_count": 1}
+    assert await db.orders.count_documents({}) == 0  # the waiter never places the order itself
+
+    headers = {"X-Customer-Session": sess["session_token"]}
+    res = await client.post("/v1/public/orders", json={"cafe_slug": "cafe-alpha", "payment_method": "counter"}, headers=headers)
+    assert res.status_code == 200, res.text
+    order = await db.orders.find_one({"order_no": res.json()["orderId"]})
+    assert order["session_id"] == sess["session_id"] and order["source"] == "ai_waiter" and order["total_paise"] == 9900
+    assert (await client.get("/v1/cart", headers=headers)).json()["items"] == []
+
+    latest = await db.ai_conversations.find({"session_id": sess["session_id"]}).sort("created_at", -1).to_list(length=1)
+    assert latest[0]["converted_to_order"] is True and latest[0]["order_value_paise"] == 9900
+
+    # the placed order is in the next prompt, so "where is my food?" needs no tool
+    llm.turns = [say("It's being prepared.")]
+    await turn(service, sess, "where is my food?")
+    assert f"{order['order_no']}: 1 × Masala French Fries" in llm.prompts[-1]
+
+
+@pytest.mark.asyncio
+async def test_call_staff_tool_creates_a_visible_staff_call(client, world):
+    sess = await open_session(client)
+    llm = ScriptedLLM([[tool("call_staff", reason="needs water")], say("On the way.")])
+    await turn(build_service(world["db"], llm), sess, "water please")
     call = await world["db"].staff_calls.find_one({"cafe_id": world["cafe_a"]})
-    assert call and call["table_number"] == "2" and call["reason"] == "needs the bill" and call["status"] == "open"
+    assert call and call["table_number"] == "2" and call["reason"] == "needs water" and call["status"] == "open"
 
 
 @pytest.mark.asyncio
-async def test_llm_failure_is_reported_and_still_logged(world):
+async def test_llm_failure_is_reported_and_still_logged(client, world):
+    sess = await open_session(client)
     llm = ScriptedLLM([[{"type": "error", "error": "provider down"}]])
-    events = await collect(build_service(world["db"], llm), world, [{"role": "user", "content": "hi"}])
+    events = await turn(build_service(world["db"], llm), sess, "hi")
     assert [e["event"] for e in events] == ["message.start", "error"]
     assert await world["db"].ai_conversations.count_documents({"cafe_id": world["cafe_a"]}) == 1
 
 
 @pytest.mark.asyncio
-async def test_pay_first_cafe_asks_for_upi_payment(world):
+async def test_a_turn_always_ends_in_words_even_if_the_model_keeps_calling_tools(client, world):
     db = world["db"]
-    await db.cafes.update_one({"slug": "cafe-alpha"}, {"$set": {"payment_mode": "pay_now", "upi_id": "alpha@okhdfc"}})
-    item = await db.menu_items.find_one({"cafe_id": world["cafe_a"], "name": "Masala French Fries"})
-    llm = ScriptedLLM([
-        [tool("add_to_cart", item_id=str(item["_id"]), quantity=1)], [{"type": "text_delta", "content": "ok"}],
-        [tool("place_order")], [{"type": "text_delta", "content": "done"}],
-    ])
-    service = build_service(db, llm)
-    await collect(service, world, [{"role": "user", "content": "fries"}])
-    events = await collect(service, world, [{"role": "user", "content": "place order"}])
-    order = json.loads(next(e for e in events if e["event"] == "ui.order")["data"])
-    card = json.loads(next(e for e in events if e["event"] == "ui.payment_card")["data"])
-    assert order["order_status"] == "awaiting_payment"
-    assert card["upi_id"] == "alpha@okhdfc" and card["total_rupees"] == "99.00" and card["order_id"] == order["order_id"]
-
-
-class RecordingLLM(ScriptedLLM):
-    """ScriptedLLM that keeps the system prompt of each turn."""
-
-    def __init__(self, turns):
-        super().__init__(turns)
-        self.prompts = []
-
-    async def chat_stream(self, messages, tools=None):
-        self.prompts.append(messages[0]["content"])
-        async for chunk in super().chat_stream(messages, tools):
-            yield chunk
+    sess = await open_session(client)
+    coffee = await code_of(db, world["cafe_a"], "Classic Cold Coffee")
+    looping = [[tool("get_item_details", call_id=f"c{i}", item=coffee)] for i in range(MAX_MODEL_CALLS - 1)]
+    llm = ScriptedLLM(looping + [say("Here is what I found.")])
+    events = await turn(build_service(db, llm), sess, "tell me everything")
+    assert llm.calls[-1][1] is None  # the last call is made without tools
+    assert "".join(json.loads(e["data"])["text"] for e in events if e["event"] == "message.delta") == "Here is what I found."
 
 
 @pytest.mark.asyncio
-async def test_guest_food_choices_reach_the_waiter_and_its_orders(world):
+async def test_guest_food_choices_and_offers_reach_the_prompt(client, world):
     db = world["db"]
-    item = await db.menu_items.find_one({"cafe_id": world["cafe_a"], "name": "Classic Cold Coffee"})
-    llm = RecordingLLM([
-        [tool("add_to_cart", item_id=str(item["_id"]), quantity=1)],
-        [tool("place_order", special_instructions="less ice")],
-        [{"type": "text_delta", "content": "Done."}],
-    ])
-    service = build_service(db, llm)
-    table = await db.tables.find_one({"cafe_id": world["cafe_a"], "number": "2"})
-    events = [e async for e in service.stream_chat_turn(
-        world["cafe_a"], "sess-ai-1", str(table["_id"]), "2",
-        [{"role": "user", "content": "one coffee and order"}],
-        preferences=["veg_only", "jain", "no_nuts", "made_up"],
-    )]
+    sess = await open_session(client)
+    llm = ScriptedLLM([say("Sure.")])
+    await turn(build_service(db, llm), sess, "hello", preferences=["veg_only", "jain", "no_nuts", "made_up"])
+    prompt = llm.prompts[0]
+    assert "Veg Mode is on" in prompt and "Jain" in prompt and "Nut allergy" in prompt and "made_up" not in prompt
+    assert "Classic Cold Coffee · ₹120 · veg" in prompt and "The cart is empty." in prompt
 
-    assert "Veg Mode is on" in llm.prompts[0] and "Jain" in llm.prompts[0] and "Nut allergy" in llm.prompts[0]
-    order_no = json.loads(next(e for e in events if e["event"] == "ui.order")["data"])["order_no"]
-    stored = await db.orders.find_one({"order_no": order_no})
-    # the same "Diet: ..." note the cart sends; Veg only filters the menu, so it is not in the note
-    assert stored["special_instructions"] == "less ice; Diet: Jain, No nuts"
+
+@pytest.mark.asyncio
+async def test_history_is_served_from_the_session_and_can_be_cleared(client, world):
+    db = world["db"]
+    sess = await open_session(client)
+    coffee = await code_of(db, world["cafe_a"], "Classic Cold Coffee")
+    await turn(build_service(db, ScriptedLLM([[tool("add_item", item=coffee)], say("Added a coffee.")])), sess, "a coffee")
+
+    headers = {"X-Customer-Session": sess["session_token"]}
+    body = (await client.get("/v1/chat/history", headers=headers)).json()
+    assert body["messages"] == [{"role": "user", "content": "a coffee"}, {"role": "assistant", "content": "Added a coffee."}]
+    assert body["expires_at"]
+    assert (await client.delete("/v1/chat/history", headers=headers)).json()["messages"] == []
+    assert (await client.get("/v1/chat/history", headers=headers)).json()["messages"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_session_ends_four_hours_after_the_scan(client, world):
+    db = world["db"]
+    sess = await open_session(client)
+    headers = {"X-Customer-Session": sess["session_token"]}
+    stored = await db.sessions.find_one({"session_id": sess["session_id"]})
+    assert stored["expires_at"] - stored["created_at"] == timedelta(hours=4)
+    assert (await client.get("/v1/cart", headers=headers)).status_code == 200
+
+    await db.sessions.update_one({"session_id": sess["session_id"]}, {"$set": {"expires_at": datetime.now(timezone.utc) - timedelta(seconds=1)}})
+    invalidate_session_cache()
+    res = await client.get("/v1/cart", headers=headers)
+    assert res.status_code == 401 and "scan the QR code" in res.json()["detail"]
+    assert (await client.post("/v1/chat", json={"message": "hi"}, headers=headers)).status_code == 401

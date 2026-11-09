@@ -27,7 +27,7 @@ async def test_order_valid_lifecycle_transitions(async_db, cafe_a_id):
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
     order_service = OrderService(order_repo, cart_repo, menu_repo, cafe_repo)
 
-    await cart_service.add_item_to_cart(cafe_a_id, "sess_order_trans", "t1", item_id, quantity=1)
+    await cart_service.add_item(cafe_a_id, "sess_order_trans", "t1", item_id, quantity=1)
     order = await order_service.create_order_from_cart(cafe_a_id, "sess_order_trans", "t1", "1")
     order_id = str(order["_id"])
 
@@ -70,7 +70,7 @@ async def test_order_invalid_transitions_rejected(async_db, cafe_a_id):
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
     order_service = OrderService(order_repo, cart_repo, menu_repo, cafe_repo)
 
-    await cart_service.add_item_to_cart(cafe_a_id, "sess_invalid_trans", "t1", item_id, quantity=1)
+    await cart_service.add_item(cafe_a_id, "sess_invalid_trans", "t1", item_id, quantity=1)
     order = await order_service.create_order_from_cart(cafe_a_id, "sess_invalid_trans", "t1", "1")
     order_id = str(order["_id"])
 
@@ -100,7 +100,7 @@ async def test_order_creation_idempotency(async_db, cafe_a_id):
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
     order_service = OrderService(order_repo, cart_repo, menu_repo, cafe_repo)
 
-    await cart_service.add_item_to_cart(cafe_a_id, "sess_idem", "t1", item_id, quantity=1)
+    await cart_service.add_item(cafe_a_id, "sess_idem", "t1", item_id, quantity=1)
 
     idempotency_key = "unique-key-submit-12345"
     order1 = await order_service.create_order_from_cart(

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt } from 'lucide-react';
+import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt, User as UserIcon, Phone } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
 import { MealSuggestions } from '../components/MealSuggestions';
@@ -9,6 +9,8 @@ import { UpiPay } from '../components/UpiPay';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
+import { Input } from '@/shared/components/Input';
+import { validators } from '@/shared/utils/validators';
 import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
 import { formatCurrency } from '@/shared/utils/formatters';
@@ -74,12 +76,14 @@ export function CartPage() {
     clearCart,
     cartTotal,
     cartCount,
-    syncWithMenu,
+    refreshCart,
+    resetAfterOrder,
     appliedDealCode,
     applyDealCode,
     removeDealCode,
+    cartError,
   } = useUserCart();
-  const { session } = useUserSession();
+  const { session, updateSession } = useUserSession();
 
   const [deals, setDeals] = useState(null); // null until the menu has loaded
   const [charges, setCharges] = useState(null); // GST / service charge rates, null until the menu has loaded
@@ -98,25 +102,23 @@ export function CartPage() {
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
 
-  const phoneDigits = String(session.phone || '').replace(/\D/g, '');
-  const hasValidPhone = phoneDigits.length >= 10;
+  // Asked here, just before ordering, not when the diner arrives. Remembered on this phone for next time.
+  const [guestName, setGuestName] = useState(session.guestName || '');
+  const [guestPhone, setGuestPhone] = useState(String(session.phone || '').replace(/\D/g, '').slice(-10));
+  const [detailsError, setDetailsError] = useState({});
+  const phoneDigits = guestPhone.replace(/\D/g, '');
+  const hasValidPhone = phoneDigits.length === 10 && validators.isValidIndianPhone(phoneDigits);
 
   useEffect(() => {
     userApiService.getPlatformStatus().then((s) => setOrderingPaused(Boolean(s.ordering_paused)));
   }, []);
 
-  // Drop anything that is no longer on this restaurant's menu before the diner reaches checkout.
+  // The server re-prices the cart and drops anything no longer on the menu before the diner reaches checkout.
+  // This also picks up dishes the AI waiter added.
   useEffect(() => {
-    if (items.length === 0) return;
-    userApiService
-      .getMenu('all', '')
-      .then((menuItems) => {
-        const removed = syncWithMenu(menuItems);
-        if (removed.length > 0) {
-          setSyncNotice(`Removed from your cart (no longer on the menu): ${removed.join(', ')}.`);
-        }
-      })
-      .catch(() => {});
+    refreshCart().then((removed) => {
+      if (removed.length > 0) setSyncNotice(`Removed from your cart (no longer available): ${removed.join(', ')}.`);
+    });
   }, []);
 
   useEffect(() => {
@@ -176,13 +178,21 @@ export function CartPage() {
   };
 
   const handleConfirmOrder = async () => {
+    const name = guestName.trim();
+    const errors = {};
+    if (!name) errors.name = 'Please tell us your name';
+    if (!hasValidPhone) errors.phone = 'Please enter a valid 10-digit mobile number';
+    setDetailsError(errors);
+    if (Object.keys(errors).length > 0) return;
+    updateSession({ guestName: name, phone: phoneDigits });
+
     setIsProcessing(true);
     setOrderError('');
     try {
       const placed = await userApiService.placeOrder({
         tableNumber: session.tableNumber,
-        guestName: session.guestName || 'Guest',
-        phone: session.phone,
+        guestName: name,
+        phone: phoneDigits,
         items,
         paymentMethod: method,
         cafeSlug: session.cafeId,
@@ -190,7 +200,7 @@ export function CartPage() {
         marketingConsent: hasValidPhone ? marketingConsent : undefined,
         dealCode: dealCodeToSend,
       });
-      clearCart();
+      resetAfterOrder();
       setUpiSent(false);
       setPaymentModalOpen(false);
       setOrderSuccess(placed);
@@ -218,6 +228,13 @@ export function CartPage() {
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>Ordering is temporarily paused. Please ask the staff for help.</span>
+            </div>
+          )}
+
+          {cartError && (
+            <div role="alert" className="mt-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-700">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{cartError}</span>
             </div>
           )}
 
@@ -433,6 +450,39 @@ export function CartPage() {
           <div className="flex items-center justify-between rounded-xl bg-zinc-50 px-3.5 py-3">
             <span className="text-sm text-zinc-600">To pay</span>
             <span className="text-lg font-bold text-zinc-950 tabular-nums">{money(bill.total)}</span>
+          </div>
+
+          {/* Who the order is for: the kitchen calls out the name, order updates go to the number */}
+          <div className="space-y-3">
+            <Input
+              label="Your name"
+              leftIcon={UserIcon}
+              placeholder="So we know whose order it is"
+              autoComplete="name"
+              value={guestName}
+              maxLength={80}
+              error={detailsError.name}
+              onChange={(e) => {
+                setGuestName(e.target.value);
+                if (detailsError.name) setDetailsError((d) => ({ ...d, name: undefined }));
+              }}
+            />
+            <Input
+              label="Mobile number"
+              leftIcon={Phone}
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              placeholder="10-digit mobile number"
+              value={guestPhone}
+              maxLength={10}
+              error={detailsError.phone}
+              helperText="For updates on your order. No signup needed."
+              onChange={(e) => {
+                setGuestPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                if (detailsError.phone) setDetailsError((d) => ({ ...d, phone: undefined }));
+              }}
+            />
           </div>
 
           {upiAvailable && (

@@ -186,7 +186,7 @@ async def test_ai_waiter_can_be_disabled_platform_wide(client, world):
     sess = (await client.post("/v1/sessions", json={"qr_token": (await world["db"].tables.find_one({"cafe_id": world["cafe_a"]}))["qr_token"]})).json()
     headers = {"X-Customer-Session": sess["session_token"]}
     await client.put("/v1/admin/settings", json={"ai_waiter_enabled": False}, headers=bearer(world["admin"]))
-    res = await client.post("/v1/chat", json={"messages": [{"role": "user", "content": "hello"}]}, headers=headers)
+    res = await client.post("/v1/chat", json={"message": "hello"}, headers=headers)
     assert res.status_code == 503
     assert (await client.get("/v1/public/platform-status")).json()["ai_waiter_enabled"] is False
 
@@ -201,7 +201,7 @@ async def test_ai_waiter_reports_unavailable_when_no_provider_key(client, world,
     monkeypatch.setattr(settings, "AI_API_KEY", None)
     monkeypatch.setattr(settings, "AI_FALLBACK_API_KEY", None)
     assert (await client.get("/v1/public/platform-status")).json()["ai_waiter_enabled"] is False  # so the diner hides the tab
-    res = await client.post("/v1/chat", json={"messages": [{"role": "user", "content": "hi"}]}, headers=headers)
+    res = await client.post("/v1/chat", json={"message": "hi"}, headers=headers)
     assert res.status_code == 503 and "not set up" in res.json()["detail"]
 
     monkeypatch.setattr(settings, "AI_API_KEY", "configured")

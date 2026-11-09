@@ -1,31 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Utensils, User as UserIcon, ChevronDown, AlertCircle, Wifi } from 'lucide-react';
+import { Utensils, AlertCircle } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { TableCard } from '../components/TableCard';
-import { DietaryPreferences } from '../components/DietaryPreferences';
-import { Input } from '@/shared/components/Input';
+import { WifiCard } from '../components/WifiCard';
 import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
-import { useUserCart } from '../context/UserCartContext';
-import { userApiService } from '../services/userApiService';
-import { validators } from '@/shared/utils/validators';
-import { IndiaFlagIcon } from '@/shared/assets/icons';
+import { setActiveCafe, startTableSession, userApiService } from '../services/userApiService';
 
 const INVALID_LINK_MESSAGE = "This link isn't valid. Please scan the QR code on your table again.";
 
+/**
+ * Where the table QR lands. It checks the link, opens the table session and goes straight to the menu: no
+ * form to fill first. The diner's name and number are asked at checkout, when there is a reason to give them.
+ */
 export function WelcomeTablePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { session, updateSession } = useUserSession();
-  const { clearCart } = useUserCart();
-  const [name, setName] = useState(session.guestName || '');
-  const [phone, setPhone] = useState(session.phone || '');
-  const [phoneError, setPhoneError] = useState('');
   // status: loading | ready | pick (ask for the table number) | invalid | error
   const [link, setLink] = useState({ status: 'loading', info: null, message: '' });
   const [retryKey, setRetryKey] = useState(0);
 
+  const fromScan = Boolean(searchParams.get('cafe') && searchParams.get('table'));
   const slug = searchParams.get('cafe') || session.cafeId || '';
   // A scanned link names the restaurant; without a table it is a restaurant-wide QR, so the guest confirms the
   // table instead of silently reusing one from an earlier visit. Coming back here inside the app (no ?cafe)
@@ -59,18 +56,31 @@ export function WelcomeTablePage() {
           });
           return;
         }
-        // A cart from a different restaurant would be rejected at checkout, so start clean.
-        if (slug !== session.cafeId) clearCart();
+        const tableNumber = String(info.table_number || table);
         updateSession({
           cafeId: info.cafe_slug,
           cafeName: info.cafe_name,
           cafeTagline: info.tagline || '',
-          tableNumber: String(info.table_number || table),
+          tableNumber,
           isTableVerified: info.table_valid === true,
           isAcceptingOrders: info.is_accepting_orders !== false,
           storefront: info.storefront || null,
         });
-        setLink({ status: 'ready', info, message: '' });
+        // The panel's Storefront preview renders this page too; it must never open a real table session.
+        if (session.isPreview) {
+          setLink({ status: 'ready', info, message: '' });
+          return undefined;
+        }
+        setActiveCafe(info.cafe_slug);
+        // Arriving from the table QR / link opens the 4-hour table session (or picks up the one this phone has).
+        // Coming back to this page without a scan only reuses an open session: an ended one needs a new scan.
+        return startTableSession(info.cafe_slug, tableNumber, { allowNew: fromScan }).then((started) => {
+          if (!active) return;
+          // A scan (or a table picked above) goes straight to the menu. Opened from inside the app (Back,
+          // Profile), the page stays so the diner can see or change their table.
+          if (started && fromScan) navigate('/user/home', { replace: true });
+          else setLink({ status: 'ready', info, message: '' });
+        });
       })
       .catch((err) => {
         if (!active) return;
@@ -82,23 +92,8 @@ export function WelcomeTablePage() {
     };
   }, [slug, table, retryKey]);
 
-  const handleContinue = (e) => {
-    e.preventDefault();
-    if (!isReady) return;
-    if (phone && !validators.isValidIndianPhone(phone)) {
-      setPhoneError('Please enter a valid 10-digit mobile number');
-      return;
-    }
-    updateSession({ guestName: name, phone });
-    navigate('/user/home');
-  };
-
-  // The table is checked with the server again once it is in the link.
+  // The table is checked with the server again once it is in the link, then the session opens for it.
   const chooseTable = (number) => setSearchParams({ cafe: slug, table: number }, { replace: true });
-
-  const handleSkip = () => {
-    navigate('/user/home');
-  };
 
   const isReady = link.status === 'ready';
   const activeCafeName = link.info?.cafe_name || (slug === session.cafeId ? session.cafeName : '');
@@ -221,103 +216,22 @@ export function WelcomeTablePage() {
 
           {isReady && <TableCard />}
 
-          {isReady && storefront?.wifi_name && (
-            <div className="flex items-center gap-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
-              <div className="w-9 h-9 rounded-xl bg-diner/20 text-zinc-900 flex items-center justify-center shrink-0">
-                <Wifi className="w-4 h-4" />
-              </div>
-              <div className="min-w-0 text-xs">
-                <p className="font-bold text-zinc-900 truncate">Wi-Fi: {storefront.wifi_name}</p>
-                {storefront.wifi_password && (
-                  <p className="text-zinc-500 mt-0.5">
-                    Password <span className="font-mono font-semibold text-zinc-800 select-all">{storefront.wifi_password}</span>
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Guest Onboarding Form */}
-          {isReady && (
-          <form onSubmit={handleContinue} className="space-y-4 pt-1">
-            {/* Field 1: What should we call you? */}
-            <Input
-              label="What should we call you?"
-              isOptional
-              leftIcon={UserIcon}
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              helperText="Used only to greet you on this screen."
-            />
-
-            {/* Field 2: Phone number */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-zinc-800 tracking-tight">
-                  Phone number
-                </label>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                  Optional
-                </span>
-              </div>
-              <div className="flex gap-2">
-                <div className="bg-zinc-50/80 border border-zinc-200/90 rounded-xl px-3 py-2.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-800 shrink-0">
-                  <IndiaFlagIcon className="w-4 h-3 rounded-2xs shadow-2xs" />
-                  <span>+91</span>
-                  <ChevronDown className="w-3 h-3 text-zinc-400" />
-                </div>
-                <input
-                  type="tel"
-                  maxLength={10}
-                  placeholder="10-digit mobile number"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value.replace(/\D/g, ''));
-                    if (phoneError) setPhoneError('');
-                  }}
-                  className="flex-1 min-w-0 bg-zinc-50/80 border border-zinc-200/90 text-zinc-900 text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 focus:bg-white placeholder:text-zinc-400 font-medium"
-                />
-              </div>
-              {phoneError ? (
-                <span className="text-xs text-red-500 font-medium">{phoneError}</span>
-              ) : (
-                <span className="text-[11px] text-zinc-400">
-                  For order tracking & receipt updates.
-                </span>
-              )}
-            </div>
-
-            {/* Field 3: Food Preferences */}
-            <DietaryPreferences />
-          </form>
-          )}
+          {isReady && <WifiCard storefront={storefront} />}
         </div>
 
-        {/* Bottom CTA Actions */}
+        {/* Seen in the panel's Storefront preview, or when coming back here without scanning */}
         {isReady && (
-        <div className="pt-8 space-y-3 text-center">
-          <Button
-            variant="primary"
-            size="full"
-            onClick={handleContinue}
-            className="rounded-full shadow-md text-sm font-bold py-3.5"
-          >
-            Continue
-          </Button>
-
-          <button
-            type="button"
-            onClick={handleSkip}
-            className="text-xs font-semibold text-zinc-500 hover:text-zinc-900 transition cursor-pointer"
-          >
-            Skip for now
-          </button>
-
-          <p className="text-[11px] text-zinc-400 font-normal">
-            No account or signup needed
-          </p>
-        </div>
+          <div className="pt-8 space-y-3 text-center">
+            <Button
+              variant="primary"
+              size="full"
+              onClick={() => navigate('/user/home')}
+              className="rounded-full shadow-md text-sm font-bold py-3.5"
+            >
+              View menu
+            </Button>
+            <p className="text-[11px] text-zinc-400 font-normal">No account or signup needed</p>
+          </div>
         )}
       </div>
     </div>

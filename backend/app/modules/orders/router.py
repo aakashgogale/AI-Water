@@ -6,15 +6,21 @@ from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from app.database import get_database
-from app.modules.auth_tenancy.dependencies import get_current_user, get_customer_session, require_roles
+from app.modules.auth_tenancy.dependencies import (
+    get_current_user,
+    get_customer_session,
+    get_optional_customer_session,
+    require_roles,
+)
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
 from app.modules.bills.service import BillService, render_bill_html
 from app.modules.cafes.public import resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
+from app.modules.cart.models import Cart, CartItem
 from app.modules.cart.repository import CartRepository
 from app.modules.customers.phone import clean_phone
 from app.modules.menu.deals import deal_discount, deal_min_total
-from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
+from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.models import (
     OrderCreate,
     OrderResponse,
@@ -71,7 +77,8 @@ class PublicOrderCreate(BaseModel):
     table_number: str = Field(default="1", min_length=1, max_length=10)
     guest_name: Optional[str] = Field(default="Guest", max_length=80)
     phone: Optional[str] = Field(default=None, max_length=24)
-    items: List[PublicOrderItem] = Field(min_length=1, max_length=60)
+    # Only for diners without a table session; with a session the order is the session's cart.
+    items: List[PublicOrderItem] = Field(default_factory=list, max_length=60)
     payment_method: Optional[str] = Field(default="counter", max_length=20)
     utr: Optional[str] = Field(default=None, max_length=30)
     special_instructions: Optional[str] = Field(default=None, max_length=300)
@@ -323,10 +330,36 @@ async def get_kanban_board(
 
 # ----------------------------------------------------------------------------- public (diner QR page, no login)
 
+def _cart_from_public_items(cafe_id: str, items: List[PublicOrderItem]) -> Cart:
+    """Lines a browser without a session sent, merged by dish and size, as a cart to price."""
+    merged: Dict[tuple, CartItem] = {}
+    for line in items:
+        key = (line.id, line.variant_id or "")
+        if key in merged:
+            merged[key].quantity = min(50, merged[key].quantity + line.quantity)
+        else:
+            merged[key] = CartItem(
+                item_id=line.id, name=line.id, variant_id=line.variant_id or None, quantity=line.quantity,
+                unit_price_paise=0, line_total_paise=0, special_instructions=line.specialInstructions,
+            )
+    return Cart(session_id="", cafe_id=cafe_id, table_id="", items=list(merged.values()))
+
+
+async def _record_ai_conversion(db, session_id: str, order_id: str, total_paise: int) -> None:
+    """Credits the AI waiter with an order it helped build: the session's latest chat turn is marked converted."""
+    latest = await db.ai_conversations.find({"session_id": session_id}).sort("created_at", -1).limit(1).to_list(length=1)
+    if latest:
+        await db.ai_conversations.update_one(
+            {"_id": latest[0]["_id"]},
+            {"$set": {"converted_to_order": True, "order_id": order_id, "order_value_paise": total_paise}},
+        )
+
+
 @router.post("/public/orders", dependencies=[Depends(public_write_rate_limit)])
 async def create_public_table_order(
     data: PublicOrderCreate,
     db=Depends(get_database),
+    session: Optional[CustomerSessionInfo] = Depends(get_optional_customer_session),
 ):
     """
     Public table ordering invoked from the diner QR page. Prices, availability and taxes are always
@@ -353,65 +386,29 @@ async def create_public_table_order(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    table = await db.tables.find_one({"cafe_id": cafe_id, "number": str(data.table_number).strip()})
+    # With a table session the order is the session's own cart (shared with the AI waiter); without one, the
+    # browser lists the dishes. Either way every line is priced again from the menu.
+    cart: Optional[Cart] = None
+    if session:
+        if session.cafe_id != cafe_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This table session belongs to another restaurant. Please rescan the QR code.")
+        table = await db.tables.find_one({"cafe_id": cafe_id, "number": str(session.table_number)})
+        cart_doc = await CartRepository(db).get_cart(cafe_id, session.session_id)
+        cart = Cart(**cart_doc) if cart_doc else None
+        if not cart or not cart.items:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your cart is empty.")
+    else:
+        table = await db.tables.find_one({"cafe_id": cafe_id, "number": str(data.table_number).strip()})
+        if not data.items:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your cart is empty.")
+        cart = _cart_from_public_items(cafe_id, data.items)
     if not table or not table.get("is_active", True):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown table. Please rescan the QR code.")
-
-    # Merge duplicate lines (same dish and size), then price everything from the database.
-    wanted: Dict[tuple, PublicOrderItem] = {}
-    for line in data.items:
-        key = (line.id, line.variant_id or "")
-        if key in wanted:
-            wanted[key].quantity = min(50, wanted[key].quantity + line.quantity)
-        else:
-            wanted[key] = line.model_copy()
-    item_ids = {item_id for item_id, _ in wanted}
-    if not all(ObjectId.is_valid(i) for i in item_ids):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Menu changed. Please refresh and re-add your items.")
-    menu_docs = await db.menu_items.find(
-        {"cafe_id": cafe_id, "_id": {"$in": [ObjectId(i) for i in item_ids]}}
-    ).to_list(length=len(item_ids))
-    menu = {str(d["_id"]): d for d in menu_docs}
-    hidden = await hidden_category_names(db, cafe_id)
-
-    snapshots: List[Dict[str, Any]] = []
-    subtotal = 0
-    for (item_id, variant_id), line in wanted.items():
-        doc = menu.get(item_id)
-        if (
-            not doc
-            or doc.get("status", "published") != "published"
-            or (doc.get("category") or "").strip().lower() in hidden
-        ):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="An item in your cart is no longer on the menu. Please refresh.")
-        if not doc.get("is_available", True):
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"'{doc['name']}' has just sold out.")
-        name = doc["name"]
-        unit = int(doc["price_paise"])
-        variant_name = None
-        if variant_id:
-            variant = next((v for v in doc.get("variants") or [] if str(v.get("id")) == variant_id), None)
-            if not variant:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"The size you picked for '{name}' is no longer offered. Please re-add it.",
-                )
-            unit = int(variant["price_paise"])
-            variant_name = variant["name"]
-            name = f"{name} ({variant_name})"
-        line_total = unit * line.quantity
-        subtotal += line_total
-        snapshots.append({
-            "item_id": item_id,
-            "name": name,
-            "variant_id": variant_id or None,
-            "variant_name": variant_name,
-            "quantity": line.quantity,
-            "unit_price_paise": unit,
-            "line_total_paise": line_total,
-            "special_instructions": line.specialInstructions,
-            "selected_add_ons": [],
-        })
+    try:
+        snapshots = await service.price_cart_lines(cafe_id, cart)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    subtotal = sum(s["line_total_paise"] for s in snapshots)
 
     discount = 0
     applied_code = None
@@ -426,6 +423,11 @@ async def create_public_table_order(
             )
         discount = deal_discount(deal, subtotal)
         applied_code = deal["code"]
+    elif cart.applied_deal_code:
+        # A code kept on the session cart (e.g. applied by the AI waiter) counts only once its minimum is met.
+        deal = await DealRepository(db).get_by_code(cafe_id, cart.applied_deal_code)
+        discount = deal_discount(deal, subtotal) if deal else 0
+        applied_code = deal["code"] if discount else None
 
     totals = compute_totals(cafe, subtotal, discount)
     phone = clean_phone(data.phone)
@@ -457,9 +459,9 @@ async def create_public_table_order(
         "cafe_id": cafe_id,
         "table_id": str(table["_id"]),
         "table_number": str(table["number"]),
-        "session_id": secrets.token_hex(12),
+        "session_id": session.session_id if session else secrets.token_hex(12),
         "public_token": secrets.token_urlsafe(18),
-        "source": "public_qr",
+        "source": "ai_waiter" if cart.ai_assisted else "public_qr",
         "order_status": "new",
         "payment_status": payment_status,
         "payment_method": method,
@@ -490,6 +492,11 @@ async def create_public_table_order(
     except DuplicateKeyError:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This UTR has already been used for another order")
 
+    if session:
+        await CartRepository(db).clear_cart(cafe_id, session.session_id)
+        if cart.ai_assisted:
+            await _record_ai_conversion(db, session.session_id, str(order_id), order_doc["total_paise"])
+
     if phone:
         await db.customers.update_one(
             {"cafe_id": cafe_id, "phone": phone},
@@ -510,6 +517,7 @@ async def create_public_table_order(
         "order_status": "new",
         "payment_status": payment_status,
         "customer_name": guest,
+        "session_id": order_doc["session_id"],
     }
     bus = EventBus(db)
     await bus.publish(cafe_id=cafe_id, event_type="order.created", data=event_data)

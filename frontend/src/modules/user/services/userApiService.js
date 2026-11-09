@@ -44,25 +44,108 @@ function detailMessage(body, status) {
   return `Request failed (${status})`;
 }
 
-async function request(path, { method = 'GET', body, query } = {}) {
+// ----------------------------------------------------------------------------------------------- table session
+
+/**
+ * One table session per QR scan, fixed at 4 hours by the server. Only its token is kept on the phone: the
+ * cart and the AI waiter conversation live on the server. When the server says the session has ended, the
+ * token is marked ended (never silently replaced) and the diner is asked to scan the table QR again.
+ */
+const SESSION_KEY = 'tgfh_diner_session';
+export const SESSION_ENDED_EVENT = 'diner:session-ended';
+export const SESSION_STARTED_EVENT = 'diner:session-started';
+const SESSION_ENDED_MESSAGE = 'Your table session has ended. Please scan the QR code on your table again.';
+
+function readSession() {
+  return storage.get(SESSION_KEY, null);
+}
+
+/** The live session for the restaurant being browsed, or null (none yet, ended, or another restaurant's). */
+export function getTableSession() {
+  const saved = readSession();
+  if (!saved || saved.ended || saved.slug !== getActiveCafe()) return null;
+  if (saved.expiresAt && saved.expiresAt <= Date.now()) {
+    endTableSession();
+    return null;
+  }
+  return saved;
+}
+
+export function tableSessionEnded() {
+  const saved = readSession();
+  return Boolean(saved && saved.slug === getActiveCafe() && (saved.ended || (saved.expiresAt && saved.expiresAt <= Date.now())));
+}
+
+function endTableSession() {
+  const saved = readSession();
+  if (saved && !saved.ended) storage.set(SESSION_KEY, { ...saved, ended: true });
+  window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+}
+
+/**
+ * Called when the diner arrives from the table QR / link. Reuses the session this phone already has for that
+ * table while it is open; otherwise (first scan, other table, or ended) the server opens a new one.
+ */
+export async function startTableSession(slug, table, { allowNew = true } = {}) {
+  const saved = readSession();
+  const open = saved && !saved.ended && saved.slug === slug && saved.table === String(table) && saved.expiresAt > Date.now();
+  if (open) {
+    window.dispatchEvent(new Event(SESSION_STARTED_EVENT));
+    return saved;
+  }
+  if (!allowNew) return null;
+  const created = await request('/v1/public/sessions', { method: 'POST', body: { cafe_slug: slug, table_number: String(table) } });
+  const session = {
+    token: created.session_token,
+    slug,
+    table: String(table),
+    expiresAt: created.expires_at ? Date.parse(created.expires_at) : Date.now() + 4 * 60 * 60 * 1000,
+  };
+  storage.set(SESSION_KEY, session);
+  // Earlier builds kept the cart, promo, chat and a chat-only session on the phone; the server holds them now.
+  [SHARED_STORAGE_KEYS.USER_CART, 'tgfh_diner_promo', 'tgfh_diner_chat_session'].forEach((k) => storage.remove(k));
+  try {
+    Object.keys(window.localStorage).filter((k) => k.includes('tgfh_ai_chat_')).forEach((k) => storage.remove(k));
+  } catch {
+    // storage blocked: nothing to clean up
+  }
+  window.dispatchEvent(new Event(SESSION_STARTED_EVENT));
+  return session;
+}
+
+async function request(path, { method = 'GET', body, query, session = false, signal, raw = false } = {}) {
   const url = new URL(`${env.NEXT_PUBLIC_API_BASE_URL}${path}`, window.location.origin);
   Object.entries(query ?? {}).forEach(([k, v]) => v != null && v !== '' && url.searchParams.set(k, String(v)));
+
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (raw) headers.Accept = 'text/event-stream';
+  // session: true = needs the table session; 'optional' = sent when there is one.
+  const live = session ? getTableSession() : null;
+  if (session === true && !live) {
+    if (tableSessionEnded()) endTableSession();
+    throw new DinerApiError(401, SESSION_ENDED_MESSAGE);
+  }
+  if (live) headers['X-Customer-Session'] = live.token;
 
   let res;
   try {
     res = await fetch(url.toString(), {
       method,
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     });
-  } catch {
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
     throw new DinerApiError(0, 'Cannot reach the restaurant right now. Please check your connection and try again.');
   }
   if (!res.ok) {
     const parsed = await res.json().catch(() => null);
+    if (res.status === 401 && live) endTableSession();
     throw new DinerApiError(res.status, detailMessage(parsed, res.status));
   }
-  return res.json();
+  return raw ? res : res.json();
 }
 
 const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -290,50 +373,27 @@ function applyTracking(order, live) {
   };
 }
 
-const CHAT_SESSION_KEY = 'tgfh_diner_chat_session';
-const CHAT_SESSION_TTL_MS = 3.5 * 60 * 60 * 1000; // server sessions last 4h
 const STATUS_TTL_MS = 60_000;
 let statusCache = { at: 0, data: null };
 
-function currentTable() {
-  return String(storage.get(SHARED_STORAGE_KEYS.USER_SESSION, {})?.tableNumber || '1');
-}
-
-/** Session for the AI waiter, created lazily from the cafe link + table and cached until it expires. */
-async function ensureChatSession(force = false) {
-  const slug = getActiveCafe();
-  if (!slug) throw new DinerApiError(400, 'Scan your table QR code to start chatting with the AI waiter.');
-  const table = currentTable();
-  const saved = storage.get(CHAT_SESSION_KEY, null);
-  if (!force && saved && saved.slug === slug && saved.table === table && saved.expiresAt > Date.now()) {
-    return saved.token;
-  }
-  const created = await request('/v1/public/sessions', { method: 'POST', body: { cafe_slug: slug, table_number: table } });
-  storage.set(CHAT_SESSION_KEY, { token: created.session_token, slug, table, expiresAt: Date.now() + CHAT_SESSION_TTL_MS });
-  return created.session_token;
-}
-
-async function openChatStream(messages, signal, preferences = [], retried = false) {
-  const token = await ensureChatSession(retried);
-  let res;
-  try {
-    res = await fetch(`${env.NEXT_PUBLIC_API_BASE_URL}/v1/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Customer-Session': token, Accept: 'text/event-stream' },
-      // The guest's Veg Mode and diet/allergy choices, so the waiter respects them and notes them on orders.
-      body: JSON.stringify({ messages, preferences }),
-      signal,
-    });
-  } catch (err) {
-    if (err?.name === 'AbortError') throw err;
-    throw new DinerApiError(0, 'Cannot reach the restaurant right now. Please check your connection and try again.');
-  }
-  if (res.status === 401 && !retried) return openChatStream(messages, signal, preferences, true);
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new DinerApiError(res.status, detailMessage(body, res.status));
-  }
-  return res;
+/** Shapes a server cart for the screens: one entry per cart line, prices in rupees. */
+export function mapCart(c) {
+  return {
+    lines: (c?.items || []).map((l) => ({
+      id: l.line_id,
+      itemId: l.item_id,
+      variantId: l.variant_id || null,
+      name: l.name,
+      price: (l.unit_price_paise || 0) / 100,
+      quantity: l.quantity,
+      imageUrl: assetUrl(l.image_url),
+      note: l.special_instructions || '',
+      addOns: (l.selected_add_ons || []).map((a) => a.name),
+    })),
+    dealCode: c?.applied_deal_code || null,
+    removed: c?.removed || [],
+    aiAssisted: Boolean(c?.ai_assisted),
+  };
 }
 
 /** Parses an SSE byte stream into {event, data} objects. */
@@ -363,8 +423,6 @@ async function* readSse(response) {
     reader.releaseLock();
   }
 }
-
-const AI_ORDER_LABELS = { awaiting_payment: 'Awaiting payment', new: 'Received' };
 
 function filterMenu({ items: all, categories }, category, search) {
   let items = all;
@@ -425,13 +483,17 @@ export const userApiService = {
     return statusCache.data;
   },
 
-  /** Places the order. Throws DinerApiError with the server's message if it is refused. */
+  /**
+   * Places the order. With a table session the server orders the session's own cart (the one the AI waiter
+   * shares) and `items` is ignored; `items` only matters without a session. Throws DinerApiError if refused.
+   */
   async placeOrder(payload) {
     const slug = payload.cafeSlug || getActiveCafe();
     const phone = String(payload.phone || '').replace(/\D/g, '');
     const hasPhone = phone.length >= 10;
     const data = await request('/v1/public/orders', {
       method: 'POST',
+      session: 'optional',
       body: {
         cafe_slug: slug || undefined,
         table_number: String(payload.tableNumber || ''),
@@ -529,11 +591,52 @@ export const userApiService = {
     return this.getOrderHistory();
   },
 
+  // --------------------------------------------------------------------------- cart (shared with the AI waiter)
+
+  /** The session cart, re-priced by the server; `removed` names lines that could no longer be ordered. */
+  async getCart() {
+    return mapCart(await request('/v1/cart', { session: true }));
+  },
+  async addCartItem({ itemId, variantId, quantity = 1, note }) {
+    return mapCart(await request('/v1/cart/items', {
+      method: 'POST',
+      session: true,
+      body: { item_id: itemId, variant_id: variantId || undefined, quantity, special_instructions: note || undefined },
+    }));
+  },
+  async updateCartLine(lineId, quantity) {
+    return mapCart(await request(`/v1/cart/items/${encodeURIComponent(lineId)}`, { method: 'PATCH', session: true, body: { quantity } }));
+  },
+  async removeCartLine(lineId) {
+    return mapCart(await request(`/v1/cart/items/${encodeURIComponent(lineId)}`, { method: 'DELETE', session: true }));
+  },
+  async clearCart() {
+    return mapCart(await request('/v1/cart', { method: 'DELETE', session: true }));
+  },
+  async applyCartDeal(code) {
+    return mapCart(await request('/v1/cart/apply-deal', { method: 'POST', session: true, body: { code } }));
+  },
+  async removeCartDeal() {
+    return mapCart(await request('/v1/cart/deal', { method: 'DELETE', session: true }));
+  },
+
+  // --------------------------------------------------------------------------- AI waiter
+
+  /** The conversation so far, kept on the server for the table session. */
+  async getChatHistory() {
+    const data = await request('/v1/chat/history', { session: true });
+    return (data.messages || []).map((m, i) => ({ id: `h-${i}`, role: m.role, content: m.content }));
+  },
+  async clearChatHistory() {
+    await request('/v1/chat/history', { method: 'DELETE', session: true });
+  },
+
   /**
-   * Streams one AI waiter turn. `handlers`: onStart/onDelta/onTool/onCart/onOrder/onPaymentCard/onEnd/onError.
-   * Resolves when the stream ends; rejects with DinerApiError (e.g. 503 when the AI waiter is switched off).
+   * Streams one AI waiter turn for the guest's new message (the history is on the server).
+   * `handlers`: onStart/onDelta/onTool/onCart/onCheckout/onEnd/onError. Rejects with DinerApiError
+   * (e.g. 503 when the AI waiter is switched off, 401 when the table session has ended).
    */
-  async streamChat(messages, handlers = {}, signal, preferences = []) {
+  async streamChat(message, handlers = {}, signal, preferences = []) {
     // Last resort for a stalled connection; the server itself moves off a slow AI model well before this.
     const stall = new AbortController();
     const forwardAbort = () => stall.abort();
@@ -545,7 +648,10 @@ export const userApiService = {
     };
     try {
       rearm();
-      const response = await openChatStream(messages.slice(-40), stall.signal, preferences);
+      // The guest's Veg Mode and diet/allergy choices travel with every turn so the waiter respects them.
+      const response = await request('/v1/chat', {
+        method: 'POST', session: true, raw: true, signal: stall.signal, body: { message, preferences },
+      });
       for await (const { event, data } of readSse(response)) {
         rearm();
         let payload = {};
@@ -559,8 +665,7 @@ export const userApiService = {
           case 'message.delta': handlers.onDelta?.(payload.text || ''); break;
           case 'tool.status': handlers.onTool?.(payload.label || ''); break;
           case 'ui.cart': handlers.onCart?.(payload); break;
-          case 'ui.order': handlers.onOrder?.(payload); break;
-          case 'ui.payment_card': handlers.onPaymentCard?.(payload); break;
+          case 'ui.checkout': handlers.onCheckout?.(payload); break;
           case 'message.end': handlers.onEnd?.(payload); break;
           case 'error': handlers.onError?.(payload.error || 'The assistant ran into a problem.'); break;
           default: break;
@@ -575,30 +680,6 @@ export const userApiService = {
       clearTimeout(timer);
       signal?.removeEventListener('abort', forwardAbort);
     }
-  },
-
-  /** Saves an order the AI waiter placed so tracking, UTR entry and the bill work like any other order. */
-  recordAiOrder(ui) {
-    const history = readHistory();
-    const existing = history.find((o) => o.id === ui.order_id);
-    if (existing) return existing;
-    const awaitingPayment = ui.order_status === 'awaiting_payment';
-    const order = {
-      id: ui.order_id,
-      orderId: ui.order_no || `ORD-${String(ui.order_id).slice(-6).toUpperCase()}`,
-      trackingToken: ui.tracking_token,
-      status: AI_ORDER_LABELS[ui.order_status] || 'Received',
-      orderStatus: ui.order_status,
-      paymentStatus: 'unpaid',
-      paymentMethod: awaitingPayment ? 'manual_upi' : null,
-      totalAmount: Number(ui.total_rupees) || 0,
-      tableNumber: currentTable(),
-      cafeSlug: getActiveCafe(),
-      createdAt: new Date().toISOString(),
-      items: [],
-    };
-    writeHistory([order, ...history]);
-    return order;
   },
 
   async getBill(order) {

@@ -4,7 +4,7 @@ import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
-import { userApiService } from '../services/userApiService';
+import { startTableSession, userApiService } from '../services/userApiService';
 
 export function TableCard() {
   const { session, updateSession } = useUserSession();
@@ -27,6 +27,9 @@ export function TableCard() {
         setError(`Table ${wanted} was not found at this restaurant.`);
         return;
       }
+      // Orders go to the table the server session belongs to, so moving tables opens a session for the new one
+      // (with its own, empty cart).
+      if (wanted !== String(session.tableNumber)) await startTableSession(session.cafeId, wanted);
       updateSession({ tableNumber: wanted, isTableVerified: true });
       setIsChangeOpen(false);
     } catch (err) {

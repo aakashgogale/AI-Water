@@ -1,0 +1,91 @@
+"""
+The orderable menu as the AI waiter sees it. Each dish gets a short code (the last 6 characters of its id) so
+the model copies 6 characters instead of a 24-character ObjectId; codes stay the same for the whole session
+because they come from the id, not from the dish's position in the list.
+"""
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+from app.modules.menu.repository import MenuRepository, hidden_category_names
+from app.modules.menu.serializers import food_type
+
+# Above this many dishes the list stops going into the prompt and the waiter searches instead.
+PROMPT_MENU_LIMIT = 250
+_DESCRIPTION_CHARS = 70
+
+
+def _rupees(paise: int) -> str:
+    value = paise / 100
+    return f"₹{value:.0f}" if value == int(value) else f"₹{value:.2f}"
+
+
+@dataclass
+class MenuIndex:
+    items: List[Dict[str, Any]] = field(default_factory=list)
+    _by_code: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    _code_of: Dict[str, str] = field(default_factory=dict)
+
+    @classmethod
+    def build(cls, items: List[Dict[str, Any]]) -> "MenuIndex":
+        index = cls(items=items)
+        short: Dict[str, List[str]] = defaultdict(list)
+        for item in items:
+            short[str(item["_id"])[-6:]].append(str(item["_id"]))
+        for item in items:
+            full = str(item["_id"])
+            code = full[-6:] if len(short[full[-6:]]) == 1 else full  # a clash keeps the full id
+            index._code_of[full] = code
+            index._by_code[code] = item
+            index._by_code[full] = item
+        return index
+
+    @property
+    def fits_in_prompt(self) -> bool:
+        return len(self.items) <= PROMPT_MENU_LIMIT
+
+    def code(self, item_id: str) -> str:
+        return self._code_of.get(str(item_id), str(item_id))
+
+    def find(self, code_or_id: Any) -> Optional[Dict[str, Any]]:
+        """A dish by its short code or full id, or None when it is not on the orderable menu."""
+        return self._by_code.get(str(code_or_id or "").strip())
+
+    def sections(self) -> List[str]:
+        return sorted({(i.get("category") or "").strip() for i in self.items if (i.get("category") or "").strip()})
+
+    def line(self, item: Dict[str, Any], with_description: bool = True) -> str:
+        """`a1b2c3 Paneer Tikka · ₹249 · veg · sizes: Half ₹149 / Full ₹249 · add-ons · "Smoky cottage cheese..."`"""
+        parts = [f"{self.code(item['_id'])} {item['name']}", _rupees(int(item["price_paise"])), food_type(item)]
+        variants = item.get("variants") or []
+        if variants:
+            parts.append("sizes: " + " / ".join(f"{v['name']} {_rupees(int(v['price_paise']))}" for v in variants))
+        if item.get("add_ons"):
+            parts.append("add-ons")
+        tags = [t for t in item.get("dietary_tags") or [] if str(t).lower() in ("vegan", "jain", "spicy", "gluten-free")]
+        if tags:
+            parts.append(", ".join(tags))
+        if item.get("is_promoted"):
+            parts.append("popular")
+        description = " ".join(str(item.get("description") or "").split())
+        if with_description and description:
+            cut = description[:_DESCRIPTION_CHARS]
+            parts.append(f'"{cut}{"..." if len(description) > _DESCRIPTION_CHARS else ""}"')
+        return " · ".join(parts)
+
+    def as_prompt_text(self) -> str:
+        by_section: Dict[str, List[str]] = defaultdict(list)
+        for item in self.items:
+            by_section[(item.get("category") or "").strip() or "Other"].append(self.line(item))
+        return "\n".join(
+            f"### {section}\n" + "\n".join(f"- {line}" for line in lines) for section, lines in by_section.items()
+        )
+
+
+async def load_menu_index(menu_repo: MenuRepository, cafe_id: str) -> MenuIndex:
+    """What diners can order right now: published, available, and not in a switched-off section."""
+    hidden = await hidden_category_names(menu_repo.db, cafe_id)
+    items = [
+        i for i in await menu_repo.get_published_menu(cafe_id)
+        if i.get("is_available", True) and (i.get("category") or "").strip().lower() not in hidden
+    ]
+    return MenuIndex.build(items)

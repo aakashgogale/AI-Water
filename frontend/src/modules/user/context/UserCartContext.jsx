@@ -1,134 +1,171 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { storage } from '@/shared/utils/storage';
-import { SHARED_STORAGE_KEYS } from '@/shared/constants';
-import { getActiveCafe } from '../services/userApiService';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  SESSION_ENDED_EVENT,
+  SESSION_STARTED_EVENT,
+  getTableSession,
+  mapCart,
+  userApiService,
+} from '../services/userApiService';
 
-const PROMO_KEY = 'tgfh_diner_promo';
+/**
+ * The diner's cart. It lives on the server for the table session and is shared with the AI waiter, so a dish
+ * the waiter adds shows up here and the waiter sees what the diner tapped. Changes show at once (optimistic)
+ * and are sent one after another; the server's answer then replaces the local copy.
+ *
+ * Without a table session (only the demo menu) the cart is kept in memory and sent with the order.
+ */
+const EMPTY_CART = { lines: [], dealCode: null, removed: [], aiAssisted: false };
 
 const UserCartContext = createContext(null);
 
+const sameDish = (line, itemId, variantId) => line.itemId === itemId && (line.variantId || null) === (variantId || null);
+// The plain line of a dish (no note or add-ons) is where taps on the menu land; the server merges the same way.
+const plainLine = (lines, itemId, variantId) =>
+  lines.find((l) => sameDish(l, itemId, variantId) && !l.note && !(l.addOns || []).length);
+
 export function UserCartProvider({ children }) {
-  const [items, setItems] = useState(() =>
-    storage.get(SHARED_STORAGE_KEYS.USER_CART, [])
+  const [cart, setCart] = useState(EMPTY_CART);
+  const [cartError, setCartError] = useState('');
+  const cartRef = useRef(cart);
+  const queue = useRef(Promise.resolve());
+
+  const apply = useCallback((next) => {
+    cartRef.current = next;
+    setCart(next);
+  }, []);
+  const update = useCallback((fn) => apply(fn(cartRef.current)), [apply]);
+
+  /** Fetches the server cart. Returns the names of lines it dropped (dish gone or sold out). */
+  const refreshCart = useCallback(async () => {
+    if (!getTableSession()) return [];
+    try {
+      const fresh = await userApiService.getCart();
+      apply(fresh);
+      return fresh.removed;
+    } catch {
+      return [];
+    }
+  }, [apply]);
+
+  useEffect(() => {
+    refreshCart();
+    const onStart = () => refreshCart();
+    const onEnd = () => apply(EMPTY_CART);
+    window.addEventListener(SESSION_STARTED_EVENT, onStart);
+    window.addEventListener(SESSION_ENDED_EVENT, onEnd);
+    return () => {
+      window.removeEventListener(SESSION_STARTED_EVENT, onStart);
+      window.removeEventListener(SESSION_ENDED_EVENT, onEnd);
+    };
+  }, [refreshCart, apply]);
+
+  /** Queues a server change; on failure the message is shown and the server's cart is reloaded. */
+  const send = useCallback(
+    (call) => {
+      if (!getTableSession()) return Promise.resolve();
+      queue.current = queue.current.then(async () => {
+        try {
+          apply(await call());
+          setCartError('');
+        } catch (err) {
+          if (err?.status !== 401) setCartError(err?.message || 'Your cart could not be updated.');
+          await refreshCart();
+        }
+      });
+      return queue.current;
+    },
+    [apply, refreshCart],
   );
 
-  useEffect(() => {
-    storage.set(SHARED_STORAGE_KEYS.USER_CART, items);
-  }, [items]);
-
-  // {slug, code}: a promo only counts for the restaurant it was applied at. It is kept while the cart is
-  // empty (an offer can be picked from the banner first) and cleared with the cart.
-  const [promo, setPromo] = useState(() => storage.get(PROMO_KEY, null));
-
-  useEffect(() => {
-    if (promo) storage.set(PROMO_KEY, promo);
-    else storage.remove(PROMO_KEY);
-  }, [promo]);
-
-  const appliedDealCode = promo && items.length > 0 && promo.slug === getActiveCafe() ? promo.code : null;
-
-  const applyDealCode = (code) => setPromo({ slug: getActiveCafe(), code: String(code).trim().toUpperCase() });
-  const removeDealCode = () => setPromo(null);
+  // Optimistic edits address a line by dish + size + note, so an edit made before the server has answered an
+  // earlier add still reaches the right line once the server's ids arrive.
+  const serverLineFor = (line) =>
+    cartRef.current.lines.find((l) => sameDish(l, line.itemId, line.variantId) && (l.note || '') === (line.note || '')) || line;
 
   const addToCart = (product, quantity = 1) => {
-    setItems((prev) => {
-      const idx = prev.findIndex((i) => i.id === product.id);
-      if (idx > -1) {
-        const copy = [...prev];
-        copy[idx] = { ...copy[idx], quantity: copy[idx].quantity + quantity };
-        return copy;
-      }
-      return [
-        ...prev,
-        {
-          id: product.id,
-          // A dish with sizes gets one cart line per size: id is "<item>::<size>", itemId/variantId go to the order.
-          itemId: product.itemId || product.id,
-          variantId: product.variantId || null,
-          name: product.name,
-          price: product.price,
-          quantity,
-          imageUrl: product.imageUrl,
-        },
-      ];
+    const itemId = product.itemId || product.id;
+    const variantId = product.variantId || null;
+    update((c) => {
+      const existing = plainLine(c.lines, itemId, variantId);
+      const lines = existing
+        ? c.lines.map((l) => (l === existing ? { ...l, quantity: l.quantity + quantity } : l))
+        : [
+            ...c.lines,
+            {
+              id: `local-${itemId}-${variantId || ''}`,
+              itemId,
+              variantId,
+              name: product.name,
+              price: product.price,
+              quantity,
+              imageUrl: product.imageUrl,
+              note: '',
+              addOns: [],
+            },
+          ];
+      return { ...c, lines };
     });
+    send(() => userApiService.addCartItem({ itemId, variantId, quantity }));
   };
 
-  const updateQuantity = (id, newQty) => {
-    if (newQty <= 0) {
-      removeFromCart(id);
-      return;
-    }
-    setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, quantity: newQty } : item))
-    );
+  const updateQuantity = (lineId, newQty) => {
+    const line = cartRef.current.lines.find((l) => l.id === lineId);
+    if (!line) return;
+    update((c) => ({
+      ...c,
+      lines: newQty <= 0 ? c.lines.filter((l) => l.id !== lineId) : c.lines.map((l) => (l.id === lineId ? { ...l, quantity: newQty } : l)),
+    }));
+    send(() => userApiService.updateCartLine(serverLineFor(line).id, Math.max(0, newQty)));
   };
 
-  const removeFromCart = (id) => {
-    setItems((prev) => prev.filter((item) => item.id !== id));
-  };
+  const removeFromCart = (lineId) => updateQuantity(lineId, 0);
 
   const clearCart = () => {
-    setItems([]);
-    setPromo(null);
+    update(() => EMPTY_CART);
+    send(() => userApiService.clearCart());
   };
 
-  const cartCount = useMemo(() => {
-    return items.reduce((acc, curr) => acc + curr.quantity, 0);
-  }, [items]);
-
-  const cartTotal = useMemo(() => {
-    return items.reduce((acc, curr) => acc + curr.price * curr.quantity, 0);
-  }, [items]);
-
-  /**
-   * Reconciles the saved cart with the live menu: drops dishes that are gone (or belong to another restaurant)
-   * and refreshes prices. Returns the names that were removed.
-   */
-  const syncWithMenu = (menuItems) => {
-    const byId = new Map(menuItems.map((m) => [m.id, m]));
-    // The live version of a cart line: the dish itself, or the chosen size of it.
-    const liveLine = (i) => {
-      const dish = byId.get(i.itemId || i.id);
-      if (!dish) return null;
-      if (!i.variantId) return { name: dish.name, price: dish.price, imageUrl: dish.imageUrl };
-      const size = (dish.variants || []).find((v) => v.id === i.variantId);
-      return size ? { name: `${dish.name} (${size.name})`, price: size.price, imageUrl: dish.imageUrl } : null;
-    };
-    const removed = items.filter((i) => !liveLine(i)).map((i) => i.name);
-    const changed = items.some((i) => liveLine(i) && liveLine(i).price !== i.price);
-    if (removed.length > 0 || changed) {
-      setItems((prev) =>
-        prev
-          .filter((i) => liveLine(i))
-          .map((i) => ({ ...i, ...liveLine(i) }))
-      );
-    }
-    return removed;
+  const applyDealCode = (code) => {
+    const clean = String(code).trim().toUpperCase();
+    update((c) => ({ ...c, dealCode: clean }));
+    send(() => userApiService.applyCartDeal(clean));
   };
 
-  const getItemQuantity = (id) => {
-    const found = items.find((i) => i.id === id);
-    return found ? found.quantity : 0;
+  const removeDealCode = () => {
+    update((c) => ({ ...c, dealCode: null }));
+    send(() => userApiService.removeCartDeal());
   };
 
-  /** Lines of one dish across all its sizes, most recently added last. */
-  const getDishLines = (itemId) => items.filter((i) => (i.itemId || i.id) === itemId);
+  /** A cart the server sent some other way (the AI waiter's `ui.cart` event). */
+  const setServerCart = useCallback((raw) => apply(mapCart(raw)), [apply]);
+
+  /** After an order: the server has already emptied the session cart. */
+  const resetAfterOrder = () => apply(EMPTY_CART);
+
+  const items = cart.lines;
+  const cartCount = useMemo(() => items.reduce((n, l) => n + l.quantity, 0), [items]);
+  const cartTotal = useMemo(() => items.reduce((n, l) => n + l.price * l.quantity, 0), [items]);
 
   const value = {
     items,
     addToCart,
-    getDishLines,
     updateQuantity,
     removeFromCart,
     clearCart,
     cartCount,
     cartTotal,
-    getItemQuantity,
-    syncWithMenu,
-    appliedDealCode,
+    /** Quantity of a dish without sizes, across its lines. */
+    getItemQuantity: (itemId) => items.filter((l) => sameDish(l, itemId, null)).reduce((n, l) => n + l.quantity, 0),
+    /** Lines of one dish across all its sizes, most recently added last. */
+    getDishLines: (itemId) => items.filter((l) => l.itemId === itemId),
+    refreshCart,
+    setServerCart,
+    resetAfterOrder,
+    appliedDealCode: cart.dealCode,
     applyDealCode,
     removeDealCode,
+    cartError,
+    dismissCartError: () => setCartError(''),
   };
 
   return <UserCartContext.Provider value={value}>{children}</UserCartContext.Provider>;
@@ -140,17 +177,21 @@ export function PreviewUserCartProvider({ children }) {
   const value = {
     items: [],
     addToCart: noop,
-    getDishLines: () => [],
     updateQuantity: noop,
     removeFromCart: noop,
     clearCart: noop,
     cartCount: 0,
     cartTotal: 0,
     getItemQuantity: () => 0,
-    syncWithMenu: () => [],
+    getDishLines: () => [],
+    refreshCart: async () => [],
+    setServerCart: noop,
+    resetAfterOrder: noop,
     appliedDealCode: null,
     applyDealCode: noop,
     removeDealCode: noop,
+    cartError: '',
+    dismissCartError: noop,
   };
   return <UserCartContext.Provider value={value}>{children}</UserCartContext.Provider>;
 }
@@ -164,4 +205,3 @@ export function useUserCart() {
 }
 
 export default UserCartContext;
-

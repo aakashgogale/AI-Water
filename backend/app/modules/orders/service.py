@@ -8,8 +8,11 @@ from pymongo.errors import DuplicateKeyError
 from app.modules.cafes.models import PaymentMode
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.models import Cart
+from app.modules.cart.pricing import orderable_problem, price_line
 from app.modules.cart.repository import CartRepository
-from app.modules.menu.repository import MenuRepository
+from app.modules.menu.deals import deal_discount
+from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
+from app.modules.orders.totals import compute_totals  # noqa: F401  (re-exported for older imports)
 from app.modules.orders.models import (
     OrderItemSnapshot,
     OrderStatus,
@@ -40,15 +43,6 @@ def normalize_utr(utr: Optional[str]) -> Optional[str]:
     if not UTR_PATTERN.match(cleaned):
         raise ValueError("UTR must be 6 to 22 letters or digits")
     return cleaned
-
-
-def compute_totals(cafe: Optional[Dict[str, Any]], subtotal: int, discount: int = 0) -> Dict[str, int]:
-    tax_config = (cafe or {}).get("tax_config", {}) or {}
-    taxable = max(0, subtotal - discount)
-    tax = int((taxable * tax_config.get("gst_rate_percent", 5.0)) / 100) if tax_config.get("gst_enabled") else 0
-    service_rate = tax_config.get("service_charge_percent", 0) or 0
-    service = int((taxable * service_rate) / 100) if service_rate > 0 else 0
-    return {"tax_paise": tax, "service_charge_paise": service, "total_paise": taxable + tax + service}
 
 
 class OrderService:
@@ -99,33 +93,9 @@ class OrderService:
 
         cart = Cart(**cart_data)
 
-        # 3. Authoritative verification of every item price and availability against MongoDB
-        item_snapshots: List[OrderItemSnapshot] = []
-        authoritative_subtotal = 0
-
-        for cart_item in cart.items:
-            db_item = await self.menu_repo.get_item(cafe_id, cart_item.item_id)
-            if not db_item:
-                raise ValueError(f"Item '{cart_item.name}' is no longer available.")
-            if not db_item.get("is_available", True):
-                raise ValueError(f"'{db_item['name']}' has just sold out. Please remove it from your cart.")
-
-            add_ons_price = sum(a.price_paise for a in cart_item.selected_add_ons)
-            authoritative_unit_price = db_item["price_paise"] + add_ons_price
-            authoritative_line_total = authoritative_unit_price * cart_item.quantity
-            authoritative_subtotal += authoritative_line_total
-
-            item_snapshots.append(
-                OrderItemSnapshot(
-                    item_id=cart_item.item_id,
-                    name=db_item["name"],
-                    quantity=cart_item.quantity,
-                    unit_price_paise=authoritative_unit_price,
-                    selected_add_ons=[a.model_dump() for a in cart_item.selected_add_ons],
-                    special_instructions=cart_item.special_instructions,
-                    line_total_paise=authoritative_line_total,
-                )
-            )
+        # 3. Every line is priced again from the menu (size and add-ons included); nothing stored on the cart is trusted.
+        item_snapshots = [OrderItemSnapshot(**line) for line in await self.price_cart_lines(cafe_id, cart)]
+        authoritative_subtotal = sum(s.line_total_paise for s in item_snapshots)
 
         # 4. Payment mode decides whether the kitchen waits for payment
         payment_mode = cafe.get("payment_mode", PaymentMode.PAY_NOW.value) if cafe else PaymentMode.PAY_NOW.value
@@ -136,8 +106,11 @@ class OrderService:
             initial_order_status = OrderStatus.NEW
             payment_method = None
 
-        # 5. Taxes and final total
-        discount = cart.discount_paise
+        # 5. Discount from the live deal, then taxes and final total
+        discount = 0
+        if cart.applied_deal_code:
+            deal = await DealRepository(self.order_repo.db).get_by_code(cafe_id, cart.applied_deal_code)
+            discount = deal_discount(deal, authoritative_subtotal) if deal else 0
         totals = compute_totals(cafe, authoritative_subtotal, discount)
 
         now = datetime.now(timezone.utc)
@@ -157,6 +130,7 @@ class OrderService:
             "items": [item.model_dump() for item in item_snapshots],
             "subtotal_paise": authoritative_subtotal,
             "discount_paise": discount,
+            "applied_deal_code": cart.applied_deal_code if discount else None,
             "tax_paise": totals["tax_paise"],
             "service_charge_paise": totals["service_charge_paise"],
             "total_paise": totals["total_paise"],
@@ -193,6 +167,29 @@ class OrderService:
         await self.cart_repo.clear_cart(cafe_id, session_id)
 
         return order_doc
+
+    async def price_cart_lines(self, cafe_id: str, cart: Cart) -> List[Dict[str, Any]]:
+        """Order line snapshots for a cart, priced from the live menu. Raises ValueError naming the first problem."""
+        hidden = await hidden_category_names(self.menu_repo.db, cafe_id)
+        lines: List[Dict[str, Any]] = []
+        for cart_item in cart.items:
+            db_item = await self.menu_repo.get_item(cafe_id, cart_item.item_id)
+            problem = orderable_problem(db_item, hidden)
+            if problem:
+                raise ValueError(f"{problem} Please remove it from your cart.")
+            priced = price_line(db_item, cart_item.variant_id, [a.id for a in cart_item.selected_add_ons])
+            lines.append({
+                "item_id": cart_item.item_id,
+                "name": priced.name,
+                "variant_id": priced.variant_id,
+                "variant_name": priced.variant_name,
+                "quantity": cart_item.quantity,
+                "unit_price_paise": priced.unit_price_paise,
+                "selected_add_ons": priced.add_ons,
+                "special_instructions": cart_item.special_instructions,
+                "line_total_paise": priced.unit_price_paise * cart_item.quantity,
+            })
+        return lines
 
     async def transition_order(
         self,

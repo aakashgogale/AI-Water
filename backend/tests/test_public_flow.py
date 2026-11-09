@@ -58,7 +58,7 @@ async def test_public_order_rejects_bad_input(client, world):
     assert (await client.post("/v1/public/orders", json=order_payload(other_cafe_item))).status_code == 400
     assert (await client.post("/v1/public/orders", json=order_payload(item, table_number="99"))).status_code == 400
     assert (await client.post("/v1/public/orders", json=order_payload(item, payment_method="bitcoin"))).status_code == 400
-    assert (await client.post("/v1/public/orders", json=order_payload(item, items=[]))).status_code == 422
+    assert (await client.post("/v1/public/orders", json=order_payload(item, items=[]))).status_code == 400  # empty cart
     assert (await client.post("/v1/public/orders", json=order_payload(item, cafe_slug="ghost"))).status_code == 404
     assert (await client.post("/v1/public/orders", json=order_payload(item, cafe_slug="cafe-pending"))).status_code == 404
 

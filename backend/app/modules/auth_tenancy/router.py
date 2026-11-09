@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-import uuid
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -23,6 +22,7 @@ from app.modules.auth_tenancy.security import (
     verify_password,
     verify_qr_token,
 )
+from app.modules.auth_tenancy.sessions import open_session
 from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
 from app.modules.cafes.public import cafe_is_live, resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
@@ -266,9 +266,9 @@ async def create_customer_session(data: SessionCreateRequest, db=Depends(get_dat
 
 async def _issue_customer_session(db, cafe, table_id: str, table_number: str) -> CustomerSessionResponse:
     cafe_id = str(cafe["_id"])
-    session_id = str(uuid.uuid4())
+    stored = await open_session(db, cafe_id, table_id, table_number)
     session_token = create_customer_session_token(
-        session_id=session_id,
+        session_id=stored["session_id"],
         cafe_id=cafe_id,
         table_id=table_id,
         table_number=table_number,
@@ -277,11 +277,12 @@ async def _issue_customer_session(db, cafe, table_id: str, table_number: str) ->
 
     return CustomerSessionResponse(
         session_token=session_token,
-        session_id=session_id,
+        session_id=stored["session_id"],
         cafe_id=cafe_id,
         table_id=table_id,
         table_number=table_number,
         cafe_name=cafe.get("name"),
+        expires_at=stored["expires_at"],
     )
 
 

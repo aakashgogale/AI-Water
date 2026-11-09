@@ -24,7 +24,7 @@ async def test_manual_upi_submission_and_staff_approval(async_db, cafe_a_id):
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
     order_service = OrderService(order_repo, cart_repo, menu_repo, cafe_repo)
 
-    await cart_service.add_item_to_cart(cafe_a_id, "sess_upi", "t1", item_id, quantity=1)
+    await cart_service.add_item(cafe_a_id, "sess_upi", "t1", item_id, quantity=1)
     order = await order_service.create_order_from_cart(cafe_a_id, "sess_upi", "t1", "3")
     order_id = str(order["_id"])
 
@@ -74,7 +74,7 @@ async def test_manual_upi_staff_rejection_allows_retry(async_db, cafe_a_id):
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
     order_service = OrderService(order_repo, cart_repo, menu_repo, cafe_repo)
 
-    await cart_service.add_item_to_cart(cafe_a_id, "sess_upi_rej", "t1", item_id, quantity=1)
+    await cart_service.add_item(cafe_a_id, "sess_upi_rej", "t1", item_id, quantity=1)
     order = await order_service.create_order_from_cart(cafe_a_id, "sess_upi_rej", "t1", "3")
     order_id = str(order["_id"])
 

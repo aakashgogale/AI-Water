@@ -1,12 +1,16 @@
-from typing import List, Optional
-from app.modules.cart.models import Cart, CartItem, SelectedAddOn
-from app.modules.cart.repository import CartRepository
-from app.modules.menu.deals import deal_discount, deal_min_total
-from app.modules.menu.repository import DealRepository, MenuRepository
+from typing import List, Optional, Sequence
 from app.modules.cafes.repository import CafeRepository
+from app.modules.cart.models import Cart, CartItem, SelectedAddOn
+from app.modules.cart.pricing import orderable_problem, price_line
+from app.modules.cart.repository import CartRepository
+from app.modules.menu.deals import deal_discount
+from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
+from app.modules.orders.totals import compute_totals
 
 
 class CartService:
+    """The table session's single cart. The menu screens and the AI waiter both change it through here."""
+
     def __init__(
         self,
         cart_repo: CartRepository,
@@ -23,168 +27,160 @@ class CartService:
         data = await self.cart_repo.get_cart(cafe_id, session_id)
         if data:
             return Cart(**data)
-        new_cart = Cart(session_id=session_id, cafe_id=cafe_id, table_id=table_id)
-        await self.cart_repo.save_cart(cafe_id, session_id, new_cart.model_dump())
-        return new_cart
+        cart = Cart(session_id=session_id, cafe_id=cafe_id, table_id=table_id)
+        await self._save(cart)
+        return cart
 
-    async def add_item_to_cart(
+    async def refresh(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
+        """Re-prices every line from the live menu and drops lines that can no longer be ordered (named in `removed`)."""
+        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
+        if not cart.items:
+            return cart
+        hidden = await hidden_category_names(self.menu_repo.db, cafe_id)
+        kept: List[CartItem] = []
+        removed: List[str] = []
+        changed = False
+        for line in cart.items:
+            item = await self.menu_repo.get_item(cafe_id, line.item_id)
+            try:
+                if orderable_problem(item, hidden):
+                    raise ValueError
+                priced = price_line(item, line.variant_id, [a.id for a in line.selected_add_ons])
+            except ValueError:
+                removed.append(line.name)
+                changed = True
+                continue
+            if priced.unit_price_paise != line.unit_price_paise or priced.name != line.name:
+                changed = True
+                line.unit_price_paise = priced.unit_price_paise
+                line.name = priced.name
+                line.line_total_paise = priced.unit_price_paise * line.quantity
+            kept.append(line)
+        if changed:
+            cart.items = kept
+            await self._recalculate_and_save(cart)
+        cart.removed = removed
+        return cart
+
+    async def add_item(
         self,
         cafe_id: str,
         session_id: str,
         table_id: str,
         item_id: str,
         quantity: int = 1,
-        selected_add_on_ids: Optional[List[str]] = None,
-        special_instructions: Optional[str] = None,
+        variant_id: Optional[str] = None,
+        add_on_ids: Sequence[str] = (),
+        note: Optional[str] = None,
+        by_ai: bool = False,
     ) -> Cart:
-        # Mandatory rule: Always re-verify price and availability against MongoDB authoritative truth!
-        menu_item = await self.menu_repo.get_item(cafe_id, item_id)
-        if not menu_item:
-            raise ValueError(f"Menu item '{item_id}' not found")
-        if not menu_item.get("is_available", True):
-            raise ValueError(f"'{menu_item['name']}' is currently sold out")
-
-        # Resolve add-ons
-        selected_add_ons: List[SelectedAddOn] = []
-        add_ons_cost = 0
-        if selected_add_on_ids:
-            avail_add_ons = {a["id"]: a for a in menu_item.get("add_ons", [])}
-            for aid in selected_add_on_ids:
-                if aid in avail_add_ons:
-                    add_on_obj = avail_add_ons[aid]
-                    selected_add_ons.append(
-                        SelectedAddOn(
-                            id=aid,
-                            name=add_on_obj["name"],
-                            price_paise=add_on_obj["price_paise"],
-                        )
-                    )
-                    add_ons_cost += add_on_obj["price_paise"]
-
-        unit_price = menu_item["price_paise"] + add_ons_cost
-        line_total = unit_price * quantity
+        if quantity < 1:
+            raise ValueError("Quantity must be at least 1.")
+        item = await self.menu_repo.get_item(cafe_id, item_id)
+        problem = orderable_problem(item, await hidden_category_names(self.menu_repo.db, cafe_id))
+        if problem:
+            raise ValueError(problem)
+        priced = price_line(item, variant_id, add_on_ids)
+        note = (note or "").strip() or None
 
         cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-
-        # Check if identical item with same add-ons already exists
-        existing_index = -1
-        for idx, item in enumerate(cart.items):
-            if (
-                item.item_id == item_id
-                and [a.id for a in item.selected_add_ons] == [a.id for a in selected_add_ons]
-                and item.special_instructions == special_instructions
-            ):
-                existing_index = idx
-                break
-
-        if existing_index >= 0:
-            cart.items[existing_index].quantity += quantity
-            cart.items[existing_index].line_total_paise = (
-                cart.items[existing_index].unit_price_paise * cart.items[existing_index].quantity
-            )
+        same = next(
+            (
+                line for line in cart.items
+                if line.item_id == item_id
+                and line.variant_id == priced.variant_id
+                and [a.id for a in line.selected_add_ons] == [a["id"] for a in priced.add_ons]
+                and line.special_instructions == note
+            ),
+            None,
+        )
+        if same:
+            same.quantity = min(50, same.quantity + quantity)
+            same.unit_price_paise = priced.unit_price_paise
+            same.line_total_paise = same.unit_price_paise * same.quantity
         else:
             cart.items.append(
                 CartItem(
                     item_id=item_id,
-                    name=menu_item["name"],
-                    quantity=quantity,
-                    unit_price_paise=unit_price,
-                    selected_add_ons=selected_add_ons,
-                    special_instructions=special_instructions,
-                    line_total_paise=line_total,
+                    name=priced.name,
+                    variant_id=priced.variant_id,
+                    variant_name=priced.variant_name,
+                    quantity=min(50, quantity),
+                    unit_price_paise=priced.unit_price_paise,
+                    selected_add_ons=[SelectedAddOn(**a) for a in priced.add_ons],
+                    special_instructions=note,
+                    line_total_paise=priced.unit_price_paise * min(50, quantity),
+                    image_url=item.get("image_url"),
                 )
             )
-
+        cart.ai_assisted = cart.ai_assisted or by_ai
         await self._recalculate_and_save(cart)
         return cart
 
-    async def update_cart_item(
+    async def update_line(
         self,
         cafe_id: str,
         session_id: str,
         table_id: str,
-        item_id: str,
+        line_id: str,
         quantity: int,
-        special_instructions: Optional[str] = None,
+        note: Optional[str] = None,
     ) -> Cart:
+        """Sets a line's quantity (0 removes it) and, when given, its note."""
         cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-        new_items: List[CartItem] = []
-        for item in cart.items:
-            if item.item_id == item_id:
-                if quantity > 0:
-                    item.quantity = quantity
-                    item.line_total_paise = item.unit_price_paise * quantity
-                    if special_instructions is not None:
-                        item.special_instructions = special_instructions
-                    new_items.append(item)
-            else:
-                new_items.append(item)
-
-        cart.items = new_items
+        line = next((l for l in cart.items if l.line_id == line_id), None)
+        if not line:
+            raise LookupError("That item is no longer in the cart.")
+        if quantity <= 0:
+            cart.items = [l for l in cart.items if l.line_id != line_id]
+        else:
+            line.quantity = min(50, quantity)
+            line.line_total_paise = line.unit_price_paise * line.quantity
+            if note is not None:
+                line.special_instructions = note.strip() or None
         await self._recalculate_and_save(cart)
         return cart
 
-    async def remove_item_from_cart(
-        self,
-        cafe_id: str,
-        session_id: str,
-        table_id: str,
-        item_id: str,
-    ) -> Cart:
-        return await self.update_cart_item(cafe_id, session_id, table_id, item_id, quantity=0)
+    async def remove_line(self, cafe_id: str, session_id: str, table_id: str, line_id: str) -> Cart:
+        return await self.update_line(cafe_id, session_id, table_id, line_id, quantity=0)
 
-    async def apply_deal(
-        self,
-        cafe_id: str,
-        session_id: str,
-        table_id: str,
-        code: str,
-    ) -> Cart:
+    async def clear(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
+        await self.cart_repo.clear_cart(cafe_id, session_id)
+        return await self.get_or_create_cart(cafe_id, session_id, table_id)
+
+    async def apply_deal(self, cafe_id: str, session_id: str, table_id: str, code: str) -> Cart:
+        """Keeps the code on the cart even below its minimum order; the discount starts once the minimum is met."""
         deal = await self.deal_repo.get_by_code(cafe_id, code)
         if not deal:
-            raise ValueError(f"Invalid or expired promo code: {code}")
-
+            raise ValueError(f"Invalid or expired promo code: {code.strip().upper()}")
         cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-        min_total = deal.get("condition", {}).get("min_cart_total_paise", 0)
-        if cart.subtotal_paise < min_total:
-            raise ValueError(f"Cart total must be at least ₹{min_total / 100:.2f} for this deal")
-
         cart.applied_deal_code = deal["code"]
+        await self._recalculate_and_save(cart)
+        return cart
+
+    async def remove_deal(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
+        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
+        cart.applied_deal_code = None
         await self._recalculate_and_save(cart)
         return cart
 
     async def _recalculate_and_save(self, cart: Cart) -> None:
         subtotal = sum(i.line_total_paise for i in cart.items)
-        cart.subtotal_paise = subtotal
-
-        # Apply deal discount if exists
         discount = 0
         if cart.applied_deal_code:
             deal = await self.deal_repo.get_by_code(cart.cafe_id, cart.applied_deal_code)
-            if deal and subtotal >= deal_min_total(deal):
+            if deal:
                 discount = deal_discount(deal, subtotal)
             else:
-                cart.applied_deal_code = None
+                cart.applied_deal_code = None  # expired or switched off since it was applied
+        cafe = await self.cafe_repo.get_by_id(cart.cafe_id)
+        totals = compute_totals(cafe, subtotal, discount)
+        cart.subtotal_paise = subtotal
+        cart.discount_paise = min(discount, subtotal)
+        cart.tax_paise = totals["tax_paise"]
+        cart.service_charge_paise = totals["service_charge_paise"]
+        cart.total_paise = totals["total_paise"]
+        await self._save(cart)
 
-        discount = min(discount, subtotal)
-        cart.discount_paise = discount
-        taxable_amount = subtotal - discount
-
-        # Tax calculation
-        cafe_doc = await self.cafe_repo.get_by_id(cart.cafe_id)
-        tax_config = cafe_doc.get("tax_config", {}) if cafe_doc else {}
-        tax_paise = 0
-        if tax_config.get("gst_enabled", False):
-            gst_rate = tax_config.get("gst_rate_percent", 5.0)
-            tax_paise = int((taxable_amount * gst_rate) / 100)
-
-        service_charge_paise = 0
-        if tax_config.get("service_charge_percent", 0.0) > 0:
-            sc_rate = tax_config.get("service_charge_percent", 0.0)
-            service_charge_paise = int((taxable_amount * sc_rate) / 100)
-
-        cart.tax_paise = tax_paise
-        cart.service_charge_paise = service_charge_paise
-        cart.total_paise = taxable_amount + tax_paise + service_charge_paise
-
-        await self.cart_repo.save_cart(cart.cafe_id, cart.session_id, cart.model_dump())
+    async def _save(self, cart: Cart) -> None:
+        await self.cart_repo.save_cart(cart.cafe_id, cart.session_id, cart.model_dump(exclude={"removed"}))

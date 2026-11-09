@@ -6,6 +6,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.database import get_database
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
 from app.modules.auth_tenancy.security import decode_access_token, decode_customer_session_token
+from app.modules.auth_tenancy.sessions import active_session_expiry
 from app.logging import cafe_id_ctx, session_id_ctx
 
 security_bearer = HTTPBearer(auto_error=False)
@@ -133,27 +134,22 @@ def require_platform_admin(user: StaffUserResponse = Depends(get_current_user)) 
     return user
 
 
-async def get_customer_session(
-    x_customer_session: Optional[str] = Header(None, alias="X-Customer-Session"),
-) -> CustomerSessionInfo:
-    """Authenticates a customer request using the signed customer session token."""
-    if not x_customer_session:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="X-Customer-Session header is required for customer ordering operations",
-        )
+SESSION_ENDED = "Your table session has ended. Please scan the QR code on your table again."
+
+
+async def _customer_session_from_token(db, token: str) -> CustomerSessionInfo:
     try:
-        payload = decode_customer_session_token(x_customer_session)
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=str(e),
-        )
+        payload = decode_customer_session_token(token)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_ENDED)
 
     cafe_id = payload.get("cafe_id")
     session_id = payload.get("session_id")
+    # The token alone is not enough: the stored session must still be open (fixed 4 hours from the scan).
+    expires_at = await active_session_expiry(db, session_id) if session_id else None
+    if not cafe_id or expires_at is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SESSION_ENDED)
 
-    # Set contextvars for logging
     cafe_id_ctx.set(cafe_id)
     session_id_ctx.set(session_id)
 
@@ -162,4 +158,28 @@ async def get_customer_session(
         cafe_id=cafe_id,
         table_id=payload.get("table_id"),
         table_number=payload.get("table_number"),
+        expires_at=expires_at,
     )
+
+
+async def get_customer_session(
+    x_customer_session: Optional[str] = Header(None, alias="X-Customer-Session"),
+    db=Depends(get_database),
+) -> CustomerSessionInfo:
+    """Authenticates a diner request: a valid session token whose stored session is still open."""
+    if not x_customer_session:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="X-Customer-Session header is required for customer ordering operations",
+        )
+    return await _customer_session_from_token(db, x_customer_session)
+
+
+async def get_optional_customer_session(
+    x_customer_session: Optional[str] = Header(None, alias="X-Customer-Session"),
+    db=Depends(get_database),
+) -> Optional[CustomerSessionInfo]:
+    """Same check for endpoints that also serve diners without a session; a header that is sent must be valid."""
+    if not x_customer_session:
+        return None
+    return await _customer_session_from_token(db, x_customer_session)

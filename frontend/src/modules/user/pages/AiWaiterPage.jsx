@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Send, Sparkles, ShoppingBag, CheckCircle2, AlertCircle, Loader2, UtensilsCrossed } from 'lucide-react';
+import { ChevronLeft, Send, Sparkles, ShoppingBag, AlertCircle, Loader2, UtensilsCrossed } from 'lucide-react';
 import { BottomNav } from '../components/BottomNav';
 import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
-import { userApiService } from '../services/userApiService';
-import { storage } from '@/shared/utils/storage';
+import { useUserCart } from '../context/UserCartContext';
+import { getTableSession, userApiService } from '../services/userApiService';
 
-const MAX_TURNS = 40;
 const STARTERS = ['What do you recommend?', 'Show me vegetarian options', 'Anything under ₹200?', 'What deals are on today?'];
 const GENERIC_ERROR = 'The assistant could not answer just now. You can still order from the menu.';
 
@@ -21,20 +20,20 @@ function RichText({ text }) {
 export function AiWaiterPage() {
   const navigate = useNavigate();
   const { session } = useUserSession();
+  // The same cart as the menu screens: the waiter's changes arrive as `ui.cart` and land here.
+  const { items: cartItems, cartTotal, setServerCart } = useUserCart();
   const slug = session.cafeId;
   const table = String(session.tableNumber || '1');
-  const chatKey = `tgfh_ai_chat_${slug}_${table}`;
+  const hasSession = Boolean(slug && getTableSession());
 
   const [aiEnabled, setAiEnabled] = useState(null);
-  const [messages, setMessages] = useState(() => (slug ? storage.get(chatKey, []) : []));
+  const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [toolLabel, setToolLabel] = useState('');
-  const [cart, setCart] = useState(null);
-  const [placed, setPlaced] = useState(null);
+  const [showCart, setShowCart] = useState(false); // the waiter changed the cart in this visit
+  const [checkout, setCheckout] = useState(null); // the waiter handed the cart over: {total_paise, item_count}
   const [error, setError] = useState('');
-  const [utr, setUtr] = useState('');
-  const [payNote, setPayNote] = useState('');
 
   const abortRef = useRef(null);
   const busyRef = useRef(false);
@@ -43,19 +42,19 @@ export function AiWaiterPage() {
   useEffect(() => {
     let active = true;
     userApiService.getPlatformStatus().then((s) => active && setAiEnabled(s.ai_waiter_enabled !== false));
+    // The conversation is kept on the server for the table session, so it survives reloads and other tabs.
+    if (hasSession) {
+      userApiService.getChatHistory().then((list) => active && setMessages(list)).catch(() => {});
+    }
     return () => {
       active = false;
       abortRef.current?.abort();
     };
-  }, []);
-
-  useEffect(() => {
-    if (!streaming && slug) storage.set(chatKey, messages.filter((m) => m.content).slice(-MAX_TURNS));
-  }, [messages, streaming, chatKey, slug]);
+  }, [hasSession]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages, toolLabel, placed, cart]);
+  }, [messages, toolLabel, checkout, showCart]);
 
   const send = useCallback(
     async (raw) => {
@@ -65,11 +64,15 @@ export function AiWaiterPage() {
       setStreaming(true);
       setError('');
       setInput('');
+      setCheckout(null);
       setToolLabel('Thinking...');
 
-      const history = [...messages.filter((m) => m.content), { id: `u-${Date.now()}`, role: 'user', content: text }];
       const replyId = `a-${Date.now()}`;
-      setMessages([...history, { id: replyId, role: 'assistant', content: '' }]);
+      setMessages((list) => [
+        ...list.filter((m) => m.content),
+        { id: `u-${Date.now()}`, role: 'user', content: text },
+        { id: replyId, role: 'assistant', content: '' },
+      ]);
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -78,20 +81,18 @@ export function AiWaiterPage() {
 
       try {
         await userApiService.streamChat(
-          history.map(({ role, content }) => ({ role, content })),
+          text,
           {
             onDelta: (chunk) => {
               setToolLabel('');
               appendToReply(chunk);
             },
             onTool: setToolLabel,
-            onCart: setCart,
-            onOrder: (ui) => {
-              const order = userApiService.recordAiOrder(ui);
-              setPlaced({ order, ui, payment: null });
-              setCart(null);
+            onCart: (cart) => {
+              setServerCart(cart);
+              setShowCart(true);
             },
-            onPaymentCard: (card) => setPlaced((p) => (p ? { ...p, payment: card } : p)),
+            onCheckout: setCheckout,
             onError: (message) => setError(message || GENERIC_ERROR),
           },
           controller.signal,
@@ -110,36 +111,22 @@ export function AiWaiterPage() {
         busyRef.current = false;
       }
     },
-    [messages, session.dietaryPreferences],
+    [session.dietaryPreferences, setServerCart],
   );
-
-  const submitUtr = async () => {
-    if (!placed?.order || !utr.trim()) return;
-    setPayNote('');
-    try {
-      await userApiService.submitPayment(placed.order, utr.trim());
-      setUtr('');
-      setPayNote('Payment reference sent. Staff will confirm it shortly.');
-    } catch (err) {
-      setPayNote(err.message);
-    }
-  };
 
   const clearChat = () => {
     abortRef.current?.abort();
     setMessages([]);
-    setCart(null);
-    setPlaced(null);
+    setShowCart(false);
+    setCheckout(null);
     setError('');
-    storage.remove(chatKey);
+    userApiService.clearChatHistory().catch(() => {});
   };
 
   const onSubmit = (e) => {
     e.preventDefault();
     send(input);
   };
-
-  const needsPayment = placed?.ui?.order_status === 'awaiting_payment';
 
   return (
     <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
@@ -163,7 +150,7 @@ export function AiWaiterPage() {
           )}
         </header>
 
-        {!slug ? (
+        {!hasSession ? (
           <Notice icon={AlertCircle} title="Scan your table QR code">
             The AI waiter needs to know your restaurant and table. <Link to="/user/welcome" className="font-semibold underline">Scan or enter your table</Link> to begin.
           </Notice>
@@ -181,7 +168,7 @@ export function AiWaiterPage() {
                   </div>
                   <div>
                     <h2 className="text-sm font-bold text-zinc-900">Hi, I'm your AI waiter</h2>
-                    <p className="text-xs text-zinc-500 mt-1 max-w-xs mx-auto">Ask about dishes, allergens or deals, and I can add items and place your order.</p>
+                    <p className="text-xs text-zinc-500 mt-1 max-w-xs mx-auto">Ask about dishes, allergens or deals, and I can fill your cart. It's the same cart as the menu.</p>
                   </div>
                   <div className="flex flex-wrap justify-center gap-2">
                     {STARTERS.map((q) => (
@@ -230,57 +217,32 @@ export function AiWaiterPage() {
                 </div>
               )}
 
-              {cart && cart.items?.length > 0 && !placed && (
-                <div className="rounded-2xl border border-zinc-200 p-3 space-y-1.5 text-xs">
+              {/* The shared cart, once the waiter has changed it (or handed it over for checkout) */}
+              {(showCart || checkout) && cartItems.length > 0 && (
+                <div className={`rounded-2xl border p-3 space-y-1.5 text-xs ${checkout ? 'border-emerald-200 bg-emerald-50/60' : 'border-zinc-200'}`}>
                   <div className="flex items-center gap-1.5 font-bold text-zinc-900">
-                    <ShoppingBag className="w-3.5 h-3.5" /> Your order so far
+                    <ShoppingBag className="w-3.5 h-3.5" /> {checkout ? 'Ready to order' : 'Your cart'}
                   </div>
-                  {cart.items.map((i) => (
-                    <div key={i.item_id} className="flex justify-between text-zinc-700">
-                      <span>{i.quantity}x {i.name}</span>
-                      <span className="font-semibold">{rupees(i.line_total_paise / 100)}</span>
+                  {cartItems.map((i) => (
+                    <div key={i.id} className="flex justify-between gap-3 text-zinc-700">
+                      <span className="min-w-0 truncate">
+                        {i.quantity}x {i.name}
+                        {i.note ? <span className="text-zinc-400"> · {i.note}</span> : null}
+                      </span>
+                      <span className="font-semibold shrink-0">{rupees(i.price * i.quantity)}</span>
                     </div>
                   ))}
                   <div className="flex justify-between border-t border-zinc-100 pt-1.5 font-bold text-zinc-900">
-                    <span>Total</span>
-                    <span>{rupees(cart.total_paise / 100)}</span>
+                    <span>Items total</span>
+                    <span>{rupees(cartTotal)}</span>
                   </div>
-                  <p className="text-[10px] text-zinc-400">Say "place my order" when you're ready.</p>
-                </div>
-              )}
-
-              {placed && (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-2.5 text-xs">
-                  <div className="flex items-center gap-2 font-bold text-emerald-800">
-                    <CheckCircle2 className="w-4 h-4" /> Order {placed.order.orderId} placed
-                  </div>
-                  <p className="text-zinc-700">
-                    Total <strong>{rupees(placed.ui.total_rupees)}</strong> for Table {table}.
-                    {needsPayment ? ' The kitchen starts once your payment is confirmed.' : ' It is on its way to the kitchen.'}
-                  </p>
-
-                  {needsPayment && (
-                    <div className="rounded-xl bg-white border border-zinc-200 p-3 space-y-2">
-                      <p className="text-[11px] text-zinc-600">
-                        Pay <strong>{rupees(placed.payment?.total_rupees ?? placed.ui.total_rupees)}</strong> by UPI to{' '}
-                        <strong className="select-all">{placed.payment?.upi_id || placed.ui.upi_id}</strong>, then enter the reference (UTR).
-                      </p>
-                      <div className="flex gap-2">
-                        <input
-                          value={utr}
-                          onChange={(e) => setUtr(e.target.value)}
-                          maxLength={22}
-                          placeholder="UTR"
-                          aria-label="UPI reference"
-                          className="flex-1 min-w-0 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-zinc-900"
-                        />
-                        <Button size="sm" variant="primary" onClick={submitUtr} disabled={!utr.trim()}>Submit</Button>
-                      </div>
-                      {payNote && <p className="text-[11px] font-semibold text-zinc-600">{payNote}</p>}
-                    </div>
+                  {checkout ? (
+                    <Button size="sm" variant="primary" className="w-full mt-1" onClick={() => navigate('/user/cart')}>
+                      Review &amp; pay
+                    </Button>
+                  ) : (
+                    <p className="text-[10px] text-zinc-400">Say "that's all" when you're ready, or open the cart any time.</p>
                   )}
-
-                  <Button size="sm" variant="primary" onClick={() => navigate('/user/orders')}>Track order</Button>
                 </div>
               )}
 

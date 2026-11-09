@@ -6,6 +6,7 @@ import { CategoryIcons } from '../components/CategoryIcons';
 import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
 import { CartBar } from '../components/CartBar';
+import { WifiCard } from '../components/WifiCard';
 import { useUserCart } from '../context/UserCartContext';
 import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
@@ -112,6 +113,8 @@ export function MenuHomePage() {
               <span>This restaurant is not accepting new orders right now. You can still browse the menu.</span>
             </div>
           )}
+
+          <WifiCard storefront={storefront} />
 
           {showCategories && categories.length > 0 && (
             <section className="space-y-1">

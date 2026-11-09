@@ -34,14 +34,12 @@ export function DishAddButton({ item, compact = false }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
   const [pickingSize, setPickingSize] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
-  const sizeLines = hasSizes ? getDishLines(item.id).filter((l) => l.variantId) : [];
-  const quantity = hasSizes ? sizeLines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
+  // Cart lines of this dish (one per size / note); the stepper shows their total.
+  const lines = getDishLines(item.id).filter((l) => (hasSizes ? l.variantId : !l.variantId));
+  const quantity = hasSizes ? lines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
 
   const addSize = (size) => {
-    addToCart(
-      { ...item, id: `${item.id}::${size.id}`, itemId: item.id, variantId: size.id, name: `${item.name} (${size.name})`, price: size.price },
-      1
-    );
+    addToCart({ ...item, itemId: item.id, variantId: size.id, name: `${item.name} (${size.name})`, price: size.price }, 1);
     setPickingSize(false);
   };
 
@@ -54,17 +52,13 @@ export function DishAddButton({ item, compact = false }) {
   const handleIncrement = (e) => {
     e.stopPropagation();
     if (hasSizes) setPickingSize(true);
-    else updateQuantity(item.id, quantity + 1);
+    else addToCart(item, 1);
   };
 
   const handleDecrement = (e) => {
     e.stopPropagation();
-    if (hasSizes) {
-      const last = sizeLines[sizeLines.length - 1];
-      if (last) updateQuantity(last.id, last.quantity - 1);
-    } else {
-      updateQuantity(item.id, quantity - 1);
-    }
+    const last = lines[lines.length - 1];
+    if (last) updateQuantity(last.id, last.quantity - 1);
   };
 
   return (

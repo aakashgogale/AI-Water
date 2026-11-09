@@ -45,6 +45,8 @@ class PaymentAttempt(BaseModel):
 class OrderItemSnapshot(BaseModel):
     item_id: str
     name: str
+    variant_id: Optional[str] = None
+    variant_name: Optional[str] = None
     quantity: int = Field(ge=1)
     unit_price_paise: int = Field(ge=0)
     selected_add_ons: List[Dict[str, Any]] = Field(default_factory=list)

@@ -18,6 +18,10 @@ export function CartItemRow({ item, onUpdateQuantity, onRemove }) {
           <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
             {item.name}
           </h4>
+          {/* Add-ons and a kitchen note, e.g. from the AI waiter ("extra cheese · less spicy") */}
+          {(item.addOns?.length > 0 || item.note) && (
+            <p className="text-[11px] text-zinc-500 truncate">{[...(item.addOns || []), item.note].filter(Boolean).join(' · ')}</p>
+          )}
           <span className="text-xs font-black text-zinc-950 block mt-1">
             {formatCurrency(item.price)}
           </span>

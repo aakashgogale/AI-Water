@@ -43,13 +43,13 @@ async def test_paise_arithmetic_in_cart_and_bills(async_db, cafe_a_id):
     # Unit price = 25000 + 4000 = 29000 paise
     # Subtotal = 29000 * 2 = 58000 paise
     session_id = "test_money_sess"
-    cart = await cart_service.add_item_to_cart(
+    cart = await cart_service.add_item(
         cafe_id=cafe_a_id,
         session_id=session_id,
         table_id="table_1",
         item_id=item_id,
         quantity=2,
-        selected_add_on_ids=["addon_almond"],
+        add_on_ids=["addon_almond"],
     )
 
     assert cart.subtotal_paise == 58000
@@ -108,7 +108,7 @@ async def test_order_snapshot_immutability(async_db, cafe_a_id):
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
     order_service = OrderService(order_repo, cart_repo, menu_repo, cafe_repo)
 
-    await cart_service.add_item_to_cart(cafe_a_id, "sess_snap", "t1", item_id, quantity=1)
+    await cart_service.add_item(cafe_a_id, "sess_snap", "t1", item_id, quantity=1)
     order = await order_service.create_order_from_cart(cafe_a_id, "sess_snap", "t1", "1")
 
     assert order["total_paise"] == 10000

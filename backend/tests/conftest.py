@@ -82,6 +82,7 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from app.main import app  # noqa: E402
 from app.database import get_database, seed_initial_data  # noqa: E402
 from app.modules.auth_tenancy.dependencies import invalidate_account_cache  # noqa: E402
+from app.modules.auth_tenancy.sessions import invalidate_session_cache  # noqa: E402
 from app.modules.auth_tenancy.security import hash_password  # noqa: E402
 from app.modules.cafes.provisioning import provision_cafe  # noqa: E402
 from app.modules.platform import service as platform_service  # noqa: E402
@@ -96,6 +97,7 @@ PASSWORD_HASH = hash_password(PASSWORD)  # hash once: bcrypt is deliberately slo
 def reset_process_caches():
     """Per-process caches (accounts, settings, overview, rate limits) must not leak between tests."""
     invalidate_account_cache()
+    invalidate_session_cache()
     platform_service.invalidate_settings_cache()
     platform_service._last_settlement_refresh.clear()
     analytics.reset_overview_cache()

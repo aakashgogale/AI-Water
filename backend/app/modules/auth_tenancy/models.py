@@ -102,3 +102,4 @@ class CustomerSessionResponse(BaseModel):
     table_id: str
     table_number: str
     cafe_name: Optional[str] = None
+    expires_at: Optional[datetime] = None  # fixed end of the session, 4 hours after the scan
