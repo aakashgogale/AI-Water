@@ -14,6 +14,7 @@ from app.modules.admin.panel_router import router as admin_panel_router
 from app.modules.admin.router import router as admin_router
 from app.modules.ai_waiter.router import router as ai_waiter_router
 from app.modules.auth_tenancy.router import router as auth_router
+from app.modules.growth.router import router as growth_router
 from app.modules.bills.router import router as bills_router
 from app.modules.cafes.router import router as cafes_router
 from app.modules.cart.router import router as cart_router
@@ -131,5 +132,6 @@ app.include_router(platform_router)
 app.include_router(staff_calls_router)
 app.include_router(public_staff_calls_router)
 app.include_router(uploads_router)
+app.include_router(growth_router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")

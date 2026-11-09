@@ -124,6 +124,11 @@ INDEX_SPECS: List[IndexSpec] = [
     ("audit_logs", [("target_type", 1), ("target_id", 1)], {}),
     ("qr_scans", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 90}),
     ("qr_scans", [("cafe_id", 1), ("created_at", -1)], {}),
+    # Growth funnel: one record per guest, step and IST day; kept a little over a year.
+    ("diner_events", [("cafe_id", 1), ("type", 1), ("visitor_id", 1), ("day", 1)], {"unique": True}),
+    ("diner_events", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("diner_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
+    ("orders", [("cafe_id", 1), ("customer_phone", 1), ("created_at", 1)], {}),
 ]
 
 

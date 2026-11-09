@@ -63,6 +63,8 @@ class Settings(BaseSettings):
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10
     RATE_LIMIT_REGISTER_PER_HOUR: int = 10
     RATE_LIMIT_PUBLIC_WRITE_PER_MINUTE: int = 30
+    # Diner visit tracking for the Growth funnel. Generous: many guests share a restaurant's Wi-Fi IP.
+    RATE_LIMIT_PUBLIC_EVENTS_PER_MINUTE: int = 240
     # Menu photo imports per restaurant per hour (each one is a paid AI vision request).
     RATE_LIMIT_MENU_IMPORT_PER_HOUR: int = 20
 

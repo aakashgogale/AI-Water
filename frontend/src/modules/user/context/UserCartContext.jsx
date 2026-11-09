@@ -4,6 +4,7 @@ import {
   SESSION_STARTED_EVENT,
   getTableSession,
   mapCart,
+  trackVisit,
   userApiService,
 } from '../services/userApiService';
 
@@ -85,6 +86,9 @@ export function UserCartProvider({ children }) {
   const addToCart = (product, quantity = 1) => {
     const itemId = product.itemId || product.id;
     const variantId = product.variantId || null;
+    // "suggestion" when added from the cart's "Complete your meal" row (the restaurant's Growth report).
+    const source = product.source === 'suggestion' ? 'suggestion' : undefined;
+    trackVisit('add_to_cart');
     update((c) => {
       const existing = plainLine(c.lines, itemId, variantId);
       const lines = existing
@@ -101,11 +105,12 @@ export function UserCartProvider({ children }) {
               imageUrl: product.imageUrl,
               note: '',
               addOns: [],
+              source,
             },
           ];
       return { ...c, lines };
     });
-    send(() => userApiService.addCartItem({ itemId, variantId, quantity }));
+    send(() => userApiService.addCartItem({ itemId, variantId, quantity, source }));
   };
 
   const updateQuantity = (lineId, newQty) => {

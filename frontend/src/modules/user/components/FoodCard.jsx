@@ -30,7 +30,7 @@ export function FoodMark({ item }) {
  * Light "ADD +" button that turns into a "- 1 +" stepper of the same size, so the card doesn't shift.
  * Dishes with sizes (Half / Full) open a size sheet first.
  */
-export function DishAddButton({ item, compact = false }) {
+export function DishAddButton({ item, compact = false, source }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
   const [pickingSize, setPickingSize] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
@@ -39,14 +39,14 @@ export function DishAddButton({ item, compact = false }) {
   const quantity = hasSizes ? lines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
 
   const addSize = (size) => {
-    addToCart({ ...item, itemId: item.id, variantId: size.id, name: `${item.name} (${size.name})`, price: size.price }, 1);
+    addToCart({ ...item, itemId: item.id, variantId: size.id, name: `${item.name} (${size.name})`, price: size.price, source }, 1);
     setPickingSize(false);
   };
 
   const handleAdd = (e) => {
     e.stopPropagation();
     if (hasSizes) setPickingSize(true);
-    else addToCart(item, 1);
+    else addToCart(source ? { ...item, source } : item, 1);
   };
 
   const handleIncrement = (e) => {

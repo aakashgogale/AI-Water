@@ -8,7 +8,7 @@ import { BottomNav } from '../components/BottomNav';
 import { CartBar } from '../components/CartBar';
 import { WifiCard } from '../components/WifiCard';
 import { useUserCart } from '../context/UserCartContext';
-import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf } from '../services/userApiService';
+import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf, trackVisit } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { useUserSession } from '../context/UserSessionContext';
@@ -26,6 +26,10 @@ export function MenuHomePage() {
   const [reloadKey, setReloadKey] = useState(0);
 
   const isVegMode = session.dietaryPreferences?.includes('veg_only') ?? false;
+
+  useEffect(() => {
+    if (!session.isPreview) trackVisit('menu_view');
+  }, []);
 
   useEffect(() => {
     let active = true;

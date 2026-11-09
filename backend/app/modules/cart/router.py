@@ -49,6 +49,7 @@ async def add_item_to_cart(
             variant_id=data.variant_id,
             add_on_ids=data.selected_add_ons,
             note=data.special_instructions,
+            source=data.source,
         )
     except ValueError as e:
         raise _bad_request(e)

@@ -32,6 +32,42 @@ export function setActiveCafe(slug) {
   activeCafe = next;
 }
 
+const VISITOR_KEY = 'tgfh_visitor_id';
+
+/** A random id kept on this phone so the restaurant's Growth funnel can count visits; nothing personal. */
+export function visitorId() {
+  let id = storage.get(VISITOR_KEY, null);
+  if (!id || !/^[A-Za-z0-9_-]{8,64}$/.test(id)) {
+    id =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, '')
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    storage.set(VISITOR_KEY, id);
+  }
+  return id;
+}
+
+/**
+ * Reports one step of a visit ("scan", "menu_view", "add_to_cart") for the restaurant's Growth report.
+ * Sent at most once per restaurant, step and day from this phone, and never allowed to disturb the diner.
+ */
+export function trackVisit(type, { tableNumber } = {}) {
+  try {
+    const slug = getActiveCafe();
+    if (!slug) return;
+    const day = new Date().toISOString().slice(0, 10);
+    const sentKey = `tgfh_event:${slug}:${type}:${day}`;
+    if (sessionStorage.getItem(sentKey)) return;
+    sessionStorage.setItem(sentKey, '1');
+    request('/v1/public/events', {
+      method: 'POST',
+      body: { cafe_slug: slug, type, visitor_id: visitorId(), table_number: tableNumber ? String(tableNumber) : undefined },
+    }).catch(() => {});
+  } catch {
+    // tracking is never worth an error on the diner's screen
+  }
+}
+
 export function getActiveCafe() {
   return activeCafe || storage.get(SHARED_STORAGE_KEYS.USER_SESSION, {})?.cafeId || null;
 }
@@ -506,11 +542,13 @@ export const userApiService = {
           variant_id: it.variantId || undefined,
           quantity: Number(it.quantity) || 1,
           specialInstructions: it.specialInstructions || undefined,
+          source: it.source === 'suggestion' ? 'suggestion' : undefined,
         })),
         payment_method: payload.paymentMethod || 'counter',
         utr: payload.utr || undefined,
         special_instructions: payload.specialInstructions || undefined,
         deal_code: payload.dealCode || undefined,
+        visitor_id: visitorId(),
       },
     });
 
@@ -597,11 +635,11 @@ export const userApiService = {
   async getCart() {
     return mapCart(await request('/v1/cart', { session: true }));
   },
-  async addCartItem({ itemId, variantId, quantity = 1, note }) {
+  async addCartItem({ itemId, variantId, quantity = 1, note, source }) {
     return mapCart(await request('/v1/cart/items', {
       method: 'POST',
       session: true,
-      body: { item_id: itemId, variant_id: variantId || undefined, quantity, special_instructions: note || undefined },
+      body: { item_id: itemId, variant_id: variantId || undefined, quantity, special_instructions: note || undefined, source: source || undefined },
     }));
   },
   async updateCartLine(lineId, quantity) {

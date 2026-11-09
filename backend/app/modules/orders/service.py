@@ -188,6 +188,7 @@ class OrderService:
                 "selected_add_ons": priced.add_ons,
                 "special_instructions": cart_item.special_instructions,
                 "line_total_paise": priced.unit_price_paise * cart_item.quantity,
+                "source": cart_item.source if cart_item.source == "suggestion" else None,
             })
         return lines
 

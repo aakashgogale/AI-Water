@@ -6,7 +6,7 @@ import { TableCard } from '../components/TableCard';
 import { WifiCard } from '../components/WifiCard';
 import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
-import { setActiveCafe, startTableSession, userApiService } from '../services/userApiService';
+import { setActiveCafe, startTableSession, trackVisit, userApiService } from '../services/userApiService';
 
 const INVALID_LINK_MESSAGE = "This link isn't valid. Please scan the QR code on your table again.";
 
@@ -72,6 +72,8 @@ export function WelcomeTablePage() {
           return undefined;
         }
         setActiveCafe(info.cafe_slug);
+        // Counts toward the restaurant's Growth funnel (once per phone per day).
+        if (fromScan) trackVisit('scan', { tableNumber });
         // Arriving from the table QR / link opens the 4-hour table session (or picks up the one this phone has).
         // Coming back to this page without a scan only reuses an open session: an ended one needs a new scan.
         return startTableSession(info.cafe_slug, tableNumber, { allowNew: fromScan }).then((started) => {

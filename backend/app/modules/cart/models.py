@@ -27,6 +27,7 @@ class CartItem(BaseModel):
     special_instructions: Optional[str] = None
     line_total_paise: int = Field(ge=0)
     image_url: Optional[str] = None
+    source: Optional[str] = None  # "suggestion" = added from "Complete your meal" (Growth report)
 
 
 class Cart(BaseModel):
@@ -53,6 +54,7 @@ class AddToCartRequest(BaseModel):
     quantity: int = Field(default=1, ge=1, le=50)
     selected_add_ons: List[str] = Field(default_factory=list, max_length=20)  # add-on IDs
     special_instructions: Optional[str] = Field(default=None, max_length=200)
+    source: Optional[str] = Field(default=None, max_length=20)  # "suggestion" = from "Complete your meal"
 
 
 class UpdateCartItemRequest(BaseModel):
