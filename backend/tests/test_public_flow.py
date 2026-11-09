@@ -365,3 +365,16 @@ async def test_upi_orders_tell_the_diner_whom_to_pay(client, world):
     # a restaurant without a UPI ID is not offered as UPI
     await db.cafes.update_one({"slug": "cafe-alpha"}, {"$set": {"upi_id": ""}})
     assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": False}
+
+
+@pytest.mark.asyncio
+async def test_sign_up_keeps_the_cuisine_typed_and_never_invents_a_tagline(client, world):
+    res = await client.post("/v1/auth/register-owner", json={
+        "cafe_name": "Naga Kitchen", "name": "Imli", "email": "imli@nagakitchen.com", "phone": "9876500003",
+        "password": "NagaKitchen#2026", "business_type": "restaurant", "cuisine": "Naga", "city": "Pune",
+        "address": "2 FC Road", "upi_id": "naga@okhdfcbank",
+    })
+    assert res.status_code == 200, res.text
+    cafe = await world["db"].cafes.find_one({"name": "Naga Kitchen"})
+    assert cafe["cuisine"] == "Naga"
+    assert cafe["tagline"] is None  # used to be "Artisan Restaurant & Handcrafted Dining", shown to diners

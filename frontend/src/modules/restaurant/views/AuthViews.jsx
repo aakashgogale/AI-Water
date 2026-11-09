@@ -25,6 +25,7 @@ import {
   Wine,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
+import { CUISINE_GROUPS, OTHER_CUISINE } from '@/shared/constants/cuisines';
 import { errorMessage, useAdminAuth, usePanelAuth } from '../api/client';
 import { loginRequest, registerOwnerRequest } from '../api/hooks';
 import { ACCENT, AuthSplitLayout, BrandMark, enter } from '../components/AuthLayout';
@@ -55,17 +56,6 @@ const BUSINESS_TYPES = [
   { id: 'bakery', label: 'Bakery & Sweets', icon: Store, desc: 'Bakes and desserts' },
   { id: 'bar', label: 'Bar & Lounge', icon: Wine, desc: 'Drinks and dining' },
   { id: 'cloud_kitchen', label: 'Cloud Kitchen', icon: Building2, desc: 'Delivery and takeaway' },
-];
-
-const POPULAR_CUISINES = [
-  'Multi-Cuisine',
-  'North Indian & Mughlai',
-  'Cafe, Brews & Continental',
-  'Fast Food, Burgers & Shakes',
-  'Italian, Wood-fired Pizza & Pasta',
-  'South Indian & Tiffin',
-  'Chinese & Pan-Asian',
-  'Bakery, Pastries & Desserts',
 ];
 
 const POPULAR_CITIES = [
@@ -112,6 +102,7 @@ export function RestaurantAuthShell({ mode = 'login' }) {
     businessType: 'restaurant',
     cafeName: '',
     cuisine: 'Multi-Cuisine',
+    cuisineOther: '', // typed when "Other" is picked
     tagline: '',
     city: 'Bengaluru',
     address: '',
@@ -252,6 +243,7 @@ export function RestaurantAuthShell({ mode = 'login' }) {
 
     setLoading(true);
     try {
+      const cuisine = regForm.cuisine === OTHER_CUISINE ? regForm.cuisineOther.trim() : regForm.cuisine;
       const res = await registerOwnerRequest({
         cafe_name: regForm.cafeName.trim(),
         name: regForm.ownerName.trim(),
@@ -259,8 +251,10 @@ export function RestaurantAuthShell({ mode = 'login' }) {
         phone: regForm.phone.trim(),
         password: regForm.password,
         business_type: regForm.businessType,
-        cuisine: regForm.cuisine,
-        tagline: regForm.tagline.trim() || `${regForm.cuisine} & Handcrafted Dining`,
+        cuisine: cuisine,
+        // Left empty, the tagline stays empty: an invented one ("North Indian & Handcrafted Dining") showed on
+        // a chai cafe's welcome page.
+        tagline: regForm.tagline.trim() || null,
         city: regForm.city.trim() || 'Bengaluru',
         address: regForm.address.trim() || `${regForm.city.trim()} Center`,
         pincode: regForm.pincode.trim() || '',
@@ -278,7 +272,7 @@ export function RestaurantAuthShell({ mode = 'login' }) {
         cafe_name: res.cafe_name || regForm.cafeName.trim(),
         cafe_slug: res.cafe_slug,
         business_type: res.business_type || regForm.businessType,
-        cuisine: regForm.cuisine,
+        cuisine,
         owner_name: regForm.ownerName.trim(),
         phone: regForm.phone.trim(),
         email: regForm.email.trim(),
@@ -400,17 +394,36 @@ export function RestaurantAuthShell({ mode = 'login' }) {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <AuthField label="Cuisine">
                       <AuthSelect value={regForm.cuisine} onChange={(e) => set({ cuisine: e.target.value })}>
-                        {POPULAR_CUISINES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
+                        {CUISINE_GROUPS.map((group) => (
+                          <optgroup key={group.label} label={group.label}>
+                            {group.options.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
+                        <option value={OTHER_CUISINE}>Other (type your own)</option>
                       </AuthSelect>
                     </AuthField>
                     <AuthField label="Tagline" optional>
                       <AuthInput placeholder="e.g. Espresso & wood-fired pizza" value={regForm.tagline} onChange={(e) => set({ tagline: e.target.value })} />
                     </AuthField>
                   </div>
+
+                  {/* AuthField takes one control, so the typed cuisine for "Other" is its own field */}
+                  {regForm.cuisine === OTHER_CUISINE && (
+                    <AuthField label="Your cuisine">
+                      <AuthInput
+                        required
+                        autoFocus
+                        maxLength={60}
+                        placeholder="e.g. Kashmiri or Naga"
+                        value={regForm.cuisineOther}
+                        onChange={(e) => set({ cuisineOther: e.target.value })}
+                      />
+                    </AuthField>
+                  )}
 
                   <StepActions>
                     <ContinueButton>Continue</ContinueButton>

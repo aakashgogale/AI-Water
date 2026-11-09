@@ -3,7 +3,8 @@ import * as React from "react";
 import { cn } from "@/shared/lib/cn";
 import { usePanelAuth } from "../api/client";
 import { useCafe, useUpdateCafe } from "../api/hooks";
-import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
+import { CUISINE_GROUPS, OTHER_CUISINE, isListedCuisine } from "@/shared/constants/cuisines";
+import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
 
 export function SettingsView() {
   const role = usePanelAuth((s) => s.session?.role);
@@ -86,6 +87,13 @@ function SettingsForm({ cafe }) {
   const [savedAt, setSavedAt] = React.useState(null);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  // A cuisine typed under "Other" (or saved before the list existed) shows as Other with its text.
+  const [cuisineOther, setCuisineOther] = React.useState(() => Boolean(cafe.cuisine) && !isListedCuisine(cafe.cuisine));
+  const pickCuisine = (value) => {
+    setCuisineOther(value === OTHER_CUISINE);
+    if (value === OTHER_CUISINE) set("cuisine", isListedCuisine(form.cuisine) ? "" : form.cuisine);
+    else set("cuisine", value);
+  };
   const setTax = (patch) => setForm((f) => ({ ...f, tax_config: { ...f.tax_config, ...patch } }));
 
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
@@ -120,7 +128,7 @@ function SettingsForm({ cafe }) {
         <Card>
           <CardHeader title="Restaurant profile" description="Shown on the diner menu, table bills and receipts." />
           <div className="divide-y divide-border px-5">
-            <FormSection title="Identity" description="The name, tagline and cuisine diners see on the menu.">
+            <FormSection title="Identity" description="Your name and tagline appear on the diner menu; cuisine describes your food for the platform.">
               <TextField
                 label="Restaurant name"
                 required
@@ -138,14 +146,28 @@ function SettingsForm({ cafe }) {
                 placeholder="Wood-fired pizzas and slow coffee"
                 hint="Shown under your name on the diner menu."
               />
-              <TextField
-                label="Cuisine"
-                optional
-                maxLength={120}
-                value={form.cuisine}
-                onChange={(e) => set("cuisine", e.target.value)}
-                placeholder="Cafe, Continental"
-              />
+              <Select label="Cuisine" optional value={cuisineOther ? OTHER_CUISINE : form.cuisine} onChange={(e) => pickCuisine(e.target.value)}>
+                <option value="">Not set</option>
+                {CUISINE_GROUPS.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.options.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value={OTHER_CUISINE}>Other (type your own)</option>
+              </Select>
+              {cuisineOther && (
+                <TextField
+                  label="Your cuisine"
+                  maxLength={60}
+                  value={form.cuisine}
+                  onChange={(e) => set("cuisine", e.target.value)}
+                  placeholder="e.g. Kashmiri or Naga"
+                />
+              )}
             </FormSection>
             <FormSection title="Contact and location" description="Printed on bills and used when diners call.">
               <TextField

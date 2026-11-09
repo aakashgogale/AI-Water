@@ -81,7 +81,7 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         "slug": slug,
         "business_type": business_type,
         "cuisine": (data.cuisine or "Multi-Cuisine").strip(),
-        "tagline": (data.tagline or f"Artisan {business_type.capitalize()} & Handcrafted Dining").strip(),
+        "tagline": (data.tagline or "").strip() or None,  # never invented: it shows on the diner welcome page
         "owner_name": data.name.strip(),
         "email": clean_email,
         "owner_email": clean_email,
