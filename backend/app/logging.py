@@ -46,6 +46,9 @@ def setup_logging(debug: bool = False) -> None:
     # Mute noisy internal driver debug heartbeats
     logging.getLogger("pymongo").setLevel(logging.WARNING)
     logging.getLogger("motor").setLevel(logging.WARNING)
+    # The R2 (S3) client logs every request in full at debug level, signed Authorization headers included.
+    for name in ("boto3", "botocore", "s3transfer", "urllib3"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 

@@ -26,7 +26,7 @@ from app.modules.platform.router import router as platform_router
 from app.modules.realtime.router import get_ws_hub, router as realtime_router
 from app.modules.staff_calls.router import public_router as public_staff_calls_router
 from app.modules.staff_calls.router import router as staff_calls_router
-from app.modules.uploads.router import router as uploads_router
+from app.modules.uploads.router import check_storage, router as uploads_router
 
 UPLOADS_DIR = Path("uploads")
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
@@ -38,6 +38,8 @@ async def lifespan(app: FastAPI):
     logger.info(f"Starting Cafe AI Waiter backend ({settings.ENVIRONMENT})")
     db = await connect_to_mongodb()
     await init_db_indexes(db)
+    # Says in the log where uploads go, and names a wrong R2 bucket before the first upload fails.
+    await asyncio.to_thread(check_storage)
 
     background = [
         asyncio.create_task(run_sweeper(db), name="unpaid-order-sweeper"),

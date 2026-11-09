@@ -51,6 +51,55 @@ LOCAL_UPLOADS_DIR = Path("uploads")
 LOCAL_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+class StorageError(RuntimeError):
+    """Cloud storage (R2) is configured but the file could not be saved there."""
+
+
+_r2 = None
+
+
+def r2_configured() -> bool:
+    return bool(settings.R2_ENDPOINT_URL and settings.R2_ACCESS_KEY_ID and settings.R2_SECRET_ACCESS_KEY)
+
+
+def _r2_client():
+    global _r2
+    if _r2 is None:
+        import boto3
+        from botocore.config import Config
+
+        _r2 = boto3.client(
+            "s3",
+            endpoint_url=settings.R2_ENDPOINT_URL,
+            aws_access_key_id=settings.R2_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
+            config=Config(signature_version="s3v4", retries={"max_attempts": 3}),
+            region_name="auto",
+        )
+    return _r2
+
+
+def check_storage() -> None:
+    """Logs at startup where uploads will go, and why R2 will fail if a bucket name is wrong."""
+    if not r2_configured():
+        if settings.is_production:
+            logger.warning("R2 is not configured: uploads are saved on this server's disk, which Render wipes on every deploy.")
+        return
+    try:
+        client = _r2_client()
+    except Exception as exc:  # e.g. boto3 missing from the environment
+        logger.error(f"R2 is configured but cannot be used: {exc}")
+        return
+    for label, bucket in (("public", settings.R2_PUBLIC_BUCKET), ("private", settings.R2_PRIVATE_BUCKET)):
+        if not bucket:
+            continue
+        try:
+            client.head_bucket(Bucket=bucket)
+            logger.info(f"R2 {label} bucket '{bucket}' is ready")
+        except Exception as exc:
+            logger.error(f"R2 {label} bucket '{bucket}' is not usable ({exc}). Check R2_{label.upper()}_BUCKET.")
+
+
 async def _save_file(
     cafe_id: str,
     file: UploadFile,
@@ -84,7 +133,10 @@ async def _save_file(
             detail="File content does not match its declared type",
         )
 
-    return store_bytes(cafe_id, contents, allowed_types[content_type], _canonical(content_type), subfolder, is_public)
+    try:
+        return store_bytes(cafe_id, contents, allowed_types[content_type], _canonical(content_type), subfolder, is_public)
+    except StorageError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(e))
 
 
 def store_bytes(
@@ -104,49 +156,24 @@ def store_bytes(
     else:
         key = f"{cafe_id}/{file_id}.{ext}"
 
-    # Check Cloudflare R2 configuration
-    r2_configured = bool(
-        settings.R2_ENDPOINT_URL
-        and settings.R2_ACCESS_KEY_ID
-        and settings.R2_SECRET_ACCESS_KEY
-    )
-
-    if r2_configured:
+    if r2_configured():
+        # No quiet fallback to this server's disk: on Render it is wiped on every deploy, so the image would
+        # vanish later. A failed upload is reported instead, and the startup log says which setting is wrong.
+        bucket = settings.R2_PUBLIC_BUCKET if is_public else settings.R2_PRIVATE_BUCKET
         try:
-            import boto3
-            from botocore.config import Config
-
-            s3_client = boto3.client(
-                "s3",
-                endpoint_url=settings.R2_ENDPOINT_URL,
-                aws_access_key_id=settings.R2_ACCESS_KEY_ID,
-                aws_secret_access_key=settings.R2_SECRET_ACCESS_KEY,
-                config=Config(signature_version="s3v4"),
-                region_name="auto",
-            )
-            bucket = settings.R2_PUBLIC_BUCKET if is_public else settings.R2_PRIVATE_BUCKET
-            s3_client.put_object(
-                Bucket=bucket,
-                Key=key,
-                Body=contents,
-                ContentType=content_type,
-            )
-            if settings.R2_PUBLIC_URL_BASE:
-                url = f"{settings.R2_PUBLIC_URL_BASE.rstrip('/')}/{key}"
-            else:
-                url = f"{settings.R2_ENDPOINT_URL.rstrip('/')}/{bucket}/{key}"
-
-            logger.info(f"Uploaded file {key} to R2 bucket {bucket}")
-            return UploadedFileResponse(
-                url=url,
-                key=key,
-                content_type=content_type,
-                size_bytes=size_bytes,
-            )
+            _r2_client().put_object(Bucket=bucket, Key=key, Body=contents, ContentType=content_type)
         except Exception as e:
-            logger.warning(f"R2 upload encountered issue ({e}), falling back to local file storage.")
+            logger.error(f"R2 upload of {key} to bucket '{bucket}' failed: {e}")
+            raise StorageError("The image could not be saved to cloud storage. Please try again in a moment.") from e
+        if is_public and settings.R2_PUBLIC_URL_BASE:
+            url = f"{settings.R2_PUBLIC_URL_BASE.rstrip('/')}/{key}"
+        else:
+            # Private files are not served publicly; the address only identifies the object.
+            url = f"{settings.R2_ENDPOINT_URL.rstrip('/')}/{bucket}/{key}"
+        logger.info(f"Uploaded file {key} to R2 bucket {bucket}")
+        return UploadedFileResponse(url=url, key=key, content_type=content_type, size_bytes=size_bytes)
 
-    # Local filesystem storage
+    # Local filesystem storage (development, or a server without R2)
     local_target = LOCAL_UPLOADS_DIR / key
     local_target.parent.mkdir(parents=True, exist_ok=True)
     local_target.write_bytes(contents)

@@ -15,7 +15,7 @@ from bson import ObjectId
 
 from app.config import settings
 from app.logging import logger
-from app.modules.uploads.router import store_bytes
+from app.modules.uploads.router import StorageError, store_bytes
 
 REQUEST_TIMEOUT_SECONDS = 90
 RETRY_DELAYS_SECONDS = (3, 8)
@@ -177,7 +177,15 @@ async def generate_import_images(db, import_id: str) -> None:
                 await db.menu_imports.update_one({"_id": oid}, {"$inc": {"images_failed": 1}, "$set": {"images_updated_at": datetime.now(timezone.utc)}})
                 return
             content, ext, content_type = _compress(data)
-            stored = await asyncio.to_thread(store_bytes, doc["cafe_id"], content, ext, content_type, "menu-import")
+            try:
+                stored = await asyncio.to_thread(store_bytes, doc["cafe_id"], content, ext, content_type, "menu-import")
+            except StorageError as exc:
+                # One photo that can't be stored should not stop the others.
+                await db.menu_imports.update_one(
+                    {"_id": oid},
+                    {"$inc": {"images_failed": 1}, "$set": {"images_error": str(exc), "images_updated_at": datetime.now(timezone.utc)}},
+                )
+                return
             field = f"category_images.{key}" if kind == "category" else f"images.{key}"
             await db.menu_imports.update_one(
                 {"_id": oid},
