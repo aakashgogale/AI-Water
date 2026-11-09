@@ -378,3 +378,23 @@ async def test_sign_up_keeps_the_cuisine_typed_and_never_invents_a_tagline(clien
     cafe = await world["db"].cafes.find_one({"name": "Naga Kitchen"})
     assert cafe["cuisine"] == "Naga"
     assert cafe["tagline"] is None  # used to be "Artisan Restaurant & Handcrafted Dining", shown to diners
+
+
+@pytest.mark.asyncio
+async def test_a_link_without_a_valid_table_lists_the_real_tables(client, world):
+    db = world["db"]
+    cafe_id = world["cafe_a"]
+    await db.tables.insert_many([
+        {"cafe_id": cafe_id, "number": "10", "name": "Terrace 10", "is_active": True},
+        {"cafe_id": cafe_id, "number": "11", "name": "Old 11", "is_active": False},
+    ])
+    info = (await client.get("/v1/public/cafe-info", params={"cafe_slug": "cafe-alpha"})).json()
+    numbers = [t["number"] for t in info["tables"]]
+    assert "10" in numbers and "11" not in numbers  # switched-off tables are not offered
+    assert numbers.index("2") < numbers.index("10")  # natural order, not "10" before "2"
+    assert {"number": "10", "name": "Terrace 10"} in info["tables"]
+
+    wrong = (await client.get("/v1/public/cafe-info", params={"cafe_slug": "cafe-alpha", "table_number": "99"})).json()
+    assert wrong["table_valid"] is False and wrong["tables"]
+    right = (await client.get("/v1/public/cafe-info", params={"cafe_slug": "cafe-alpha", "table_number": "2"})).json()
+    assert right["table_valid"] is True and right["tables"] is None  # a normal table scan stays light

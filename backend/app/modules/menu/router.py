@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo.errors import DuplicateKeyError
@@ -166,6 +167,14 @@ async def get_public_cafe_info(
     if table_number:
         table = await db.tables.find_one({"cafe_id": str(cafe["_id"]), "number": table_number.strip()}, {"is_active": 1})
         table_valid = bool(table and table.get("is_active", True))
+    # Without a valid table (a restaurant-wide QR, or an old one), the guest picks from the real tables.
+    tables = None
+    if table_valid is not True:
+        docs = await db.tables.find(
+            {"cafe_id": str(cafe["_id"]), "is_active": {"$ne": False}}, {"number": 1, "name": 1}
+        ).to_list(length=300)
+        natural = lambda t: [int(p) if p.isdigit() else p.lower() for p in re.split(r"(\d+)", str(t.get("number", "")))]
+        tables = [{"number": str(t["number"]), "name": t.get("name") or f"Table {t['number']}"} for t in sorted(docs, key=natural)]
     return {
         "cafe_name": cafe.get("name"),
         "cafe_slug": cafe.get("slug"),
@@ -174,5 +183,6 @@ async def get_public_cafe_info(
         "is_accepting_orders": cafe.get("is_accepting_orders", True),
         "table_number": table_number.strip() if table_number else None,
         "table_valid": table_valid,
+        "tables": tables,
         "storefront": public_storefront(cafe),
     }

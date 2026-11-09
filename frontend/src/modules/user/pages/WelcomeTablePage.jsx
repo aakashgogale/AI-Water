@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Utensils, User as UserIcon, ChevronDown, AlertCircle, Wifi, Hash } from 'lucide-react';
+import { Utensils, User as UserIcon, ChevronDown, AlertCircle, Wifi } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { TableCard } from '../components/TableCard';
 import { DietaryPreferences } from '../components/DietaryPreferences';
@@ -27,7 +27,6 @@ export function WelcomeTablePage() {
   const [retryKey, setRetryKey] = useState(0);
 
   const slug = searchParams.get('cafe') || session.cafeId || '';
-  const [tableInput, setTableInput] = useState(() => (slug === session.cafeId ? session.tableNumber || '' : ''));
   // A scanned link names the restaurant; without a table it is a restaurant-wide QR, so the guest confirms the
   // table instead of silently reusing one from an earlier visit. Coming back here inside the app (no ?cafe)
   // keeps the current table.
@@ -94,11 +93,8 @@ export function WelcomeTablePage() {
     navigate('/user/home');
   };
 
-  const chooseTable = (e) => {
-    e.preventDefault();
-    const number = tableInput.trim();
-    if (number) setSearchParams({ cafe: slug, table: number }, { replace: true });
-  };
+  // The table is checked with the server again once it is in the link.
+  const chooseTable = (number) => setSearchParams({ cafe: slug, table: number }, { replace: true });
 
   const handleSkip = () => {
     navigate('/user/home');
@@ -107,6 +103,7 @@ export function WelcomeTablePage() {
   const isReady = link.status === 'ready';
   const activeCafeName = link.info?.cafe_name || (slug === session.cafeId ? session.cafeName : '');
   const picking = link.status === 'pick';
+  const tables = link.info?.tables || []; // this restaurant's active tables, from the server
   // In the panel's Storefront preview the unsaved look comes from the preview session, not the server.
   const activeTagline = session.isPreview ? session.cafeTagline : link.info?.tagline || '';
   const storefront = session.isPreview
@@ -161,12 +158,12 @@ export function WelcomeTablePage() {
           )}
 
           {picking && (
-            <form onSubmit={chooseTable} className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 space-y-3">
+            <section aria-labelledby="pick-table" className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4 space-y-3">
               <div>
-                <label htmlFor="table-number" className="block text-sm font-bold text-zinc-900">
+                <h2 id="pick-table" className="text-sm font-bold text-zinc-900">
                   Which table are you at?
-                </label>
-                <p className="text-xs text-zinc-500 mt-0.5">Enter the number printed on your table.</p>
+                </h2>
+                <p className="text-xs text-zinc-500 mt-0.5">Tap the number printed on your table.</p>
               </div>
               {link.message && (
                 <p role="alert" className="flex items-start gap-1.5 text-xs font-medium text-rose-700">
@@ -174,25 +171,33 @@ export function WelcomeTablePage() {
                   {link.message}
                 </p>
               )}
-              <div className="flex gap-2">
-                <div className="relative flex-1 min-w-0">
-                  <Hash className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                  <input
-                    id="table-number"
-                    autoFocus
-                    inputMode="numeric"
-                    maxLength={10}
-                    placeholder="e.g. 4"
-                    value={tableInput}
-                    onChange={(e) => setTableInput(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-zinc-200 bg-white pl-9 pr-3 text-sm font-semibold text-zinc-900 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900"
-                  />
+              {tables.length > 0 ? (
+                <div className="grid grid-cols-4 gap-2 max-h-64 overflow-y-auto p-0.5">
+                  {tables.map((t) => {
+                    const lastTime = slug === session.cafeId && String(session.tableNumber) === t.number;
+                    return (
+                      <button
+                        key={t.number}
+                        type="button"
+                        onClick={() => chooseTable(t.number)}
+                        aria-label={t.name}
+                        title={t.name}
+                        className={`relative h-14 rounded-xl border bg-white flex flex-col items-center justify-center transition active:scale-95 cursor-pointer ${
+                          lastTime ? 'border-zinc-900 ring-1 ring-zinc-900' : 'border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        <span className="text-base font-bold text-zinc-900 leading-none">{t.number}</span>
+                        {lastTime && <span className="mt-1 text-[9px] font-semibold uppercase tracking-wide text-zinc-500">Last time</span>}
+                      </button>
+                    );
+                  })}
                 </div>
-                <Button type="submit" variant="primary" disabled={!tableInput.trim()} className="rounded-xl px-5">
-                  Continue
-                </Button>
-              </div>
-            </form>
+              ) : (
+                <p className="text-xs font-medium text-zinc-600">
+                  This restaurant hasn&apos;t set up its tables yet. Please ask the staff for help.
+                </p>
+              )}
+            </section>
           )}
 
           {(link.status === 'invalid' || link.status === 'error') && (
