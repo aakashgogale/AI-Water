@@ -69,6 +69,8 @@ class PublicOrderItem(BaseModel):
     variant_id: Optional[str] = Field(default=None, max_length=40)
     quantity: int = Field(default=1, ge=1, le=50)
     specialInstructions: Optional[str] = Field(default=None, max_length=200)
+    # Where the guest added it from; "suggestion" = the cart's "Complete your meal" row (Growth report).
+    source: Optional[str] = Field(default=None, max_length=20)
 
 
 class PublicOrderCreate(BaseModel):
@@ -84,6 +86,8 @@ class PublicOrderCreate(BaseModel):
     special_instructions: Optional[str] = Field(default=None, max_length=300)
     marketing_consent: Optional[bool] = None
     deal_code: Optional[str] = Field(default=None, max_length=32)
+    # The diner app's random id for this phone, so the Growth funnel can tell which visits ended in an order.
+    visitor_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
 
 class PublicPaymentSubmission(BaseModel):
@@ -341,6 +345,7 @@ def _cart_from_public_items(cafe_id: str, items: List[PublicOrderItem]) -> Cart:
             merged[key] = CartItem(
                 item_id=line.id, name=line.id, variant_id=line.variant_id or None, quantity=line.quantity,
                 unit_price_paise=0, line_total_paise=0, special_instructions=line.specialInstructions,
+                source="suggestion" if line.source == "suggestion" else None,
             )
     return Cart(session_id="", cafe_id=cafe_id, table_id="", items=list(merged.values()))
 
@@ -462,6 +467,7 @@ async def create_public_table_order(
         "session_id": session.session_id if session else secrets.token_hex(12),
         "public_token": secrets.token_urlsafe(18),
         "source": "ai_waiter" if cart.ai_assisted else "public_qr",
+        "visitor_id": data.visitor_id,
         "order_status": "new",
         "payment_status": payment_status,
         "payment_method": method,

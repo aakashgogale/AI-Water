@@ -10,6 +10,7 @@ export const panelKeys = {
   cafe: ['panel', 'cafe'],
   board: ['panel', 'board'],
   overview: ['panel', 'overview'],
+  growth: ['panel', 'growth'],
   calls: ['panel', 'calls'],
   tables: ['panel', 'tables'],
   tablesLive: ['panel', 'tables-live'],
@@ -126,6 +127,16 @@ export function useReport(from, to) {
   });
 }
 
+/** Sales and growth since the restaurant started FoodGo (refreshes every minute while open). */
+export function useGrowth() {
+  return useQuery({
+    queryKey: panelKeys.growth,
+    queryFn: () => panelFetch('/v1/growth'),
+    enabled: enabled(),
+    refetchInterval: 60_000,
+  });
+}
+
 export function useCustomers(q, consentOnly) {
   return useQuery({
     queryKey: panelKeys.customers(q, consentOnly),
@@ -190,6 +201,21 @@ export function useUpdateCall() {
       panelFetch(`/v1/admin/staff-calls/${v.callId}/${v.action}`, { method: 'POST' }),
     { invalidate: [panelKeys.calls, panelKeys.overview, panelKeys.tablesLive] }
   );
+}
+
+/** The owner's monthly sales and orders from before FoodGo, which Growth compares against. */
+export function useSaveBaseline() {
+  return usePanelMutation((b) => panelFetch('/v1/growth/baseline', { method: 'PUT', body: b }), {
+    invalidate: [panelKeys.growth],
+    success: 'Saved. Growth now compares against these figures.',
+  });
+}
+
+export function useClearBaseline() {
+  return usePanelMutation(() => panelFetch('/v1/growth/baseline', { method: 'DELETE' }), {
+    invalidate: [panelKeys.growth],
+    success: 'Removed your earlier figures.',
+  });
 }
 
 export function useUpdateCafe() {

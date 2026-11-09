@@ -83,7 +83,7 @@ export function MealSuggestions() {
                 {dish.reason && <span className="text-zinc-400"> · {dish.reason}</span>}
               </p>
             </div>
-            <DishAddButton item={dish} compact />
+            <DishAddButton item={dish} compact source="suggestion" />
           </article>
         ))}
       </div>

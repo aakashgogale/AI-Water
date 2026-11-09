@@ -5,7 +5,7 @@ import { UserHeader } from '../components/UserHeader';
 import { CategoryPills } from '../components/CategoryPills';
 import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
-import { userApiService, foodTypeOf } from '../services/userApiService';
+import { userApiService, foodTypeOf, trackVisit } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { CartBar } from '../components/CartBar';
@@ -38,6 +38,10 @@ export function MenuCategoriesPage() {
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
+
+  useEffect(() => {
+    if (!session.isPreview) trackVisit('menu_view');
+  }, []);
 
   useEffect(() => {
     userApiService.getCategories().then(setMenuCategories).catch(() => {});

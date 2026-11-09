@@ -73,6 +73,7 @@ class CartService:
         add_on_ids: Sequence[str] = (),
         note: Optional[str] = None,
         by_ai: bool = False,
+        source: Optional[str] = None,
     ) -> Cart:
         if quantity < 1:
             raise ValueError("Quantity must be at least 1.")
@@ -111,6 +112,7 @@ class CartService:
                     special_instructions=note,
                     line_total_paise=priced.unit_price_paise * min(50, quantity),
                     image_url=item.get("image_url"),
+                    source="suggestion" if source == "suggestion" else None,
                 )
             )
         cart.ai_assisted = cart.ai_assisted or by_ai

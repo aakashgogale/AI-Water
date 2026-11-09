@@ -7,6 +7,7 @@ import { todayIST } from "@/shared/lib/formatTime";
 import { usePanelAuth } from "../api/client";
 import { useReport } from "../api/hooks";
 import { PAYMENT_METHOD_LABEL } from "../lib/order-flow";
+import { BarChart } from "../components/BarChart";
 import {
   Button,
   Callout,
@@ -276,128 +277,6 @@ function hourLabel(h) {
   const suffix = h < 12 ? "am" : "pm";
   const hr = h % 12 === 0 ? 12 : h % 12;
   return `${hr}${suffix}`;
-}
-
-/** Rounds a paise amount up to a readable axis maximum (₹1,000, ₹2,500, ₹5,000, ...). */
-function niceAxisMax(paise) {
-  const rupees = Math.max(1, paise / 100);
-  const magnitude = 10 ** Math.floor(Math.log10(rupees));
-  const step = [1, 2, 2.5, 5, 10].find((m) => m * magnitude >= rupees) ?? 10;
-  return step * magnitude * 100;
-}
-
-/** Honest bar chart: one neutral colour, gridlines, and an exact value on hover or as a table. */
-function BarChart({ data, compact = false }) {
-  const [hover, setHover] = React.useState(null);
-  const [asTable, setAsTable] = React.useState(false);
-  const max = niceAxisMax(Math.max(0, ...data.map((d) => d.value)));
-  const ticks = [1, 0.5, 0];
-
-  if (asTable) {
-    return (
-      <div>
-        <Table className="rounded-md border border-border">
-          <THead>
-            <tr>
-              <TH>Period</TH>
-              <TH align="right">Orders</TH>
-              <TH align="right">Revenue</TH>
-            </tr>
-          </THead>
-          <TBody>
-            {data.map((d) => (
-              <TR key={d.key}>
-                <TD>{d.label}</TD>
-                <TD align="right" className="text-text-muted">{d.sub}</TD>
-                <TD align="right" className="font-medium">{formatCurrency(d.value)}</TD>
-              </TR>
-            ))}
-          </TBody>
-        </Table>
-        <div className="mt-3 text-right">
-          <Button size="sm" variant="ghost" onClick={() => setAsTable(false)}>
-            Show chart
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  const active = hover != null ? data[hover] : null;
-
-  return (
-    <div>
-      <div className="mb-3 flex h-5 items-baseline gap-2 text-[13px]">
-        {active ? (
-          <>
-            <span className="font-medium text-text">{active.label}</span>
-            <span className="tabular-nums text-text">{formatCurrency(active.value)}</span>
-            <span className="text-text-subtle">{active.sub}</span>
-          </>
-        ) : (
-          <span className="text-text-subtle">Hover a bar for exact figures</span>
-        )}
-      </div>
-
-      <div className="flex gap-3">
-        <div className={cn("flex w-14 shrink-0 flex-col justify-between text-right text-[11px] tabular-nums text-text-subtle", compact ? "h-28" : "h-52")}>
-          {ticks.map((t) => (
-            <span key={t} className="-translate-y-1/2 first:translate-y-0 last:translate-y-0">
-              {formatCurrency(Math.round(max * t))}
-            </span>
-          ))}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className={cn("relative", compact ? "h-28" : "h-52")} onMouseLeave={() => setHover(null)}>
-            {ticks.map((t) => (
-              <div key={t} className="absolute inset-x-0 border-t border-dashed border-border" style={{ bottom: `${t * 100}%` }} />
-            ))}
-            <div className="absolute inset-0 flex items-end gap-1 sm:gap-1.5">
-              {data.map((d, i) => {
-                const h = d.value > 0 ? Math.max(2, (d.value / max) * 100) : 0;
-                return (
-                  <button
-                    key={d.key}
-                    type="button"
-                    className="flex h-full flex-1 items-end justify-center"
-                    onMouseEnter={() => setHover(i)}
-                    onFocus={() => setHover(i)}
-                    onBlur={() => setHover(null)}
-                    aria-label={`${d.label}: ${formatCurrency(d.value)}, ${d.sub}`}
-                    title={`${d.label}: ${formatCurrency(d.value)} (${d.sub})`}
-                  >
-                    <span
-                      className={cn(
-                        "w-full max-w-[32px] rounded-t-[3px] transition-colors",
-                        hover === i ? "bg-inverse" : hover == null ? "bg-inverse/70" : "bg-inverse/25"
-                      )}
-                      style={{ height: `${h}%` }}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-          <div className="mt-2 flex gap-1 sm:gap-1.5">
-            {data.map((d, i) => (
-              <span key={d.key} className="flex-1 truncate text-center text-[11px] tabular-nums text-text-subtle">
-                {data.length > 14 && i % 2 === 1 ? "" : d.label}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {!compact && (
-        <div className="mt-3 text-right">
-          <Button size="sm" variant="ghost" onClick={() => setAsTable(true)}>
-            View as table
-          </Button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function PaymentMix({ methods, collected }) {

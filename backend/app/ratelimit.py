@@ -55,3 +55,4 @@ def rate_limit(scope: str, limit_attr: str, window_seconds: int):
 login_rate_limit = rate_limit("login", "RATE_LIMIT_LOGIN_PER_MINUTE", 60)
 register_rate_limit = rate_limit("register", "RATE_LIMIT_REGISTER_PER_HOUR", 3600)
 public_write_rate_limit = rate_limit("public-write", "RATE_LIMIT_PUBLIC_WRITE_PER_MINUTE", 60)
+public_events_rate_limit = rate_limit("public-events", "RATE_LIMIT_PUBLIC_EVENTS_PER_MINUTE", 60)

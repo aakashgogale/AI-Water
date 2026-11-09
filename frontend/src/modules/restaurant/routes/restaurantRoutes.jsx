@@ -15,6 +15,7 @@ import { CallsView } from '../views/CallsView';
 import { PaymentsView } from '../views/PaymentsView';
 import { HistoryView } from '../views/HistoryView';
 import { ReportsView } from '../views/ReportsView';
+import { GrowthView } from '../views/GrowthView';
 import { SettingsView } from '../views/SettingsView';
 import { DealsView } from '../views/DealsView';
 import { CustomersView } from '../views/CustomersView';
@@ -64,6 +65,7 @@ export const restaurantRoutes = (
       <Route path="payments" element={<PaymentsView />} />
       <Route path="history" element={<HistoryView />} />
       <Route path="reports" element={<ReportsView />} />
+      <Route path="growth" element={<GrowthView />} />
       <Route path="settings" element={<SettingsView />} />
       <Route path="deals" element={<DealsView />} />
       <Route path="customers" element={<CustomersView />} />

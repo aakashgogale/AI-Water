@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
+  TrendingUp,
   ChefHat,
   ClipboardList,
   CreditCard,
@@ -59,6 +60,7 @@ const NAV = [
     section: 'Business',
     items: [
       { href: '/restaurant/history', label: 'Order history', icon: History },
+      { href: '/restaurant/growth', label: 'Growth', icon: TrendingUp, ownerOnly: true },
       { href: '/restaurant/reports', label: 'Reports', icon: BarChart3, ownerOnly: true },
       { href: '/restaurant/customers', label: 'Guests', icon: Users, ownerOnly: true },
       { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
