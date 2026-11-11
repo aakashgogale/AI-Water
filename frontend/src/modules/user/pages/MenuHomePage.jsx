@@ -6,6 +6,7 @@ import { CategoryIcons } from '../components/CategoryIcons';
 import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
 import { CartBar } from '../components/CartBar';
+import { LiveOrderTracker } from '../components/LiveOrderTracker';
 import { WifiCard } from '../components/WifiCard';
 import { useUserCart } from '../context/UserCartContext';
 import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf, trackVisit } from '../services/userApiService';
@@ -186,6 +187,7 @@ export function MenuHomePage() {
           )}
         </div>
 
+        <LiveOrderTracker />
         <CartBar />
         <BottomNav />
       </div>

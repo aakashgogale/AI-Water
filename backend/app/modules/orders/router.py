@@ -1,6 +1,8 @@
 import secrets
+import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from statistics import median
+from typing import Any, Dict, List, Optional, Tuple
 from bson import ObjectId
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
@@ -41,6 +43,8 @@ from app.modules.orders.service import (
 )
 from app.modules.realtime.event_bus import EventBus
 from app.ratelimit import public_write_rate_limit
+from app.modules.admin.analytics import prep_minutes
+from app.timeutil import as_utc
 
 router = APIRouter(prefix="/v1", tags=["Orders & Kanban"])
 
@@ -105,8 +109,56 @@ def get_order_service(db=Depends(get_database)) -> OrderService:
     )
 
 
-def public_order_payload(order: Dict[str, Any], cafe: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+# ----------------------------------------------------------------------------- diner live tracking
+
+DEFAULT_PREP_MINUTES = 15
+_PREP_TTL_SECONDS = 300
+_PREP_SAMPLE = 40
+_prep_cache: Dict[str, Tuple[float, int]] = {}
+
+
+async def cafe_prep_estimate(db, cafe_id: str) -> int:
+    """
+    Typical minutes from "preparing" to "ready" at this restaurant: the median of its last 40 orders that
+    reached ready (outliers over 3 hours ignored), DEFAULT_PREP_MINUTES until it has history. Cached for
+    five minutes per restaurant, since every open order tracker asks for it every few seconds.
+    """
+    hit = _prep_cache.get(cafe_id)
+    now = time.monotonic()
+    if hit and now - hit[0] < _PREP_TTL_SECONDS:
+        return hit[1]
+    try:
+        docs = (
+            await db.orders.find({"cafe_id": cafe_id, "status_history.status": "order:ready"}, {"status_history": 1})
+            .sort("created_at", -1)
+            .limit(_PREP_SAMPLE)
+            .to_list(length=_PREP_SAMPLE)
+        )
+        preps = sorted(m for m in (prep_minutes(o) for o in docs) if m is not None and 0 < m <= 180)
+        estimate = max(3, round(median(preps))) if preps else DEFAULT_PREP_MINUTES
+    except Exception:  # an estimate must never break order tracking
+        estimate = hit[1] if hit else DEFAULT_PREP_MINUTES
+    _prep_cache[cafe_id] = (now, estimate)
+    return estimate
+
+
+def order_timeline(order: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """When the order entered each kitchen stage (oldest first), from its status history."""
+    timeline = []
+    for entry in order.get("status_history", []) or []:
+        status_name = entry.get("status") or ""
+        if status_name.startswith("order:") and entry.get("timestamp"):
+            timeline.append({"status": status_name.split(":", 1)[1], "at": as_utc(entry["timestamp"])})
+    return timeline
+
+
+def public_order_payload(
+    order: Dict[str, Any],
+    cafe: Optional[Dict[str, Any]] = None,
+    prep_estimate: Optional[int] = None,
+) -> Dict[str, Any]:
     order_status = order.get("order_status", "new")
+    timeline = order_timeline(order)
     cafe_name = cafe.get("name") if cafe else None
     payload = {
         "id": str(order["_id"]),
@@ -126,7 +178,13 @@ def public_order_payload(order: Dict[str, Any], cafe: Optional[Dict[str, Any]] =
         "createdAt": order.get("created_at"),
         "updatedAt": order.get("updated_at"),
         "cafeName": cafe_name,
+        # Live tracking: aware UTC times so the diner's phone computes "3 min ago" correctly.
+        "placedAt": as_utc(order.get("created_at")),
+        "timeline": timeline,
+        "stageSince": timeline[-1]["at"] if timeline else as_utc(order.get("created_at")),
     }
+    if prep_estimate is not None:
+        payload["prepEstimateMinutes"] = prep_estimate
     if cafe:
         payload["feedback"] = feedback_block(order, cafe)
     # Who to pay, for a UPI order still waiting for payment: the diner's UPI app opens with this payee.
@@ -537,7 +595,7 @@ async def create_public_table_order(
             data={"order_id": str(order_id), "table_number": order_doc["table_number"], "utr": utr, "amount_paise": order_doc["total_paise"]},
         )
 
-    payload = public_order_payload(order_doc, cafe)
+    payload = public_order_payload(order_doc, cafe, await cafe_prep_estimate(db, cafe_id))
     payload["trackingToken"] = order_doc["public_token"]
     return payload
 
@@ -561,7 +619,7 @@ async def track_public_order(
     """Live status for the diner's own order; the unguessable tracking token acts as the credential."""
     order = await _load_public_order(db, order_id, token)
     cafe = await CafeRepository(db).get_by_id(order["cafe_id"])
-    return public_order_payload(order, cafe)
+    return public_order_payload(order, cafe, await cafe_prep_estimate(db, order["cafe_id"]))
 
 
 @router.post("/public/orders/{order_id}/payment-submission", dependencies=[Depends(public_write_rate_limit)])

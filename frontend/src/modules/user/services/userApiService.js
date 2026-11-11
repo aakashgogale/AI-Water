@@ -455,6 +455,12 @@ function applyTracking(order, live) {
     totalAmount: live.totalAmount,
     upi: live.upi || null, // whom to pay while a UPI order is unpaid; gone once a reference is sent
     feedback: live.feedback ?? order.feedback ?? null,
+    // Live tracking: when each kitchen stage started, and the restaurant's typical prep time.
+    placedAt: live.placedAt ?? order.placedAt ?? null,
+    timeline: live.timeline ?? order.timeline ?? [],
+    stageSince: live.stageSince ?? order.stageSince ?? null,
+    prepEstimateMinutes: live.prepEstimateMinutes ?? order.prepEstimateMinutes ?? null,
+    tableNumber: live.tableNumber ?? order.tableNumber,
     items: hasItems
       ? order.items
       : (live.items || []).map((i, idx) => ({ id: `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price })),
@@ -621,6 +627,10 @@ export const userApiService = {
       upi: data.upi || null,
       feedback: data.feedback || null,
       createdAt: data.createdAt || new Date().toISOString(),
+      placedAt: data.placedAt || new Date().toISOString(),
+      timeline: data.timeline || [],
+      stageSince: data.stageSince || null,
+      prepEstimateMinutes: data.prepEstimateMinutes ?? null,
       // itemId: the dish, so "You ordered this before" suggestions can find it again.
       items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),
     };

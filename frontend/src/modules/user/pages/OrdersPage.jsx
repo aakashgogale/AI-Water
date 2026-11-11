@@ -9,8 +9,10 @@ import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
 import { UpiPay } from '../components/UpiPay';
 import { FeedbackCard } from '../components/FeedbackCard';
+import { OrderProgress } from '../components/OrderProgress';
+import { useTick } from '../hooks/useLiveOrders';
 
-const ACTIVE_POLL_MS = 5_000;
+const ACTIVE_POLL_MS = 4_000;
 const IDLE_POLL_MS = 15_000;
 
 const STATUS_VIEW = {
@@ -59,6 +61,7 @@ export function OrdersPage() {
   const [billLoading, setBillLoading] = useState(false);
   // Orders rated on this visit keep their card open to show the thank-you (and the Google link).
   const [ratedHere, setRatedHere] = useState(() => new Set());
+  const now = useTick(15_000);
 
   const refresh = useCallback(async () => {
     setOrders(await userApiService.refreshOrders());
@@ -180,6 +183,10 @@ export function OrdersPage() {
                         <span>{view.label}</span>
                       </div>
                     </div>
+
+                    {ord.trackingToken && !['completed', 'cancelled', 'expired'].includes(ord.orderStatus) && (
+                      <OrderProgress order={ord} now={now} />
+                    )}
 
                     <div className="space-y-1 text-xs">
                       {(ord.items || []).map((item) => (

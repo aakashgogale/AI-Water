@@ -398,3 +398,38 @@ async def test_a_link_without_a_valid_table_lists_the_real_tables(client, world)
     assert wrong["table_valid"] is False and wrong["tables"]
     right = (await client.get("/v1/public/cafe-info", params={"cafe_slug": "cafe-alpha", "table_number": "2"})).json()
     assert right["table_valid"] is True and right["tables"] is None  # a normal table scan stays light
+
+
+@pytest.mark.asyncio
+async def test_order_tracking_shows_stage_times_and_prep_estimate(client, world):
+    from datetime import datetime, timedelta, timezone
+    from app.modules.orders import router as orders_router
+
+    db = world["db"]
+    orders_router._prep_cache.clear()
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])
+    data = (await client.post("/v1/public/orders", json=order_payload(item))).json()
+    assert data["prepEstimateMinutes"] == orders_router.DEFAULT_PREP_MINUTES  # no history yet
+    assert [s["status"] for s in data["timeline"]] == ["new"] and data["placedAt"]
+
+    moved = await client.post(f"/v1/orders/{data['id']}/transition", json={"to_status": "preparing"}, headers=bearer(world["owner_a"]))
+    assert moved.status_code == 200, moved.text
+    live = (await client.get(f"/v1/public/orders/{data['id']}", params={"token": data["trackingToken"]})).json()
+    assert live["orderStatus"] == "preparing"
+    assert [s["status"] for s in live["timeline"]] == ["new", "preparing"]
+    assert live["stageSince"] == live["timeline"][-1]["at"]
+    assert live["stageSince"].endswith(("+00:00", "Z"))  # aware UTC, so phones compute ages correctly
+
+    # Once the restaurant has finished orders, the estimate is its typical preparing -> ready time.
+    start = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
+    for minutes in (6, 8, 30):
+        await db.orders.insert_one({
+            "cafe_id": world["cafe_a"], "created_at": start, "order_status": "completed",
+            "status_history": [
+                {"status": "order:preparing", "timestamp": start},
+                {"status": "order:ready", "timestamp": start + timedelta(minutes=minutes)},
+            ],
+        })
+    orders_router._prep_cache.clear()
+    live = (await client.get(f"/v1/public/orders/{data['id']}", params={"token": data["trackingToken"]})).json()
+    assert live["prepEstimateMinutes"] == 8  # median of 6, 8, 30

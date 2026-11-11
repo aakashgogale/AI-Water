@@ -9,6 +9,7 @@ import { userApiService, foodTypeOf, trackVisit } from '../services/userApiServi
 import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { CartBar } from '../components/CartBar';
+import { LiveOrderTracker } from '../components/LiveOrderTracker';
 import { useUserSession } from '../context/UserSessionContext';
 
 export function MenuCategoriesPage() {
@@ -213,6 +214,8 @@ export function MenuCategoriesPage() {
             ))
           )}
         </div>
+
+        <LiveOrderTracker />
 
         {/* Fixed Bottom Navigation Footer */}
         <BottomNav />
