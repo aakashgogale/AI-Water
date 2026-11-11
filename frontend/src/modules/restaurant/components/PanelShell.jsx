@@ -284,7 +284,7 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
 
       {!collapsed && <OrderingSwitch />}
 
-      <nav className={cn('flex-1 overflow-y-auto pb-4', collapsed ? 'px-2.5' : 'px-3')} aria-label="Panel">
+      <nav className={cn('flex-1 overflow-y-auto overscroll-contain pb-4', collapsed ? 'px-2.5' : 'px-3')} aria-label="Panel">
         {nav.map((group) => (
           <div key={group.section} className="mt-5 first:mt-4">
             {collapsed ? (

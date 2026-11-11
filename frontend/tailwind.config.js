@@ -143,9 +143,11 @@ export default {
           from: { opacity: '0' },
           to: { opacity: '1' },
         },
+        // Ends on `transform: none` with `backwards` fill (below): a transform left on the page wrapper
+        // would make every position:fixed child (drawers, kitchen fullscreen) scroll with the page.
         'page-in': {
           from: { opacity: '0', transform: 'translateY(6px)' },
-          to: { opacity: '1', transform: 'translateY(0)' },
+          to: { opacity: '1', transform: 'none' },
         },
         'badge-pop': {
           '0%': { transform: 'scale(0.4)' },
@@ -162,7 +164,7 @@ export default {
         'badge-pop': 'badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1)',
         'sheet-in': 'sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1) both',
         'overlay-in': 'overlay-in 0.2s ease-out both',
-        'page-in': 'page-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'page-in': 'page-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards',
       },
       boxShadow: {
         soft: `0 2px 8px -2px ${shadow(0.06)}, 0 1px 4px -1px ${shadow(0.04)}`,

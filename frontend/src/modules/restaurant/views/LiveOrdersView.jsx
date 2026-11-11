@@ -35,6 +35,23 @@ const COLUMNS = [
   { status: 'served', title: 'Served', tone: 'gray' },
 ];
 
+// Literal class names so Tailwind generates them.
+const LANE_STRIP = {
+  amber: 'bg-tone-amber',
+  blue: 'bg-tone-blue',
+  violet: 'bg-tone-violet',
+  green: 'bg-tone-green',
+  gray: 'bg-tone-gray/60',
+};
+
+const LANE_COUNT = {
+  amber: 'bg-tone-amber-soft text-tone-amber-fg',
+  blue: 'bg-tone-blue text-white',
+  violet: 'bg-tone-violet-soft text-tone-violet-fg',
+  green: 'bg-tone-green-soft text-tone-green-fg',
+  gray: 'bg-tone-gray-soft text-tone-gray-fg',
+};
+
 export function LiveOrdersView() {
   const { data: board, isLoading } = useBoard();
   const { data: calls } = useStaffCalls();
@@ -94,7 +111,7 @@ export function LiveOrdersView() {
       {isLoading ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-5">
           {COLUMNS.map((c) => (
-            <Skeleton key={c.status} className="h-64 rounded-card" />
+            <Skeleton key={c.status} className="h-64 rounded-[18px]" />
           ))}
         </div>
       ) : orders.length === 0 ? (
@@ -105,25 +122,41 @@ export function LiveOrdersView() {
           action={<ButtonLink to="/restaurant/tables">View table QR codes</ButtonLink>}
         />
       ) : viewMode === 'board' ? (
-        <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 xl:grid xl:grid-cols-5 xl:overflow-visible">
+        <div className="-mx-4 flex snap-x gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 xl:grid xl:grid-cols-5 xl:overflow-visible">
           {COLUMNS.map((col) => {
             const columnOrders = grouped.get(col.status) ?? [];
             return (
               <section
                 key={col.status}
                 aria-label={col.title}
-                className="flex w-[84vw] shrink-0 snap-start flex-col rounded-card bg-surface-alt/60 p-1.5 sm:w-[300px] xl:w-auto"
+                className="flex min-h-[260px] w-[84vw] shrink-0 snap-start flex-col rounded-[18px] bg-text/[0.035] p-2 ring-1 ring-inset ring-border/70 sm:w-[300px] xl:w-auto dark:bg-surface/60"
               >
-                <header className="flex items-center gap-2 px-2 pb-2 pt-1">
-                  <Dot tone={col.tone} />
-                  <h2 className="text-[13px] font-medium text-text">{col.title}</h2>
-                  <span className="text-[13px] tabular-nums text-text-subtle">{columnOrders.length}</span>
+                <header className="px-2 pb-2.5 pt-1.5">
+                  <div className="flex items-center gap-2">
+                    <Dot tone={col.tone} className="size-2" />
+                    <h2 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-text">{col.title}</h2>
+                    <span
+                      className={cn(
+                        'ml-auto min-w-[22px] rounded-full px-1.5 text-center text-xs font-semibold leading-[22px] tabular-nums',
+                        columnOrders.length ? LANE_COUNT[col.tone] : 'bg-text/[0.06] text-text-subtle'
+                      )}
+                    >
+                      {columnOrders.length}
+                    </span>
+                  </div>
+                  {/* Status strip: gives each lane its colour so the board reads left-to-right at a glance. */}
+                  <div className={cn('mt-2.5 h-[3px] rounded-full', LANE_STRIP[col.tone])} />
                 </header>
-                <div className="space-y-1.5 xl:max-h-[calc(100dvh-22rem)] xl:overflow-y-auto">
+                <div className="flex flex-1 flex-col gap-2 xl:max-h-[calc(100dvh-22rem)] xl:overflow-y-auto">
                   {columnOrders.map((o) => (
                     <OrderCard key={o.id} order={o} now={now} onOpen={setOpenId} />
                   ))}
-                  {columnOrders.length === 0 && <p className="px-2 py-8 text-center text-xs text-text-subtle">No orders</p>}
+                  {columnOrders.length === 0 && (
+                    <div className="flex min-h-[120px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[14px] border border-dashed border-border-strong/70 text-text-subtle">
+                      <ClipboardList className="size-5 stroke-[1.5] opacity-60" aria-hidden="true" />
+                      <p className="text-xs font-medium">No orders</p>
+                    </div>
+                  )}
                 </div>
               </section>
             );

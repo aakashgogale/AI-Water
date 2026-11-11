@@ -114,7 +114,7 @@ export function CommandPalette({ open, onOpenChange, pages, onOpenOrder }) {
           <Kbd>Esc</Kbd>
         </div>
 
-        <div ref={listRef} id="palette-list" role="listbox" className="max-h-[min(60vh,420px)] overflow-y-auto p-1.5">
+        <div ref={listRef} id="palette-list" role="listbox" className="max-h-[min(60vh,420px)] overflow-y-auto overscroll-contain p-1.5">
           {items.length === 0 ? (
             <p className="px-3 py-8 text-center text-[13px] text-text-muted">
               {q.length >= 2 && !isFetching ? 'No pages or orders match.' : 'Nothing matches.'}

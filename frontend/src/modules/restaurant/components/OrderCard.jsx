@@ -27,6 +27,20 @@ export function stageAge(order, now) {
   return minutesSince(last, now);
 }
 
+/** 45 -> "45m", 150 -> "2h 30m", 2328 -> "1d 14h": long waits stay readable on a ticket. */
+function formatAge(minutes) {
+  const m = Math.max(0, Math.floor(minutes || 0));
+  if (m < 60) return `${m}m`;
+  if (m < 24 * 60) {
+    const h = Math.floor(m / 60);
+    const rest = m % 60;
+    return rest ? `${h}h ${rest}m` : `${h}h`;
+  }
+  const d = Math.floor(m / (24 * 60));
+  const h = Math.floor((m % (24 * 60)) / 60);
+  return h ? `${d}d ${h}h` : `${d}d`;
+}
+
 export function OrderCard({ order, now, onOpen, kitchen = false }) {
   const transition = useTransitionOrder();
   const age = minutesSince(order?.created_at, now);
@@ -45,30 +59,36 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
       <button
         type="button"
         onClick={() => onOpen(order.id)}
-        className={cn('block w-full text-left', kitchen ? 'p-4' : 'p-3')}
+        className={cn('block w-full text-left', kitchen ? 'p-4' : 'p-3.5')}
         aria-label={`Open order for table ${order.table_number}`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className={cn('font-semibold text-text', kitchen ? 'text-lg leading-6' : 'text-sm')}>Table {order.table_number}</p>
+            <p className={cn('font-semibold tracking-[-0.01em] text-text', kitchen ? 'text-lg leading-6' : 'text-[15px] leading-5')}>
+              Table {order.table_number}
+            </p>
             <p className="mt-0.5 truncate text-xs text-text-muted">{order.customer_name || 'Guest'}</p>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span className="font-mono text-[11px] text-text-subtle">{order.order_no || orderNo(order.id)}</span>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <span className="font-mono text-[10.5px] tracking-wide text-text-subtle">{order.order_no || orderNo(order.id)}</span>
             <span
               className={cn(
-                'inline-flex items-center gap-1 text-xs font-medium tabular-nums',
-                ageTone === 'late' ? 'text-tone-red-fg' : ageTone === 'warn' ? 'text-tone-amber-fg' : 'text-text-subtle'
+                'inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[11px] font-semibold tabular-nums',
+                ageTone === 'late'
+                  ? 'bg-tone-red-soft text-tone-red-fg'
+                  : ageTone === 'warn'
+                    ? 'bg-tone-amber-soft text-tone-amber-fg'
+                    : 'bg-text/[0.05] text-text-muted'
               )}
               title={`Placed ${age} minute${age === 1 ? '' : 's'} ago`}
             >
-              <Clock className="size-3" />
-              {age}m
+              <Clock className="size-3" strokeWidth={2.25} />
+              {formatAge(age)}
             </span>
           </div>
         </div>
 
-        <ul className={cn('mt-3 space-y-1.5 border-t border-border pt-3', kitchen ? 'text-[15px]' : 'text-[13px]')}>
+        <ul className={cn('mt-3 space-y-1.5 border-t border-border/70 pt-3', kitchen ? 'text-[15px]' : 'text-[13px]')}>
           {(order.items ?? []).map((item, i) => {
             const addOns = item.selected_add_ons ?? item.add_ons ?? [];
             const note = item.special_instructions ?? item.notes;
@@ -96,9 +116,9 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
         )}
 
         {!kitchen && (
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3">
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-3">
             <PaymentStatusBadge status={order.payment_status} />
-            <span className="text-sm font-semibold tabular-nums text-text">{formatCurrency(order.total_paise)}</span>
+            <span className="text-[15px] font-semibold tracking-[-0.01em] tabular-nums text-text">{formatCurrency(order.total_paise)}</span>
           </div>
         )}
 
@@ -111,7 +131,7 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
       </button>
 
       {action && (
-        <div className={cn(kitchen ? 'px-4 pb-4' : 'px-3 pb-3')}>
+        <div className={cn(kitchen ? 'px-4 pb-4' : 'px-3.5 pb-3.5')}>
           <Button
             variant={action.kind === 'move' ? 'primary' : 'secondary'}
             size={kitchen ? 'xl' : 'md'}

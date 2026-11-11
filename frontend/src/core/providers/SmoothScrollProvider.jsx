@@ -30,6 +30,11 @@ export function SmoothScrollProvider({ children }) {
       smoothWheel: true,
       wheelMultiplier: 0.9,
       touchMultiplier: 1.2,
+      // Let the wheel scroll inner scroll areas (sheets, lists, drawers) instead of the page behind them.
+      allowNestedScroll: true,
+      // The restaurant panel is a work tool: native scrolling everywhere, so lists, drawers and the
+      // sidebar scroll exactly like the OS. PanelShell marks <html data-app="panel"> while it is open.
+      prevent: () => document.documentElement.dataset.app === 'panel',
     });
 
     setLenis(instance);

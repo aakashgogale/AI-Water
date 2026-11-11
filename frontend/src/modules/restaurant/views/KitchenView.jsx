@@ -64,7 +64,7 @@ export function KitchenView() {
   const kitchenOrders = orders.filter((o) => ['new', 'preparing', 'ready'].includes(o.order_status));
 
   return (
-    <div className={cn(isFullscreen && 'fixed inset-0 z-50 overflow-y-auto bg-bg p-6')}>
+    <div className={cn(isFullscreen && 'fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-bg p-6')}>
       <PageHeader
         title="Kitchen display"
         description="New tickets arrive here in real time. Tap a ticket to move it along."

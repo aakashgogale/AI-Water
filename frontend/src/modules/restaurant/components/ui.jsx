@@ -625,7 +625,7 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
             <X />
           </IconButton>
         </div>
-        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        <div className="flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
         {footer && <div className="flex items-center justify-end gap-2 border-t border-border/80 bg-surface-alt/40 px-6 py-3">{footer}</div>}
       </div>
     </div>
