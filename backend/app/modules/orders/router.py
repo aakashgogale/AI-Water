@@ -19,6 +19,7 @@ from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.models import Cart, CartItem
 from app.modules.cart.repository import CartRepository
 from app.modules.customers.phone import clean_phone
+from app.modules.feedback.service import feedback_block
 from app.modules.menu.deals import deal_discount, deal_min_total
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.models import (
@@ -126,6 +127,8 @@ def public_order_payload(order: Dict[str, Any], cafe: Optional[Dict[str, Any]] =
         "updatedAt": order.get("updated_at"),
         "cafeName": cafe_name,
     }
+    if cafe:
+        payload["feedback"] = feedback_block(order, cafe)
     # Who to pay, for a UPI order still waiting for payment: the diner's UPI app opens with this payee.
     if (
         cafe and cafe.get("upi_id") and order.get("payment_method") == "manual_upi"

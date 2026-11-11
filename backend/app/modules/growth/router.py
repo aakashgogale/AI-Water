@@ -1,4 +1,4 @@
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 from bson import ObjectId
 
@@ -11,6 +11,7 @@ from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.cafes.public import resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
+from app.modules.growth.dishes import dish_insights, record_dish_events
 from app.modules.growth.service import growth_summary, record_event
 from app.modules.platform.service import audit
 from app.ratelimit import public_events_rate_limit
@@ -31,6 +32,14 @@ class DinerEvent(BaseModel):
     # A random id the diner app keeps on the phone; nothing personal.
     visitor_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
     table_number: Optional[str] = Field(default=None, max_length=10)
+
+
+class DishEvents(BaseModel):
+    """Dishes one guest had on screen, and dishes they added to the cart, since the last report."""
+    cafe_slug: str = Field(min_length=1, max_length=80)
+    visitor_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    views: List[str] = Field(default_factory=list, max_length=120)
+    adds: List[str] = Field(default_factory=list, max_length=60)
 
 
 @router.get("/growth")
@@ -78,4 +87,23 @@ async def track_diner_event(data: DinerEvent, db=Depends(get_database)):
     """The diner app reports a step of a visit (link opened, menu browsed, dish added) for the Growth funnel."""
     cafe = await resolve_public_cafe(db, data.cafe_slug)
     await record_event(db, str(cafe["_id"]), data.type, data.visitor_id, (data.table_number or "").strip() or None)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/growth/dishes")
+async def get_dish_insights(
+    days: int = Query(30, ge=7, le=90),
+    cafe_id: Optional[str] = Query(None, description="Platform admins: the cafe to look at"),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
+    db=Depends(get_database),
+):
+    """Every dish from seen to ordered to ordered again, with a verdict and what to do about it."""
+    return await dish_insights(db, require_cafe_scope(current_user, cafe_id), days)
+
+
+@router.post("/public/dish-events", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(public_events_rate_limit)])
+async def track_dish_events(data: DishEvents, db=Depends(get_database)):
+    """The diner app reports, in batches, which dish cards a guest looked at and which they added."""
+    cafe = await resolve_public_cafe(db, data.cafe_slug)
+    await record_dish_events(db, str(cafe["_id"]), data.visitor_id, data.views, data.adds)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

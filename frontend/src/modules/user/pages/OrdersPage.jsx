@@ -8,6 +8,7 @@ import { Button } from '@/shared/components/Button';
 import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
 import { UpiPay } from '../components/UpiPay';
+import { FeedbackCard } from '../components/FeedbackCard';
 
 const ACTIVE_POLL_MS = 5_000;
 const IDLE_POLL_MS = 15_000;
@@ -56,6 +57,8 @@ export function OrdersPage() {
   const [bill, setBill] = useState(null);
   const [billError, setBillError] = useState('');
   const [billLoading, setBillLoading] = useState(false);
+  // Orders rated on this visit keep their card open to show the thank-you (and the Google link).
+  const [ratedHere, setRatedHere] = useState(() => new Set());
 
   const refresh = useCallback(async () => {
     setOrders(await userApiService.refreshOrders());
@@ -203,6 +206,12 @@ export function OrdersPage() {
                         <Receipt className="w-3.5 h-3.5" /> View bill
                       </button>
                     )}
+
+                    {ord.trackingToken && (ord.feedback?.canRate || ratedHere.has(ord.id)) ? (
+                      <FeedbackCard order={ord} onRated={() => setRatedHere((s) => new Set(s).add(ord.id))} />
+                    ) : ord.feedback?.rating ? (
+                      <p className="text-[11px] font-semibold text-zinc-500">You rated this meal {ord.feedback.rating}★. Thank you!</p>
+                    ) : null}
 
                     {PAYMENT_LABEL[ord.paymentStatus] && (
                       <p className="text-[11px] font-semibold text-zinc-500">{PAYMENT_LABEL[ord.paymentStatus]}</p>

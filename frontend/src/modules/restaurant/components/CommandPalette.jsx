@@ -85,12 +85,16 @@ export function CommandPalette({ open, onOpenChange, pages, onOpenOrder }) {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[12vh]">
-      <div className="fixed inset-0 bg-black/25 dark:bg-black/60" onClick={() => onOpenChange(false)} aria-hidden="true" />
+      <div
+        className="fixed inset-0 animate-overlay-in bg-black/20 backdrop-blur-[2px] dark:bg-black/55"
+        onClick={() => onOpenChange(false)}
+        aria-hidden="true"
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Search"
-        className="relative w-full max-w-[560px] overflow-hidden rounded-xl border border-border bg-surface shadow-pop"
+        className="relative w-full max-w-[600px] animate-page-in overflow-hidden rounded-[16px] border border-border/70 bg-surface/90 shadow-pop backdrop-blur-2xl backdrop-saturate-150"
       >
         <div className="flex items-center gap-2.5 border-b border-border px-4">
           <Search className="size-4 shrink-0 text-text-subtle" />
@@ -100,7 +104,7 @@ export function CommandPalette({ open, onOpenChange, pages, onOpenOrder }) {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Search pages, order number, guest name or phone…"
-            className="h-12 flex-1 bg-transparent text-sm text-text placeholder:text-text-subtle outline-none"
+            className="h-14 flex-1 bg-transparent text-[17px] tracking-[-0.015em] text-text placeholder:text-text-subtle outline-none"
             role="combobox"
             aria-expanded="true"
             aria-controls="palette-list"
@@ -132,8 +136,8 @@ export function CommandPalette({ open, onOpenChange, pages, onOpenOrder }) {
                   onMouseMove={() => setActive(i)}
                   onClick={() => choose(item)}
                   className={cn(
-                    'flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left text-[13px] text-text',
-                    i === active && 'bg-surface-alt'
+                    'flex w-full items-center gap-3 rounded-[9px] px-2.5 py-2 text-left text-[13.5px] text-text',
+                    i === active && 'bg-accent text-accent-fg [&_*]:!text-accent-fg/90'
                   )}
                 >
                   {item.kind === 'page' ? (

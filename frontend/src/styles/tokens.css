@@ -95,97 +95,105 @@
  */
 html[data-app="panel"],
 html[data-app="panel"] .ui-light {
-  --color-bg: 250 250 250;
+  /* Apple-style light palette: #F5F5F7 canvas, white grouped surfaces, system grays and system colours. */
+  --color-bg: 245 245 247;           /* #F5F5F7 */
   --color-surface: 255 255 255;
-  --color-surface-alt: 244 244 245;
-  --color-surface-strong: 234 234 236;
-  --color-border: 231 231 234;
-  --color-border-strong: 212 212 216;
-  --color-text: 17 17 19;
-  --color-text-muted: 96 96 104;
-  --color-text-subtle: 140 140 148;
+  --color-surface-alt: 242 242 247;  /* systemGray6 */
+  --color-surface-strong: 229 229 234; /* systemGray5 */
+  --color-border: 229 229 234;
+  --color-border-strong: 209 209 214; /* systemGray4 */
+  --color-text: 29 29 31;            /* #1D1D1F */
+  --color-text-muted: 110 110 115;   /* #6E6E73 */
+  --color-text-subtle: 142 142 147;  /* systemGray */
+  --color-sidebar: 236 236 240;
 
-  --color-brand-50: 244 244 245;
-  --color-brand-100: 234 234 236;
-  --color-brand-200: 212 212 216;
-  --color-brand-500: 63 63 70;
-  --color-brand-600: 24 24 27;
-  --color-brand-700: 9 9 11;
-  --color-brand-800: 9 9 11;
+  --color-brand-50: 242 242 247;
+  --color-brand-100: 229 229 234;
+  --color-brand-200: 209 209 214;
+  --color-brand-500: 72 72 74;
+  --color-brand-600: 29 29 31;
+  --color-brand-700: 0 0 0;
+  --color-brand-800: 0 0 0;
   --color-brand-foreground: 255 255 255;
 
-  --color-success: 21 128 61;
-  --color-success-bg: 240 253 244;
-  --color-warning: 180 83 9;
-  --color-warning-bg: 255 251 235;
-  --color-danger: 185 28 28;
-  --color-danger-bg: 254 242 242;
-  --color-info: 29 78 216;
-  --color-info-bg: 239 246 255;
+  --color-success: 36 138 61;
+  --color-success-bg: 236 250 240;
+  --color-warning: 201 52 0;
+  --color-warning-bg: 255 246 230;
+  --color-danger: 215 0 21;
+  --color-danger-bg: 255 240 239;
+  --color-info: 0 113 227;
+  --color-info-bg: 235 244 255;
 
-  --color-inverse: 24 24 27;
+  --color-inverse: 29 29 31;
   --color-inverse-fg: 255 255 255;
-  --color-ring: 59 130 246;
+  --color-accent: 0 122 255;         /* systemBlue */
+  --color-accent-fg: 255 255 255;
+  --color-ring: 0 122 255;
 
-  --tone-gray: 113 113 122;    --tone-gray-fg: 82 82 91;     --tone-gray-soft: 244 244 245;  --tone-gray-line: 228 228 231;
-  --tone-blue: 59 130 246;     --tone-blue-fg: 29 78 216;    --tone-blue-soft: 239 246 255;  --tone-blue-line: 207 225 252;
-  --tone-violet: 139 92 246;   --tone-violet-fg: 109 40 217; --tone-violet-soft: 245 243 255; --tone-violet-line: 224 216 253;
-  --tone-green: 22 163 74;     --tone-green-fg: 21 128 61;   --tone-green-soft: 240 253 244; --tone-green-line: 198 235 211;
-  --tone-amber: 245 158 11;    --tone-amber-fg: 180 83 9;    --tone-amber-soft: 255 251 235; --tone-amber-line: 247 224 172;
-  --tone-red: 220 38 38;       --tone-red-fg: 185 28 28;     --tone-red-soft: 254 242 242;   --tone-red-line: 249 207 207;
+  --tone-gray: 142 142 147;    --tone-gray-fg: 99 99 102;    --tone-gray-soft: 242 242 247;  --tone-gray-line: 229 229 234;
+  --tone-blue: 0 122 255;      --tone-blue-fg: 0 100 210;    --tone-blue-soft: 235 244 255;  --tone-blue-line: 204 226 255;
+  --tone-violet: 175 82 222;   --tone-violet-fg: 137 68 171; --tone-violet-soft: 248 240 253; --tone-violet-line: 233 212 246;
+  --tone-green: 52 199 89;     --tone-green-fg: 36 138 61;   --tone-green-soft: 236 250 240; --tone-green-line: 196 238 207;
+  --tone-amber: 255 149 0;     --tone-amber-fg: 201 52 0;    --tone-amber-soft: 255 246 230; --tone-amber-line: 255 222 173;
+  --tone-red: 255 59 48;       --tone-red-fg: 215 0 21;      --tone-red-soft: 255 240 239;   --tone-red-line: 255 208 205;
 
   --shadow-strength: 1;
-  --radius-input: 8px;
-  --radius-card: 10px;
-  --radius-sheet: 12px;
+  --radius-input: 10px;
+  --radius-card: 14px;
+  --radius-sheet: 18px;
 }
 
 html[data-app="panel"] .ui-light {
   color-scheme: light;
 }
 
-/* `.ui-dark` gives any region (the sidebar) the dark palette in both themes, so kit components inside it adapt. */
+/* `.ui-dark` gives any region the dark palette in both themes, so kit components inside it adapt. */
 html.dark[data-app="panel"],
 html[data-app="panel"] .ui-dark {
   color-scheme: dark;
-  --color-bg: 9 9 11;
-  --color-surface: 19 19 22;
-  --color-surface-alt: 27 27 31;
-  --color-surface-strong: 37 37 42;
-  --color-border: 38 38 43;
-  --color-border-strong: 56 56 63;
-  --color-text: 237 237 240;
-  --color-text-muted: 160 160 170;
-  --color-text-subtle: 112 112 122;
+  /* Apple dark: near-black canvas, #1C1C1E / #2C2C2E elevated surfaces. */
+  --color-bg: 0 0 0;
+  --color-surface: 28 28 30;         /* #1C1C1E */
+  --color-surface-alt: 44 44 46;     /* #2C2C2E */
+  --color-surface-strong: 58 58 60;  /* #3A3A3C */
+  --color-border: 44 44 46;
+  --color-border-strong: 72 72 74;
+  --color-text: 245 245 247;
+  --color-text-muted: 152 152 159;   /* #98989F */
+  --color-text-subtle: 110 110 115;
+  --color-sidebar: 22 22 24;
 
-  --color-brand-50: 27 27 31;
-  --color-brand-100: 37 37 42;
-  --color-brand-200: 56 56 63;
-  --color-brand-500: 160 160 170;
-  --color-brand-600: 63 63 70;
-  --color-brand-700: 82 82 91;
-  --color-brand-800: 237 237 240;
+  --color-brand-50: 44 44 46;
+  --color-brand-100: 58 58 60;
+  --color-brand-200: 72 72 74;
+  --color-brand-500: 152 152 159;
+  --color-brand-600: 72 72 74;
+  --color-brand-700: 99 99 102;
+  --color-brand-800: 245 245 247;
   --color-brand-foreground: 255 255 255;
 
-  --color-success: 74 222 128;
-  --color-success-bg: 18 40 27;
-  --color-warning: 251 191 36;
-  --color-warning-bg: 45 32 9;
-  --color-danger: 248 113 113;
-  --color-danger-bg: 52 18 18;
-  --color-info: 96 165 250;
-  --color-info-bg: 20 33 58;
+  --color-success: 48 209 88;
+  --color-success-bg: 16 40 24;
+  --color-warning: 255 159 10;
+  --color-warning-bg: 48 33 8;
+  --color-danger: 255 69 58;
+  --color-danger-bg: 56 18 16;
+  --color-info: 10 132 255;
+  --color-info-bg: 10 34 64;
 
-  --color-inverse: 237 237 240;
-  --color-inverse-fg: 17 17 19;
-  --color-ring: 96 165 250;
+  --color-inverse: 245 245 247;
+  --color-inverse-fg: 29 29 31;
+  --color-accent: 10 132 255;
+  --color-accent-fg: 255 255 255;
+  --color-ring: 10 132 255;
 
-  --tone-gray: 161 161 170;    --tone-gray-fg: 212 212 216;  --tone-gray-soft: 34 34 38;     --tone-gray-line: 50 50 56;
-  --tone-blue: 96 165 250;     --tone-blue-fg: 147 197 253;  --tone-blue-soft: 20 33 58;     --tone-blue-line: 30 55 100;
-  --tone-violet: 167 139 250;  --tone-violet-fg: 196 181 253; --tone-violet-soft: 33 26 58;  --tone-violet-line: 56 42 102;
-  --tone-green: 74 222 128;    --tone-green-fg: 134 239 172; --tone-green-soft: 18 40 27;    --tone-green-line: 27 72 44;
-  --tone-amber: 251 191 36;    --tone-amber-fg: 252 211 77;  --tone-amber-soft: 45 32 9;     --tone-amber-line: 88 61 14;
-  --tone-red: 248 113 113;     --tone-red-fg: 252 165 165;   --tone-red-soft: 52 18 18;      --tone-red-line: 98 30 30;
+  --tone-gray: 142 142 147;    --tone-gray-fg: 199 199 204;  --tone-gray-soft: 44 44 46;     --tone-gray-line: 58 58 60;
+  --tone-blue: 10 132 255;     --tone-blue-fg: 100 175 255;  --tone-blue-soft: 10 34 64;     --tone-blue-line: 20 58 108;
+  --tone-violet: 191 90 242;   --tone-violet-fg: 214 150 248; --tone-violet-soft: 42 22 56;  --tone-violet-line: 74 38 98;
+  --tone-green: 48 209 88;     --tone-green-fg: 110 226 140; --tone-green-soft: 16 40 24;    --tone-green-line: 26 72 40;
+  --tone-amber: 255 159 10;    --tone-amber-fg: 255 190 90;  --tone-amber-soft: 48 33 8;     --tone-amber-line: 92 62 14;
+  --tone-red: 255 69 58;       --tone-red-fg: 255 130 122;   --tone-red-soft: 56 18 16;      --tone-red-line: 100 30 26;
 
   --shadow-strength: 3;
 }

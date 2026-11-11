@@ -38,8 +38,8 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
   return (
     <article
       className={cn(
-        'group rounded-lg border bg-surface shadow-hairline transition-colors',
-        isFresh ? 'border-tone-blue-line ring-1 ring-tone-blue/25' : 'border-border hover:border-border-strong'
+        'group rounded-card border bg-surface shadow-apple transition-[border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:shadow-card',
+        isFresh ? 'border-tone-blue-line ring-2 ring-tone-blue/20' : 'border-border/70 hover:border-border-strong/70 dark:border-border'
       )}
     >
       <button
@@ -103,7 +103,7 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
         )}
 
         {!kitchen && needsVerification(order) && (
-          <div className="mt-2 flex items-center justify-between rounded-md bg-surface-alt px-2.5 py-1.5 text-xs">
+          <div className="mt-2 flex items-center justify-between rounded-lg bg-surface-alt px-2.5 py-1.5 text-xs">
             <span className="text-text-muted">UTR</span>
             <span className="font-mono tracking-wide text-text">{latestPayment(order)?.utr ?? '—'}</span>
           </div>

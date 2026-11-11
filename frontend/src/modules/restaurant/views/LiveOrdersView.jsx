@@ -9,6 +9,7 @@ import { useBoard, useOverview, useStaffCalls, useUpdateCall } from '../api/hook
 import { CALL_REASON_LABEL, isPaid, orderNo } from '../lib/order-flow';
 import { OrderCard, useNow } from '../components/OrderCard';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
+import { OpenComplaints } from './ReviewsView';
 import {
   Badge,
   Button,
@@ -88,6 +89,7 @@ export function LiveOrdersView() {
       </StatGroup>
 
       <OpenCalls now={now} />
+      <OpenComplaints className="mb-6" />
 
       {isLoading ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-5">

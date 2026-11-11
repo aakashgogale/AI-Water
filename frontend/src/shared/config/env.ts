@@ -36,6 +36,12 @@ export const env = {
     '',
   /** Canned demo data when the API is unreachable. Never enable in production. */
   ENABLE_DEMO_FALLBACK: !isProd && viteEnv.VITE_ENABLE_DEMO_FALLBACK === 'true',
+  /**
+   * Shows a "Demo payment" button on the diner's UPI step that submits a fake DEMO… reference instead of
+   * paying, so the full order flow (payment to verify -> new order -> kitchen) can be tested without money.
+   * Staff still verify it in the panel. Turn it off before real diners use the app.
+   */
+  ENABLE_DEMO_PAYMENTS: viteEnv.VITE_ENABLE_DEMO_PAYMENTS === 'true',
 };
 
 export default env;

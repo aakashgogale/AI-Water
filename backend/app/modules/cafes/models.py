@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Literal, Optional
@@ -52,6 +53,49 @@ class StorefrontConfig(BaseModel):
         raise ValueError("Banner link must start with https:// or be a page of the menu such as /user/menu")
 
 
+def _https_or_none(value: Optional[str]) -> Optional[str]:
+    value = (value or "").strip()
+    if not value:
+        return None
+    if not value.lower().startswith("https://"):
+        raise ValueError("Use the full link, starting with https://")
+    return value
+
+
+class FeedbackSettings(BaseModel):
+    """Rating asked from guests after their meal, and where happy guests are sent to review the restaurant."""
+    enabled: bool = True
+    # Ratings at or above this go on to the Google review link; below it stay private and alert the staff.
+    google_threshold: int = Field(default=4, ge=4, le=5)
+    google_review_url: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("google_review_url")
+    @classmethod
+    def _review_link(cls, value: Optional[str]) -> Optional[str]:
+        return _https_or_none(value)
+
+
+class DailyBriefSettings(BaseModel):
+    """The day's summary sent to the owner on WhatsApp."""
+    enabled: bool = False
+    whatsapp_number: Optional[str] = Field(default=None, max_length=20)
+    # IST hour. From noon on the summary covers that day; before noon it covers the day before.
+    send_hour: int = Field(default=23, ge=0, le=23)
+
+    @field_validator("whatsapp_number")
+    @classmethod
+    def _whatsapp_number(cls, value: Optional[str]) -> Optional[str]:
+        """Stored as country code + number digits ("919876543210"); a bare 10-digit number is taken as Indian."""
+        digits = re.sub(r"\D", "", value or "").lstrip("0")
+        if not digits:
+            return None
+        if len(digits) == 10:
+            digits = "91" + digits
+        if not 11 <= len(digits) <= 15:
+            raise ValueError("Enter a WhatsApp number with country code, for example +91 98765 43210")
+        return digits
+
+
 class CafeBase(BaseModel):
     name: str
     slug: str
@@ -84,6 +128,8 @@ class CafeBase(BaseModel):
     platform_is_active: Optional[bool] = True
     is_accepting_orders: bool = True
     storefront: StorefrontConfig = Field(default_factory=StorefrontConfig)
+    feedback_settings: FeedbackSettings = Field(default_factory=FeedbackSettings)
+    daily_brief: DailyBriefSettings = Field(default_factory=DailyBriefSettings)
 
 
 class CafeCreate(CafeBase):
@@ -111,6 +157,8 @@ class CafeUpdate(BaseModel):
     opening_time: Optional[str] = Field(default=None, max_length=20)
     closing_time: Optional[str] = Field(default=None, max_length=20)
     storefront: Optional[StorefrontConfig] = None
+    feedback_settings: Optional[FeedbackSettings] = None
+    daily_brief: Optional[DailyBriefSettings] = None
 
 
 class CafeResponse(CafeBase):

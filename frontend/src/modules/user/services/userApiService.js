@@ -68,6 +68,57 @@ export function trackVisit(type, { tableNumber } = {}) {
   }
 }
 
+// ----------------------------------------------------------------------------------------------- dish insights
+
+const DISH_FLUSH_MS = 4_000;
+const dishQueue = { view: new Set(), add: new Set() };
+let dishTimer = null;
+
+function flushDishEvents() {
+  dishTimer = null;
+  const slug = getActiveCafe();
+  const views = [...dishQueue.view];
+  const adds = [...dishQueue.add];
+  dishQueue.view.clear();
+  dishQueue.add.clear();
+  if (!slug || (!views.length && !adds.length)) return;
+  try {
+    const url = new URL(`${env.NEXT_PUBLIC_API_BASE_URL}/v1/public/dish-events`, window.location.origin);
+    // keepalive lets the last batch reach the server even while the tab is being closed.
+    fetch(url.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cafe_slug: slug, visitor_id: visitorId(), views: views.slice(0, 120), adds: adds.slice(0, 60) }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // never worth an error on the diner's screen
+  }
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => document.hidden && flushDishEvents());
+}
+
+/**
+ * Tells the restaurant's Dish insights that this guest saw a dish ("view": its card was on screen for about a
+ * second) or added it ("add"). Each dish counts once per step and day from this phone; reports go in batches.
+ */
+export function trackDish(type, itemId) {
+  try {
+    const slug = getActiveCafe();
+    if (!slug || !itemId || !dishQueue[type]) return;
+    const day = new Date().toISOString().slice(0, 10);
+    const key = `tgfh_dish:${slug}:${day}:${type}:${itemId}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    dishQueue[type].add(String(itemId));
+    if (!dishTimer) dishTimer = setTimeout(flushDishEvents, DISH_FLUSH_MS);
+  } catch {
+    // tracking is never worth an error on the diner's screen
+  }
+}
+
 export function getActiveCafe() {
   return activeCafe || storage.get(SHARED_STORAGE_KEYS.USER_SESSION, {})?.cafeId || null;
 }
@@ -403,6 +454,7 @@ function applyTracking(order, live) {
     paymentMethod: live.paymentMethod ?? order.paymentMethod,
     totalAmount: live.totalAmount,
     upi: live.upi || null, // whom to pay while a UPI order is unpaid; gone once a reference is sent
+    feedback: live.feedback ?? order.feedback ?? null,
     items: hasItems
       ? order.items
       : (live.items || []).map((i, idx) => ({ id: `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price })),
@@ -567,6 +619,7 @@ export const userApiService = {
       cafeName: data.cafeName,
       cafeSlug: slug,
       upi: data.upi || null,
+      feedback: data.feedback || null,
       createdAt: data.createdAt || new Date().toISOString(),
       // itemId: the dish, so "You ordered this before" suggestions can find it again.
       items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),
@@ -617,6 +670,34 @@ export const userApiService = {
       writeHistory(readHistory().map((o) => (live.has(o.id) ? applyTracking(o, live.get(o.id)) : o)));
     }
     return this.getOrderHistory();
+  },
+
+  /**
+   * The guest's rating of a served order. A low rating goes privately to the restaurant; a high one may come
+   * back with the restaurant's Google review link to offer.
+   */
+  async submitFeedback(order, { rating, tags = [], comment, likedItemIds = [], dislikedItemIds = [], wantsManager = false }) {
+    const res = await request(`/v1/public/orders/${order.id}/feedback`, {
+      method: 'POST',
+      body: {
+        token: order.trackingToken,
+        rating,
+        tags,
+        comment: comment?.trim() || undefined,
+        liked_item_ids: likedItemIds,
+        disliked_item_ids: dislikedItemIds,
+        wants_manager: wantsManager,
+      },
+    });
+    writeHistory(
+      readHistory().map((o) => (o.id === order.id ? { ...o, feedback: { ...(o.feedback || {}), canRate: false, rating } } : o)),
+    );
+    return res;
+  },
+
+  /** Counts that the guest opened the Google review page (best effort). */
+  googleReviewOpened(order) {
+    request(`/v1/public/orders/${order.id}/feedback/google-click`, { method: 'POST', body: { token: order.trackingToken } }).catch(() => {});
   },
 
   /** Diner paid by UPI after ordering and reports the reference so staff can verify it. */

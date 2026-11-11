@@ -22,6 +22,13 @@ export const panelKeys = {
   report: (from, to) => ['panel', 'report', from, to],
   customers: (q, consentOnly) => ['panel', 'customers', q, consentOnly],
   staff: ['panel', 'staff'],
+  feedback: ['panel', 'feedback'],
+  feedbackSummary: (days) => ['panel', 'feedback', 'summary', days],
+  feedbackList: (status, days) => ['panel', 'feedback', 'list', status, days],
+  openComplaints: ['panel', 'feedback', 'list', 'open', 0],
+  dishInsights: (days) => ['panel', 'dish-insights', days],
+  brief: (date) => ['panel', 'brief', date ?? 'today'],
+  briefHistory: (days) => ['panel', 'brief-history', days],
 };
 
 const enabled = () => Boolean(usePanelAuth.getState().session);
@@ -137,6 +144,67 @@ export function useGrowth() {
   });
 }
 
+// ------------------------------------------------------------------ Guest reviews, dish insights, daily report
+
+export function useFeedbackSummary(days) {
+  return useQuery({
+    queryKey: panelKeys.feedbackSummary(days),
+    queryFn: () => panelFetch('/v1/feedback/summary', { query: { days } }),
+    enabled: enabled(),
+    placeholderData: (prev) => prev,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useFeedbackList(status, days) {
+  return useQuery({
+    queryKey: panelKeys.feedbackList(status, days),
+    queryFn: () => panelFetch('/v1/feedback', { query: { status, days } }),
+    enabled: enabled(),
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Complaints nobody has closed yet, for the sidebar count and the Live orders banner. */
+export function useOpenComplaints() {
+  return useQuery({
+    queryKey: panelKeys.openComplaints,
+    queryFn: () => panelFetch('/v1/feedback', { query: { status: 'open' } }),
+    enabled: enabled(),
+    staleTime: 5_000,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDishInsights(days) {
+  return useQuery({
+    queryKey: panelKeys.dishInsights(days),
+    queryFn: () => panelFetch('/v1/growth/dishes', { query: { days } }),
+    enabled: enabled(),
+    placeholderData: (prev) => prev,
+    refetchInterval: 5 * 60_000,
+  });
+}
+
+export function useDailyBrief(date) {
+  return useQuery({
+    queryKey: panelKeys.brief(date),
+    queryFn: () => panelFetch('/v1/briefs/daily', { query: { date } }),
+    enabled: enabled(),
+    placeholderData: (prev) => prev,
+    refetchInterval: date ? false : 60_000,
+  });
+}
+
+export function useBriefHistory(days = 14) {
+  return useQuery({
+    queryKey: panelKeys.briefHistory(days),
+    queryFn: () => panelFetch('/v1/briefs/history', { query: { days } }),
+    enabled: enabled(),
+    refetchInterval: 5 * 60_000,
+  });
+}
+
 export function useCustomers(q, consentOnly) {
   return useQuery({
     queryKey: panelKeys.customers(q, consentOnly),
@@ -215,6 +283,23 @@ export function useClearBaseline() {
   return usePanelMutation(() => panelFetch('/v1/growth/baseline', { method: 'DELETE' }), {
     invalidate: [panelKeys.growth],
     success: 'Removed your earlier figures.',
+  });
+}
+
+export function useFeedbackAction() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/feedback/${v.id}/action`, { method: 'POST', body: { action: v.action, note: v.note } }),
+    {
+      invalidate: [panelKeys.feedback, ['panel', 'brief']],
+      success: (_, v) => ({ acknowledge: 'Marked as on your way', resolve: 'Complaint closed', reopen: 'Complaint reopened' })[v.action],
+    }
+  );
+}
+
+export function useSendBrief() {
+  return usePanelMutation((v) => panelFetch('/v1/briefs/daily/send', { method: 'POST', query: { date: v?.date } }), {
+    invalidate: [['panel', 'brief'], ['panel', 'brief-history']],
+    success: 'Sent to your WhatsApp',
   });
 }
 

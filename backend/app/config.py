@@ -104,6 +104,19 @@ class Settings(BaseSettings):
     R2_PUBLIC_BUCKET: str = "cafe-public-assets"
     R2_PUBLIC_URL_BASE: Optional[str] = None
 
+    # WhatsApp Cloud API (Meta) for the owner's daily summary. Business-started messages must use a template
+    # that Meta has approved; see .env.example for the template body this sends.
+    WHATSAPP_TOKEN: Optional[str] = None
+    WHATSAPP_PHONE_NUMBER_ID: Optional[str] = None
+    WHATSAPP_BRIEF_TEMPLATE: str = "daily_brief"
+    WHATSAPP_TEMPLATE_LANG: str = "en"
+    WHATSAPP_API_VERSION: str = "v21.0"
+    DAILY_BRIEF_SCHEDULER_ENABLED: bool = True
+
+    @property
+    def whatsapp_configured(self) -> bool:
+        return bool((self.WHATSAPP_TOKEN or "").strip() and (self.WHATSAPP_PHONE_NUMBER_ID or "").strip())
+
     @property
     def ai_configured(self) -> bool:
         """The AI waiter needs a provider key; without one every chat turn would fail upstream."""

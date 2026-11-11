@@ -129,6 +129,16 @@ INDEX_SPECS: List[IndexSpec] = [
     ("diner_events", [("cafe_id", 1), ("created_at", -1)], {}),
     ("diner_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
     ("orders", [("cafe_id", 1), ("customer_phone", 1), ("created_at", 1)], {}),
+    # Guest feedback: one rating per order.
+    ("feedback", [("order_id", 1)], {"unique": True}),
+    ("feedback", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("feedback", [("cafe_id", 1), ("status", 1), ("created_at", -1)], {}),
+    # Dish insights: one record per guest, dish, step and IST day; kept a little over a year.
+    ("dish_events", [("cafe_id", 1), ("item_id", 1), ("type", 1), ("visitor_id", 1), ("day", 1)], {"unique": True}),
+    ("dish_events", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("dish_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
+    # Daily summary deliveries: one per restaurant and day, claimed before sending.
+    ("brief_deliveries", [("cafe_id", 1), ("date", 1)], {"unique": True}),
 ]
 
 

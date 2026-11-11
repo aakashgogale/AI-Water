@@ -4,6 +4,7 @@ import {
   SESSION_STARTED_EVENT,
   getTableSession,
   mapCart,
+  trackDish,
   trackVisit,
   userApiService,
 } from '../services/userApiService';
@@ -89,6 +90,7 @@ export function UserCartProvider({ children }) {
     // "suggestion" when added from the cart's "Complete your meal" row (the restaurant's Growth report).
     const source = product.source === 'suggestion' ? 'suggestion' : undefined;
     trackVisit('add_to_cart');
+    trackDish('add', itemId);
     update((c) => {
       const existing = plainLine(c.lines, itemId, variantId);
       const lines = existing

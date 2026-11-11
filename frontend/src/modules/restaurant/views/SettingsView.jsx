@@ -38,6 +38,11 @@ function formFromCafe(cafe) {
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
     tax_config: { ...cafe.tax_config, gstin: cafe.tax_config.gstin ?? "" },
+    feedback_settings: {
+      enabled: cafe.feedback_settings?.enabled ?? true,
+      google_threshold: cafe.feedback_settings?.google_threshold ?? 4,
+      google_review_url: cafe.feedback_settings?.google_review_url ?? "",
+    },
   };
 }
 
@@ -50,6 +55,7 @@ function normalise(form) {
     out[k] = (form[k] ?? "").trim() || null;
   });
   out.tax_config = { ...form.tax_config, gstin: form.tax_config.gstin?.trim() || null };
+  out.feedback_settings = { ...form.feedback_settings, google_review_url: form.feedback_settings.google_review_url.trim() || null };
   return out;
 }
 
@@ -95,6 +101,9 @@ function SettingsForm({ cafe }) {
     else set("cuisine", value);
   };
   const setTax = (patch) => setForm((f) => ({ ...f, tax_config: { ...f.tax_config, ...patch } }));
+  const setFeedback = (patch) => setForm((f) => ({ ...f, feedback_settings: { ...f.feedback_settings, ...patch } }));
+  const reviewUrl = form.feedback_settings.google_review_url.trim();
+  const reviewUrlValid = !reviewUrl || /^https://S+$/i.test(reviewUrl);
 
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   const upiValid = /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
@@ -102,7 +111,7 @@ function SettingsForm({ cafe }) {
 
   const handleSave = (e) => {
     e.preventDefault();
-    if (!upiValid || !nameValid) return;
+    if (!upiValid || !nameValid || !reviewUrlValid) return;
     const patch = changedFields(form, baseline);
     if (!Object.keys(patch).length) return;
     update.mutate(
@@ -120,7 +129,7 @@ function SettingsForm({ cafe }) {
     <form onSubmit={handleSave} className="pb-24">
       <PageHeader
         title="Settings"
-        description="How your restaurant appears on bills, how diners pay, tax on bills and how the AI waiter suggests dishes."
+        description="How your restaurant appears on bills, how diners pay, tax on bills, guest ratings and how the AI waiter suggests dishes."
         meta={!dirty && savedAt ? <span className="text-xs text-tone-green-fg">Saved</span> : null}
       />
 
@@ -292,6 +301,45 @@ function SettingsForm({ cafe }) {
         </Card>
 
         <Card>
+          <CardHeader
+            title="Guest ratings"
+            description="Guests rate their meal from their phone once it is served. You see every rating under Guest reviews."
+          />
+          <div className="divide-y divide-border px-5">
+            <FormSection title="Ask for a rating" description="Low ratings (3★ or less) ring the panel at once so you can fix it at the table. Guests never see them.">
+              <ToggleRow label="Ask guests to rate their meal" checked={form.feedback_settings.enabled} onChange={(v) => setFeedback({ enabled: v })} />
+            </FormSection>
+            {form.feedback_settings.enabled && (
+              <FormSection
+                title="Google reviews"
+                description="Happy guests are asked to post the same rating on Google. Unhappy ones are not, so your Google rating only gains."
+              >
+                <TextField
+                  label="Your Google review link"
+                  optional
+                  maxLength={500}
+                  value={form.feedback_settings.google_review_url}
+                  onChange={(e) => setFeedback({ google_review_url: e.target.value })}
+                  placeholder="https://g.page/r/XXXXXXXX/review"
+                  error={!reviewUrlValid ? "Paste the full link, starting with https://" : undefined}
+                  hint="In Google Business Profile, open “Ask for reviews” and copy the link."
+                />
+                <ChoiceGroup
+                  name="google_threshold"
+                  value={String(form.feedback_settings.google_threshold)}
+                  onChange={(v) => setFeedback({ google_threshold: Number(v) })}
+                  options={[
+                    { id: "4", label: "4★ and 5★", desc: "More guests reach Google" },
+                    { id: "5", label: "Only 5★", desc: "Only your happiest guests" },
+                  ]}
+                  columns={2}
+                />
+              </FormSection>
+            )}
+          </div>
+        </Card>
+
+        <Card>
           <CardHeader title="AI waiter" description="How readily the AI waiter suggests extra dishes and deals." />
           <div className="divide-y divide-border px-5">
             <FormSection title="Suggestions" description="The platform can switch suggestions off for every restaurant, which overrides this.">
@@ -309,7 +357,7 @@ function SettingsForm({ cafe }) {
               <Button onClick={() => setForm(baseline)} disabled={update.isPending}>
                 Discard
               </Button>
-              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !nameValid}>
+              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !nameValid || !reviewUrlValid}>
                 Save changes
               </Button>
             </div>

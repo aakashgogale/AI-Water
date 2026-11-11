@@ -44,7 +44,7 @@ export function KitchenView() {
     setSoundEnabled(next);
     if (next) {
       unlockAudio();
-      playAlert('order');
+      playAlert('preview');
     }
   };
 

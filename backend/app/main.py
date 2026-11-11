@@ -14,6 +14,9 @@ from app.modules.admin.panel_router import router as admin_panel_router
 from app.modules.admin.router import router as admin_router
 from app.modules.ai_waiter.router import router as ai_waiter_router
 from app.modules.auth_tenancy.router import router as auth_router
+from app.modules.briefs.router import router as briefs_router
+from app.modules.briefs.scheduler import run_brief_scheduler
+from app.modules.feedback.router import router as feedback_router
 from app.modules.growth.router import router as growth_router
 from app.modules.bills.router import router as bills_router
 from app.modules.cafes.router import router as cafes_router
@@ -45,6 +48,7 @@ async def lifespan(app: FastAPI):
     background = [
         asyncio.create_task(run_sweeper(db), name="unpaid-order-sweeper"),
         asyncio.create_task(get_ws_hub().tail_event_store(db), name="realtime-event-tail"),
+        asyncio.create_task(run_brief_scheduler(db), name="daily-summary-scheduler"),
     ]
     try:
         yield
@@ -133,5 +137,7 @@ app.include_router(staff_calls_router)
 app.include_router(public_staff_calls_router)
 app.include_router(uploads_router)
 app.include_router(growth_router)
+app.include_router(feedback_router)
+app.include_router(briefs_router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")

@@ -28,6 +28,7 @@ async function fetchStaffTicket() {
 
 const ORDER_EVENTS = new Set(['order.created', 'order.status_changed', 'payment.submitted', 'payment.approved', 'payment.rejected']);
 const CALL_EVENTS = new Set(['staff.called', 'staff_call.updated']);
+const FEEDBACK_EVENTS = new Set(['feedback.created', 'feedback.updated']);
 
 /**
  * One staff socket for the whole panel. Every backend event refreshes the affected
@@ -85,6 +86,11 @@ export function PanelRealtimeProvider({ children }) {
         qc.invalidateQueries({ queryKey: panelKeys.overview });
         qc.invalidateQueries({ queryKey: panelKeys.tablesLive });
       }
+      if (FEEDBACK_EVENTS.has(type)) {
+        qc.invalidateQueries({ queryKey: panelKeys.feedback });
+        qc.invalidateQueries({ queryKey: ['panel', 'brief'] });
+        qc.invalidateQueries({ queryKey: ['panel', 'brief-history'] });
+      }
       if (replay) return;
 
       const table = data?.table_number ? `Table ${data.table_number}` : 'A table';
@@ -96,6 +102,11 @@ export function PanelRealtimeProvider({ children }) {
       } else if (type === 'staff.called') {
         const reason = CALL_REASON_LABEL[data?.reason ?? 'other'] ?? 'Assistance';
         alert('call', table, reason, 'warning');
+      } else if (type === 'feedback.created' && data?.sentiment === 'negative') {
+        const who = data?.wants_manager ? ' · wants the manager' : '';
+        alert('complaint', `${table} is unhappy`, `Rated ${data?.rating}★${who}`, 'danger');
+      } else if (type === 'feedback.created' && data?.rating >= 4) {
+        toast(`${table} rated their meal ${data.rating}★`, 'success', 4000);
       } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
         toast(`${table}: unpaid order expired`, 'default', 5000);
       }

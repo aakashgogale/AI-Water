@@ -1,9 +1,44 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Minus, X } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
-import { foodTypeOf } from '../services/userApiService';
+import { foodTypeOf, trackDish } from '../services/userApiService';
+import { useUserSession } from '../context/UserSessionContext';
+
+const SEEN_AFTER_MS = 900;
+
+/** Reports the dish as seen once its card has been mostly on screen for about a second (not while scrolling past). */
+function useDishSeen(itemId) {
+  const ref = useRef(null);
+  const { session } = useUserSession();
+  const preview = Boolean(session?.isPreview);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !itemId || preview || typeof IntersectionObserver === 'undefined') return undefined;
+    let timer = null;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          timer = timer || setTimeout(() => {
+            trackDish('view', itemId);
+            observer.disconnect();
+          }, SEEN_AFTER_MS);
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { threshold: 0.6 },
+    );
+    observer.observe(el);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [itemId, preview]);
+  return ref;
+}
 
 const FOOD_MARK = {
   veg: { label: 'Veg', box: 'border-emerald-600 bg-emerald-50', dot: 'bg-emerald-600' },
@@ -137,8 +172,9 @@ export function DishAddButton({ item, compact = false, source }) {
 }
 
 export function FoodCard({ item }) {
+  const seenRef = useDishSeen(item.id);
   return (
-    <div className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all">
+    <div ref={seenRef} className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all">
       {/* Food Visual Thumbnail */}
       <div className="flex items-center gap-3.5 min-w-0 flex-1">
         <FoodImage

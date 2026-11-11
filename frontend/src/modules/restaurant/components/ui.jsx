@@ -29,24 +29,24 @@ export function usePanelScope() {
 // ----------------------------------------------------------------------------- buttons
 
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap font-medium transition-colors select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap font-medium tracking-[-0.01em] transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out select-none active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
-        primary: 'bg-inverse text-inverse-fg hover:bg-inverse/85 shadow-hairline',
-        secondary: 'bg-surface text-text border border-border hover:bg-surface-alt hover:border-border-strong shadow-hairline',
-        ghost: 'text-text-muted hover:text-text hover:bg-surface-alt',
-        danger: 'bg-tone-red text-white hover:bg-tone-red/90 shadow-hairline',
+        primary: 'bg-accent text-accent-fg hover:bg-accent/90 shadow-[0_1px_2px_rgb(0_0_0/0.12),inset_0_0.5px_0_rgb(255_255_255/0.18)]',
+        secondary: 'bg-surface text-text border border-border-strong/70 hover:bg-surface-alt shadow-[0_0.5px_1.5px_rgb(0_0_0/0.06)] dark:bg-surface-alt dark:border-border-strong/50 dark:hover:bg-surface-strong',
+        ghost: 'text-text-muted hover:text-text hover:bg-text/[0.06]',
+        danger: 'bg-tone-red text-white hover:bg-tone-red/90 shadow-[0_1px_2px_rgb(0_0_0/0.12)]',
         'danger-ghost': 'text-tone-red-fg hover:bg-tone-red-soft',
-        success: 'bg-tone-green text-white hover:bg-tone-green/90 shadow-hairline dark:text-black',
+        success: 'bg-tone-green text-white hover:bg-tone-green/90 shadow-[0_1px_2px_rgb(0_0_0/0.12)]',
       },
       size: {
-        sm: 'h-7 px-2.5 text-[13px] rounded-md [&_svg]:size-3.5',
-        md: 'h-8 px-3 text-[13px] rounded-md [&_svg]:size-4',
-        lg: 'h-9 px-3.5 text-sm rounded-lg [&_svg]:size-4',
-        xl: 'h-11 px-4 text-[15px] rounded-lg [&_svg]:size-[18px]',
-        'icon-sm': 'size-7 rounded-md [&_svg]:size-4',
-        icon: 'size-8 rounded-md [&_svg]:size-4',
+        sm: 'h-7 px-2.5 text-[13px] rounded-[8px] [&_svg]:size-3.5',
+        md: 'h-8 px-3.5 text-[13px] rounded-[9px] [&_svg]:size-4',
+        lg: 'h-9 px-4 text-sm rounded-[10px] [&_svg]:size-4',
+        xl: 'h-11 px-5 text-[15px] rounded-xl [&_svg]:size-[18px]',
+        'icon-sm': 'size-7 rounded-[8px] [&_svg]:size-4',
+        icon: 'size-8 rounded-[9px] [&_svg]:size-4',
       },
       fullWidth: { true: 'w-full' },
     },
@@ -120,6 +120,16 @@ const TONE_CLASSES = {
   red: 'bg-tone-red-soft text-tone-red-fg border-tone-red-line',
 };
 
+/** Badges are soft filled pills (no outline), like iOS status labels. */
+const BADGE_CLASSES = {
+  gray: 'bg-tone-gray-soft text-tone-gray-fg',
+  blue: 'bg-tone-blue-soft text-tone-blue-fg',
+  violet: 'bg-tone-violet-soft text-tone-violet-fg',
+  green: 'bg-tone-green-soft text-tone-green-fg',
+  amber: 'bg-tone-amber-soft text-tone-amber-fg',
+  red: 'bg-tone-red-soft text-tone-red-fg',
+};
+
 const DOT_CLASSES = {
   gray: 'bg-tone-gray',
   blue: 'bg-tone-blue',
@@ -146,8 +156,8 @@ export function Badge({ tone = 'gray', dot, className, children, ...props }) {
   return (
     <span
       className={cn(
-        'inline-flex h-[22px] items-center gap-1.5 rounded-md border px-2 text-xs font-medium whitespace-nowrap',
-        TONE_CLASSES[t],
+        'inline-flex h-[22px] items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap',
+        BADGE_CLASSES[t],
         className
       )}
       {...props}
@@ -172,7 +182,7 @@ export function Kbd({ children, className }) {
   return (
     <kbd
       className={cn(
-        'inline-flex h-5 min-w-5 items-center justify-center rounded border border-border bg-surface px-1 font-sans text-[11px] font-medium text-text-subtle',
+        'inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-border bg-surface-alt px-1.5 font-sans text-[11px] font-medium text-text-subtle',
         className
       )}
     >
@@ -186,13 +196,13 @@ export function Kbd({ children, className }) {
 export function PageHeader({ title, subtitle, description, actions, meta, className }) {
   const sub = description ?? subtitle;
   return (
-    <div className={cn('mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3', className)}>
+    <div className={cn('mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-3', className)}>
       <div className="min-w-0">
         <div className="flex items-center gap-2.5">
-          <h1 className="truncate text-xl font-semibold leading-7 tracking-[-0.015em] text-text">{title}</h1>
+          <h1 className="truncate text-[26px] font-bold leading-8 tracking-[-0.025em] text-text">{title}</h1>
           {meta}
         </div>
-        {sub && <p className="mt-0.5 max-w-2xl text-[13px] leading-5 text-text-muted">{sub}</p>}
+        {sub && <p className="mt-1 max-w-2xl text-[14px] leading-5 text-text-muted">{sub}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -201,7 +211,7 @@ export function PageHeader({ title, subtitle, description, actions, meta, classN
 
 export function Card({ className, children, as: Tag = 'div', ...props }) {
   return (
-    <Tag className={cn('rounded-card border border-border bg-surface shadow-hairline', className)} {...props}>
+    <Tag className={cn('rounded-card border border-border/70 bg-surface shadow-apple dark:border-border', className)} {...props}>
       {children}
     </Tag>
   );
@@ -209,9 +219,9 @@ export function Card({ className, children, as: Tag = 'div', ...props }) {
 
 export function CardHeader({ title, description, actions, className, children }) {
   return (
-    <div className={cn('flex items-start justify-between gap-4 border-b border-border px-4 py-3', className)}>
+    <div className={cn('flex items-start justify-between gap-4 border-b border-border/80 px-5 py-3.5', className)}>
       <div className="min-w-0">
-        {title && <h2 className="text-sm font-semibold text-text">{title}</h2>}
+        {title && <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h2>}
         {description && <p className="mt-0.5 text-[13px] text-text-muted">{description}</p>}
         {children}
       </div>
@@ -221,12 +231,12 @@ export function CardHeader({ title, description, actions, className, children })
 }
 
 export function CardBody({ className, children }) {
-  return <div className={cn('p-4', className)}>{children}</div>;
+  return <div className={cn('p-5', className)}>{children}</div>;
 }
 
 export function CardFooter({ className, children }) {
   return (
-    <div className={cn('flex items-center justify-end gap-2 border-t border-border bg-surface-alt/50 px-4 py-3 rounded-b-card', className)}>
+    <div className={cn('flex items-center justify-end gap-2 border-t border-border/80 bg-surface-alt/40 px-5 py-3 rounded-b-card', className)}>
       {children}
     </div>
   );
@@ -237,7 +247,7 @@ export function FormSection({ title, description, children, className }) {
   return (
     <section className={cn('grid gap-x-10 gap-y-4 py-6 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]', className)}>
       <div>
-        <h3 className="text-sm font-semibold text-text">{title}</h3>
+        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
         {description && <p className="mt-1 text-[13px] leading-5 text-text-muted">{description}</p>}
       </div>
       <div className="min-w-0 space-y-4">{children}</div>
@@ -269,7 +279,7 @@ export function StatGroup({ className, children }) {
     // 1px gaps over a border-coloured background draw the dividers at any column count.
     <div
       className={cn(
-        'grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border bg-border shadow-hairline',
+        'grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border/70 bg-border/70 shadow-apple dark:border-border dark:bg-border',
         count >= 4 ? 'lg:grid-cols-4' : count === 3 ? 'lg:grid-cols-3' : '',
         className
       )}
@@ -281,13 +291,13 @@ export function StatGroup({ className, children }) {
 
 export function Stat({ label, value, sub, tone, className }) {
   return (
-    <div className={cn('min-w-0 bg-surface px-4 py-3.5', className)}>
+    <div className={cn('min-w-0 bg-surface px-5 py-4', className)}>
       <p className="flex items-center gap-1.5 text-[13px] font-medium text-text-muted">
-        {tone && <Dot tone={tone} />}
+        {tone && <Dot tone={tone} className="size-2" />}
         <span className="truncate">{label}</span>
       </p>
-      <p className="mt-1 truncate text-[22px] font-semibold leading-7 tracking-[-0.02em] text-text tabular-nums">{value}</p>
-      {sub && <p className="mt-0.5 truncate text-xs text-text-subtle">{sub}</p>}
+      <p className="mt-1.5 truncate text-[28px] font-semibold leading-8 tracking-[-0.03em] text-text tabular-nums">{value}</p>
+      {sub && <p className="mt-1 truncate text-xs text-text-subtle">{sub}</p>}
     </div>
   );
 }
@@ -307,7 +317,7 @@ export function Segmented({ value, onChange, options, size = 'md', className, la
     <div
       role="tablist"
       aria-label={label}
-      className={cn('inline-flex items-center gap-0.5 rounded-lg border border-border bg-surface-alt p-0.5', className)}
+      className={cn('inline-flex items-center gap-0.5 rounded-[10px] bg-text/[0.06] p-[3px] dark:bg-surface-alt', className)}
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -320,9 +330,9 @@ export function Segmented({ value, onChange, options, size = 'md', className, la
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 font-medium transition-colors [&_svg]:size-3.5',
+              'inline-flex items-center gap-1.5 rounded-[7px] px-3 font-medium transition-all duration-200 ease-out [&_svg]:size-3.5',
               size === 'sm' ? 'h-6 text-xs' : 'h-7 text-[13px]',
-              active ? 'bg-surface text-text shadow-hairline ring-1 ring-border' : 'text-text-muted hover:text-text'
+              active ? 'bg-surface text-text shadow-thumb dark:bg-surface-strong' : 'text-text-muted hover:text-text'
             )}
           >
             {Icon && <Icon />}
@@ -342,9 +352,9 @@ export function ChipToggle({ active, onClick, children, className }) {
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-[13px] font-medium transition-colors',
+        'inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-all duration-150 active:scale-[0.97]',
         active
-          ? 'border-transparent bg-inverse text-inverse-fg'
+          ? 'border-transparent bg-inverse text-inverse-fg shadow-[0_1px_2px_rgb(0_0_0/0.12)]'
           : 'border-border bg-surface text-text-muted hover:border-border-strong hover:text-text',
         className
       )}
@@ -365,17 +375,16 @@ export function Toggle({ checked, onChange, disabled, label, size = 'md', classN
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={cn(
-        'relative inline-flex shrink-0 items-center rounded-full transition-colors disabled:opacity-50',
-        sm ? 'h-4 w-7' : 'h-5 w-9',
-        checked ? 'bg-inverse' : 'bg-border-strong',
+        'relative inline-flex shrink-0 items-center rounded-full transition-colors duration-200 ease-out disabled:opacity-50',
+        sm ? 'h-[18px] w-[30px]' : 'h-6 w-10',
+        checked ? 'bg-tone-green' : 'bg-text/[0.14] dark:bg-surface-strong',
         className
       )}
     >
       <span
         className={cn(
-          'inline-block rounded-full shadow-[0_1px_2px_rgb(0_0_0/0.2)] transition-transform',
-          sm ? 'size-3' : 'size-4',
-          checked ? 'bg-inverse-fg' : 'bg-white dark:bg-text-muted',
+          'inline-block rounded-full bg-white shadow-[0_2px_4px_rgb(0_0_0/0.18),0_0_0_0.5px_rgb(0_0_0/0.04)] transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)]',
+          sm ? 'size-[14px]' : 'size-5',
           checked ? (sm ? 'translate-x-[14px]' : 'translate-x-[18px]') : 'translate-x-0.5'
         )}
       />
@@ -388,7 +397,7 @@ export { Toggle as Switch };
 // ----------------------------------------------------------------------------- form fields
 
 const controlBase =
-  'w-full rounded-input border border-border bg-surface text-sm text-text placeholder:text-text-subtle transition-colors hover:border-border-strong focus:border-ring/60 focus:outline-none focus:ring-[3px] focus:ring-ring/15 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-subtle aria-[invalid=true]:border-tone-red/60';
+  'w-full rounded-input border border-border-strong/60 bg-surface text-sm text-text shadow-[0_0.5px_1px_rgb(0_0_0/0.04)] placeholder:text-text-subtle transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus:border-ring focus:outline-none focus:ring-4 focus:ring-ring/20 disabled:cursor-not-allowed disabled:bg-surface-alt disabled:text-text-subtle aria-[invalid=true]:border-tone-red/60 dark:bg-surface-alt dark:border-border-strong/50';
 
 export function FieldLabel({ children, htmlFor, optional, className }) {
   return (
@@ -482,7 +491,7 @@ export function Table({ className, children }) {
 }
 
 export function THead({ children }) {
-  return <thead className="[&_th]:bg-surface-alt/60">{children}</thead>;
+  return <thead className="[&_th]:bg-surface-alt/50">{children}</thead>;
 }
 
 export function TBody({ children }) {
@@ -493,7 +502,7 @@ export function TR({ className, onClick, children }) {
   return (
     <tr
       onClick={onClick}
-      className={cn('transition-colors hover:bg-surface-alt/50', onClick && 'cursor-pointer', className)}
+      className={cn('transition-colors hover:bg-surface-alt/60', onClick && 'cursor-pointer active:bg-surface-alt', className)}
     >
       {children}
     </tr>
@@ -504,7 +513,7 @@ export function TH({ className, align = 'left', children }) {
   return (
     <th
       className={cn(
-        'h-9 whitespace-nowrap border-b border-border px-4 text-xs font-medium text-text-muted first:pl-4',
+        'h-9 whitespace-nowrap border-b border-border/80 px-4 text-xs font-medium text-text-subtle first:pl-5',
         align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left',
         className
       )}
@@ -518,7 +527,7 @@ export function TD({ className, align = 'left', children, ...props }) {
   return (
     <td
       className={cn(
-        'border-b border-border px-4 py-2.5 align-middle text-text',
+        'border-b border-border/70 px-4 py-3 align-middle text-text first:pl-5',
         align === 'right' ? 'text-right tabular-nums' : align === 'center' ? 'text-center' : 'text-left',
         className
       )}
@@ -532,20 +541,20 @@ export function TD({ className, align = 'left', children, ...props }) {
 // ----------------------------------------------------------------------------- feedback
 
 export function Skeleton({ className }) {
-  return <div className={cn('animate-pulse rounded-md bg-surface-strong/70', className)} />;
+  return <div className={cn('animate-pulse rounded-lg bg-surface-strong/60', className)} />;
 }
 
 export function EmptyState({ icon, title, body, description, action, bare, className }) {
   const text = description ?? body;
   const content = (
-    <div className={cn('flex flex-col items-center justify-center px-6 py-14 text-center', bare && className)}>
+    <div className={cn('flex flex-col items-center justify-center px-6 py-16 text-center', bare && className)}>
       {icon && (
-        <div className="mb-4 flex size-10 items-center justify-center rounded-lg border border-border bg-surface text-text-subtle shadow-hairline [&_svg]:size-5">
+        <div className="mb-4 flex size-14 items-center justify-center rounded-[16px] bg-surface-alt text-text-subtle [&_svg]:size-6 [&_svg]:stroke-[1.75]">
           {icon}
         </div>
       )}
-      <p className="text-sm font-semibold text-text">{title}</p>
-      {text && <p className="mt-1 max-w-sm text-[13px] leading-5 text-text-muted">{text}</p>}
+      <p className="text-[17px] font-semibold tracking-[-0.015em] text-text">{title}</p>
+      {text && <p className="mt-1.5 max-w-sm text-[14px] leading-5 text-text-muted">{text}</p>}
       {action && <div className="mt-5 flex items-center gap-2">{action}</div>}
     </div>
   );
@@ -586,7 +595,11 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="fixed inset-0 bg-black/25 dark:bg-black/60" onClick={() => onOpenChange(false)} aria-hidden="true" />
+      <div
+        className="fixed inset-0 animate-overlay-in bg-black/20 backdrop-blur-[2px] dark:bg-black/55"
+        onClick={() => onOpenChange(false)}
+        aria-hidden="true"
+      />
       <div
         ref={panelRef}
         role="dialog"
@@ -594,21 +607,26 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
         aria-label={typeof title === 'string' ? title : undefined}
         tabIndex={-1}
         className={cn(
-          'relative z-50 flex h-dvh w-full flex-col border-l border-border bg-surface shadow-pop outline-none',
+          'relative z-50 flex h-dvh w-full animate-sheet-in flex-col overflow-hidden bg-surface shadow-pop outline-none sm:m-2 sm:h-[calc(100dvh-1rem)] sm:rounded-sheet sm:border sm:border-border/70',
           wide ? 'sm:max-w-[720px]' : 'sm:max-w-[480px]'
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-border/80 px-6 py-4">
           <div className="min-w-0">
-            <h2 className="text-base font-semibold leading-6 text-text">{title}</h2>
+            <h2 className="text-[17px] font-semibold leading-6 tracking-[-0.015em] text-text">{title}</h2>
             {description && <div className="mt-0.5 text-[13px] text-text-muted">{description}</div>}
           </div>
-          <IconButton label="Close" size="icon-sm" onClick={() => onOpenChange(false)} className="-mr-1.5">
+          <IconButton
+            label="Close"
+            size="icon-sm"
+            onClick={() => onOpenChange(false)}
+            className="-mr-1 rounded-full bg-text/[0.06] text-text-muted hover:bg-text/[0.1] [&_svg]:size-3.5"
+          >
             <X />
           </IconButton>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-border bg-surface-alt/50 px-5 py-3">{footer}</div>}
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        {footer && <div className="flex items-center justify-end gap-2 border-t border-border/80 bg-surface-alt/40 px-6 py-3">{footer}</div>}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, FlaskConical } from 'lucide-react';
 import { Button } from '@/shared/components/Button';
+import { env } from '@/shared/config/env';
 import { userApiService, upiPayLink } from '../services/userApiService';
 import { BrandLogo, UpiBadge } from './PaymentLogos';
 
@@ -19,6 +20,7 @@ export function UpiPay({ order, onSubmitted }) {
   const [utr, setUtr] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [demoSending, setDemoSending] = useState(false);
   const [copied, setCopied] = useState(false);
 
   if (!order?.upi) return null;
@@ -33,21 +35,48 @@ export function UpiPay({ order, onSubmitted }) {
     }
   };
 
-  const submit = async () => {
-    setSending(true);
+  const send = async (reference, setBusy) => {
+    setBusy(true);
     setError('');
     try {
-      const orders = await userApiService.submitPayment(order, utr.trim());
+      const orders = await userApiService.submitPayment(order, reference);
       onSubmitted?.(orders);
     } catch (err) {
       setError(err.message || 'The reference could not be sent. Please try again.');
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   };
 
+  const submit = () => send(utr.trim(), setSending);
+  // Test mode only: a unique fake reference ("DEMO" + 8 digits) goes through the same path as a real UTR,
+  // so the panel gets "Payment to verify" exactly as it would after a real UPI payment.
+  const demoPay = () => send(`DEMO${String(Date.now()).slice(-8)}`, setDemoSending);
+
   return (
     <div className="space-y-3 text-left">
+      {env.ENABLE_DEMO_PAYMENTS && (
+        <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50 p-3">
+          <div className="flex items-center gap-2">
+            <FlaskConical className="w-4 h-4 shrink-0 text-amber-700" />
+            <p className="text-xs font-semibold text-amber-900">Test mode · no real money</p>
+          </div>
+          <p className="mt-1 text-[11px] leading-4 text-amber-800">
+            Sends a demo payment reference to the restaurant, just like a real UPI payment. Staff then verify it in the panel.
+          </p>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={demoPay}
+            isLoading={demoSending}
+            disabled={sending}
+            className="mt-2.5 w-full rounded-xl"
+          >
+            Pay with demo payment
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-4 gap-2">
         {APPS.map((app) => (
           <a
@@ -87,7 +116,7 @@ export function UpiPay({ order, onSubmitted }) {
             placeholder="UTR / reference no."
             className="flex-1 min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
           />
-          <Button size="sm" variant="primary" onClick={submit} isLoading={sending} disabled={!utr.trim()} className="rounded-xl">
+          <Button size="sm" variant="primary" onClick={submit} isLoading={sending} disabled={!utr.trim() || demoSending} className="rounded-xl">
             Send
           </Button>
         </div>

@@ -68,6 +68,12 @@ export default {
           fg: token('inverse-fg'),
         },
         ring: token('ring'),
+        // Restaurant panel only (tokens.css): Apple system blue for actions and selection.
+        accent: {
+          DEFAULT: token('accent'),
+          fg: token('accent-fg'),
+        },
+        sidebar: token('sidebar'),
         // The restaurant's chosen accent on the diner pages (src/shared/constants/storefrontThemes.js).
         // Defaults are the original amber look.
         diner: {
@@ -129,6 +135,18 @@ export default {
           '35%': { transform: 'scale(1.035)' },
           '65%': { transform: 'scale(0.99)' },
         },
+        'sheet-in': {
+          from: { transform: 'translateX(24px)', opacity: '0' },
+          to: { transform: 'translateX(0)', opacity: '1' },
+        },
+        'overlay-in': {
+          from: { opacity: '0' },
+          to: { opacity: '1' },
+        },
+        'page-in': {
+          from: { opacity: '0', transform: 'translateY(6px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
         'badge-pop': {
           '0%': { transform: 'scale(0.4)' },
           '60%': { transform: 'scale(1.3)' },
@@ -142,6 +160,9 @@ export default {
         'cart-out': 'cart-out 0.25s ease-in both',
         'cart-bump': 'cart-bump 0.4s ease-out',
         'badge-pop': 'badge-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1)',
+        'sheet-in': 'sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1) both',
+        'overlay-in': 'overlay-in 0.2s ease-out both',
+        'page-in': 'page-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both',
       },
       boxShadow: {
         soft: `0 2px 8px -2px ${shadow(0.06)}, 0 1px 4px -1px ${shadow(0.04)}`,
@@ -149,6 +170,9 @@ export default {
         float: `0 10px 30px -5px ${shadow(0.12)}, 0 4px 10px -2px ${shadow(0.06)}`,
         hairline: `0 1px 0 0 ${shadow(0.03)}`,
         pop: `0 0 0 1px ${shadow(0.04)}, 0 8px 24px -6px ${shadow(0.14)}, 0 2px 6px -2px ${shadow(0.06)}`,
+        // Apple-style resting elevation for grouped cards, and the raised thumb of segmented controls.
+        apple: `0 0 0 0.5px ${shadow(0.05)}, 0 1px 2px ${shadow(0.04)}, 0 2px 8px -2px ${shadow(0.04)}`,
+        thumb: `0 0 0 0.5px ${shadow(0.06)}, 0 2px 4px -1px ${shadow(0.12)}, 0 1px 1px ${shadow(0.04)}`,
       },
     },
   },

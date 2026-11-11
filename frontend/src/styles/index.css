@@ -29,31 +29,46 @@
 
 /* Restaurant panel base layer (scoped by the data-app attribute PanelShell sets on <html>) */
 @layer base {
+  /* SF Pro on Apple devices (via the system font), Inter everywhere else. */
+  html[data-app="panel"] body,
+  html[data-app="panel"] .font-sans {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", "Segoe UI Variable Text", system-ui, sans-serif;
+  }
   html[data-app="panel"] body {
     background-color: rgb(var(--color-bg));
     color: rgb(var(--color-text));
     font-size: 14px;
     line-height: 1.45;
     font-feature-settings: "cv11", "ss01", "ss03";
-    letter-spacing: -0.006em;
+    letter-spacing: -0.011em;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   html[data-app="panel"] ::selection {
-    background-color: rgb(var(--color-inverse) / 0.14);
+    background-color: rgb(var(--color-accent) / 0.22);
     color: inherit;
   }
   /* :where() keeps specificity at zero so component classes (outline-none, focus rings) still win;
-     text controls draw their own ring, so only interactive non-text elements get the outline. */
+     text controls draw their own ring, so only interactive non-text elements get the outline.
+     A soft macOS-style glow instead of a hard outline. */
   :where(html[data-app="panel"]) :where(a, button, summary, [role="switch"], [role="tab"], [role="option"], [tabindex]:not([tabindex="-1"])):focus-visible {
-    outline: 2px solid rgb(var(--color-ring) / 0.6);
-    outline-offset: 2px;
+    outline: 3px solid rgb(var(--color-ring) / 0.45);
+    outline-offset: 1px;
   }
-  html[data-app="panel"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+  html[data-app="panel"] ::-webkit-scrollbar { width: 10px; height: 10px; }
   html[data-app="panel"] ::-webkit-scrollbar-thumb {
-    background: rgb(var(--color-border-strong));
-    border: 2px solid rgb(var(--color-bg));
+    background: rgb(var(--color-text-subtle) / 0.45);
+    border: 3px solid transparent;
+    background-clip: padding-box;
     border-radius: 9999px;
   }
-  html[data-app="panel"] ::-webkit-scrollbar-thumb:hover { background: rgb(var(--color-text-subtle)); }
+  html[data-app="panel"] ::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--color-text-subtle) / 0.75); }
+  @media (prefers-reduced-motion: reduce) {
+    html[data-app="panel"] .animate-page-in,
+    html[data-app="panel"] .animate-sheet-in,
+    html[data-app="panel"] .animate-overlay-in { animation: none; }
+  }
 }
 
 /* Hide scrollbar for category tabs */

@@ -16,6 +16,9 @@ import { PaymentsView } from '../views/PaymentsView';
 import { HistoryView } from '../views/HistoryView';
 import { ReportsView } from '../views/ReportsView';
 import { GrowthView } from '../views/GrowthView';
+import { ReviewsView } from '../views/ReviewsView';
+import { DishInsightsView } from '../views/DishInsightsView';
+import { DailyReportView } from '../views/DailyReportView';
 import { SettingsView } from '../views/SettingsView';
 import { DealsView } from '../views/DealsView';
 import { CustomersView } from '../views/CustomersView';
@@ -66,6 +69,9 @@ export const restaurantRoutes = (
       <Route path="history" element={<HistoryView />} />
       <Route path="reports" element={<ReportsView />} />
       <Route path="growth" element={<GrowthView />} />
+      <Route path="reviews" element={<ReviewsView />} />
+      <Route path="dish-insights" element={<DishInsightsView />} />
+      <Route path="daily-report" element={<DailyReportView />} />
       <Route path="settings" element={<SettingsView />} />
       <Route path="deals" element={<DealsView />} />
       <Route path="customers" element={<CustomersView />} />
