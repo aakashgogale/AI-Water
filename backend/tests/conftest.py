@@ -88,6 +88,12 @@ from app.modules.cafes.provisioning import provision_cafe  # noqa: E402
 from app.modules.platform import service as platform_service  # noqa: E402
 from app.modules.admin import analytics  # noqa: E402
 from app import ratelimit  # noqa: E402
+from app.modules.platform.entitlements import invalidate_entitlements  # noqa: E402
+
+ALL_FEATURES_ON = {
+    "max_staff": 0, "ai_waiter": True, "ai_messages_per_month": 0, "ai_menu_tools": True, "storefront_design": True,
+    "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
+}
 
 PASSWORD = "secret-pass-123"
 PASSWORD_HASH = hash_password(PASSWORD)  # hash once: bcrypt is deliberately slow
@@ -102,6 +108,7 @@ def reset_process_caches():
     platform_service._last_settlement_refresh.clear()
     analytics.reset_overview_cache()
     ratelimit.reset_rate_limits()
+    invalidate_entitlements()
     yield
 
 
@@ -152,6 +159,8 @@ def order_doc(cafe_id, **over):
 async def world(async_db):
     """Two live cafes (A with owner+staff, B with owner), one pending cafe, and the platform admin."""
     await seed_initial_data(async_db)
+    # Feature tests run with everything included; tests of plan limits switch features off themselves.
+    await async_db.plans.update_one({"key": "free"}, {"$set": {"entitlements": ALL_FEATURES_ON}})
     admin_doc = await async_db.staff_users.find_one({"role": "platform_admin"})
     admin = {
         "id": str(admin_doc["_id"]), "email": admin_doc["email"], "cafe_id": "platform_admin",

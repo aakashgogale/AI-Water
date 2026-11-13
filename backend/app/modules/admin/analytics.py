@@ -124,7 +124,7 @@ async def report_summary(
         query,
         {
             "order_status": 1, "payment_status": 1, "payment_method": 1, "payments": 1, "items": 1,
-            "total_paise": 1, "discount_paise": 1, "table_number": 1, "created_at": 1, "status_history": 1,
+            "total_paise": 1, "discount_paise": 1, "table_number": 1, "order_type": 1, "created_at": 1, "status_history": 1,
         },
     ).sort("created_at", -1).limit(REPORT_ORDER_CAP + 1).to_list(length=REPORT_ORDER_CAP + 1)
     truncated = len(orders) > REPORT_ORDER_CAP
@@ -156,7 +156,9 @@ async def report_summary(
             hourly[local.hour]["orders"] += 1
             hourly[local.hour]["revenue_paise"] += total
 
-        table = tables.setdefault(str(o.get("table_number", "?")), {"orders": 0, "revenue_paise": 0})
+        # Parcel and phone orders have no table; they share one row in "sales by table".
+        place = "Parcel & phone" if o.get("order_type") in ("takeaway", "phone") else str(o.get("table_number", "?"))
+        table = tables.setdefault(place, {"orders": 0, "revenue_paise": 0})
         table["orders"] += 1
         table["revenue_paise"] += total
 
@@ -381,7 +383,8 @@ async def _compute_platform_overview(db) -> Dict[str, Any]:
             pending += 1
         elif state == "approved" and c.get("platform_is_active", True):
             live_cafes += 1
-            mrr_paise += plan_price.get(c.get("plan") or "free", 0)
+            if (c.get("billing") or {}).get("status") in ("active", "past_due"):
+                mrr_paise += plan_price.get(c.get("plan") or "free", 0)
 
     # Orders: one grouped pass yields every counter and revenue figure.
     total_orders = cancelled = completed = pending_orders = utr_pending = cash_orders = online_orders = 0
@@ -406,9 +409,11 @@ async def _compute_platform_overview(db) -> Dict[str, Any]:
             online_orders += n
         if key["p"] in COLLECTED_STATUSES:
             collected_paise += rev
-            rate = rate_by_cafe.get(key["c"], settings_doc["default_commission_rate"])
-            commission_paise += int(round(rev * rate / 100))
             earning_cafes.add(key["c"])
+    # Commission exists only on online payments that went through the platform (commission model).
+    from app.modules.money.service import ledger_totals
+
+    commission_paise = (await ledger_totals(db))["commission_paise"]
 
     ai = ai_rows[0] if ai_rows else {"chats": 0, "value": 0}
     processed = total_orders - cancelled

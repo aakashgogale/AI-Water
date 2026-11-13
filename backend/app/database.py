@@ -122,6 +122,50 @@ INDEX_SPECS: List[IndexSpec] = [
     ("ai_conversations", [("created_at", -1)], {}),
     ("audit_logs", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
     ("audit_logs", [("target_type", 1), ("target_id", 1)], {}),
+    ("restaurant_followups", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("restaurant_notes", [("cafe_id", 1), ("pinned", -1), ("created_at", -1)], {}),
+    ("pii_access_log", [("created_at", -1)], {}),
+    ("pii_access_log", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("pii_access_log", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 365 * 3, "name": "pii_access_log_ttl"}),
+    ("privacy_requests", [("number", 1)], {"unique": True}),
+    ("privacy_requests", [("status", 1), ("created_at", -1)], {}),
+    ("privacy_requests", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("privacy_retention_runs", [("at", -1)], {}),
+    ("announcements", [("status", 1), ("starts_at", 1)], {}),
+    ("announcements", [("created_at", -1)], {}),
+    ("announcement_deliveries", [("announcement_id", 1), ("cafe_id", 1)], {"unique": True}),
+    ("announcement_deliveries", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("support_tickets", [("status", 1), ("last_message_at", -1)], {}),
+    ("support_tickets", [("cafe_id", 1), ("last_message_at", -1)], {}),
+    ("support_tickets", [("number", 1)], {"unique": True}),
+    ("support_messages", [("ticket_id", 1), ("created_at", 1)], {}),
+    ("support_view_sessions", [("cafe_id", 1), ("started_at", -1)], {}),
+    ("support_view_sessions", [("started_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 365}),
+    ("ai_calls", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 120}),
+    ("ai_calls", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("ai_calls", [("model", 1), ("created_at", -1)], {}),
+    ("ai_calls", [("quota", 1), ("created_at", -1)], {}),
+    ("system_errors", [("resolved", 1), ("last_seen", -1)], {}),
+    ("error_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 14}),
+    ("error_events", [("source", 1), ("created_at", -1)], {}),
+    ("health_checks", [("at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 35}),
+    ("platform_alerts", [("status", 1)], {}),
+    ("alert_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 90}),
+    ("gateway_payments", [("order_id", 1)], {}),
+    ("gateway_payments", [("payment_id", 1)], {"unique": True, "partialFilterExpression": {"payment_id": _STRING}}),
+    ("gateway_payments", [("status", 1), ("period", 1), ("cafe_id", 1)], {}),
+    ("gateway_payments", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("billing_invoices", [("payment_id", 1)], {"unique": True}),
+    ("billing_invoices", [("number", 1)], {"unique": True}),
+    ("billing_invoices", [("cafe_id", 1), ("issued_at", -1)], {}),
+    ("billing_invoices", [("issued_at", -1)], {}),
+    ("billing_activity", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("billing_webhook_events", [("received_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 180}),
+    ("cafes", [("billing.status", 1)], {}),
+    ("cafes", [("billing.subscription_id", 1)], {"sparse": True}),
+    ("admin_login_events", [("admin_id", 1), ("created_at", -1)], {}),
+    ("admin_login_events", [("outcome", 1), ("created_at", -1)], {}),
+    ("admin_login_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 365}),
     ("qr_scans", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 90}),
     ("qr_scans", [("cafe_id", 1), ("created_at", -1)], {}),
     # Growth funnel: one record per guest, step and IST day; kept a little over a year.
@@ -129,6 +173,13 @@ INDEX_SPECS: List[IndexSpec] = [
     ("diner_events", [("cafe_id", 1), ("created_at", -1)], {}),
     ("diner_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
     ("orders", [("cafe_id", 1), ("customer_phone", 1), ("created_at", 1)], {}),
+    # Staff phone alerts: one record per browser, looked up by restaurant and alert kind.
+    ("push_subscriptions", [("endpoint", 1)], {"unique": True}),
+    ("push_subscriptions", [("cafe_id", 1), ("kinds", 1)], {}),
+    # Menu health: AI findings and dismissed issues, one document per restaurant.
+    ("menu_health", [("cafe_id", 1)], {"unique": True}),
+    # Day close: one record per restaurant and IST day.
+    ("day_closes", [("cafe_id", 1), ("day", -1)], {"unique": True}),
     # Guest feedback: one rating per order.
     ("feedback", [("order_id", 1)], {"unique": True}),
     ("feedback", [("cafe_id", 1), ("created_at", -1)], {}),
@@ -200,7 +251,13 @@ async def seed_initial_data(database: AsyncIOMotorDatabase) -> None:
     await database.platform_settings.update_one(
         {"_id": PLATFORM_SETTINGS_ID}, {"$setOnInsert": dict(DEFAULT_SETTINGS)}, upsert=True
     )
+    # The product is now HelloTable; carry over a platform name still on the old default.
+    await database.platform_settings.update_one(
+        {"_id": PLATFORM_SETTINGS_ID, "platform_name": "Cafe AI Platform Hub"},
+        {"$set": {"platform_name": DEFAULT_SETTINGS["platform_name"]}},
+    )
 
+    await _secure_existing_admins(database)
     if await database.staff_users.find_one({"role": "platform_admin"}):
         return
 
@@ -220,8 +277,40 @@ async def seed_initial_data(database: AsyncIOMotorDatabase) -> None:
         "name": settings.ADMIN_SEED_NAME,
         "hashed_password": hash_password(password),
         "role": "platform_admin",
+        "admin_role": "super_admin",
         "cafe_id": "platform_admin",
         "is_active": True,
+        # A seeded password sits in a config file or in this code: it has to be replaced at first sign-in.
+        "must_change_password": True,
+        "mfa_enabled": False,
+        "token_version": 0,
         "created_at": now,
     })
-    logger.info(f"Platform admin created: {email}")
+    logger.info(f"Platform admin created: {email} (must choose a new password at first sign-in)")
+
+
+async def _secure_existing_admins(database: AsyncIOMotorDatabase) -> None:
+    """
+    Brings admins made before roles and 2FA existed up to date: they become super admins, logins issued
+    before this change end (they sign in again, now with 2FA), and one still on a known default or seeded
+    password must replace it before doing anything else.
+    """
+    from app.modules.admin_security.service import KNOWN_DEFAULT_PASSWORDS
+    from app.modules.auth_tenancy.security import verify_password
+
+    await database.staff_users.update_many(
+        {"role": "platform_admin", "admin_role": {"$exists": False}}, {"$set": {"admin_role": "super_admin"}}
+    )
+    await database.staff_users.update_many(
+        {"role": "platform_admin", "token_version": {"$exists": False}}, {"$set": {"token_version": 1}}
+    )
+    weak = set(KNOWN_DEFAULT_PASSWORDS) | ({settings.ADMIN_SEED_PASSWORD} if settings.ADMIN_SEED_PASSWORD else set())
+    async for admin in database.staff_users.find(
+        {"role": "platform_admin", "password_changed_at": {"$exists": False}, "must_change_password": {"$ne": True}},
+        {"hashed_password": 1, "email": 1},
+    ):
+        if any(verify_password(p, admin.get("hashed_password") or "") for p in weak):
+            await database.staff_users.update_one({"_id": admin["_id"]}, {"$set": {"must_change_password": True}})
+            logger.warning(
+                f"Platform admin {admin['email']} still uses a default password: it must be changed at the next sign-in."
+            )

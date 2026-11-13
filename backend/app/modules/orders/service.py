@@ -11,7 +11,9 @@ from app.modules.cart.models import Cart
 from app.modules.cart.pricing import orderable_problem, price_line
 from app.modules.cart.repository import CartRepository
 from app.modules.menu.deals import deal_discount
-from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
+from app.modules.cafes.hours import ordering_state, unorderable_sections
+from app.modules.menu.stock import check_stock, give_back, reserve_stock
+from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.totals import compute_totals  # noqa: F401  (re-exported for older imports)
 from app.modules.orders.models import (
     OrderItemSnapshot,
@@ -61,8 +63,12 @@ class OrderService:
     async def assert_accepting_orders(self, cafe: Optional[Dict[str, Any]]) -> None:
         if await ordering_paused(self.order_repo.db):
             raise OrderingUnavailableError("Ordering is temporarily paused. Please ask the staff for help.")
-        if cafe is not None and not cafe.get("is_accepting_orders", True):
-            raise OrderingUnavailableError("This restaurant is not accepting orders right now.")
+        if cafe is not None:
+            state = ordering_state(cafe)
+            if not state["open"]:
+                raise OrderingUnavailableError(
+                    state["message"] if state["reason"] == "closed" else "This restaurant is not accepting orders right now."
+                )
 
     async def create_order_from_cart(
         self,
@@ -154,12 +160,17 @@ class OrderService:
         if idempotency_key:
             order_doc["idempotency_key"] = idempotency_key
 
+        order_doc["stock_lines"] = await reserve_stock(self.order_repo.db, cafe_id, order_doc["items"])
         try:
             await self.order_repo.insert_one(cafe_id, order_doc)
         except DuplicateKeyError:
+            await give_back(self.order_repo.db, cafe_id, order_doc["stock_lines"])
             existing = await self.order_repo.get_by_idempotency_key(cafe_id, idempotency_key or "")
             if existing:
                 return existing
+            raise
+        except Exception:
+            await give_back(self.order_repo.db, cafe_id, order_doc["stock_lines"])
             raise
         order_doc["_id"] = str(order_id)
 
@@ -170,7 +181,7 @@ class OrderService:
 
     async def price_cart_lines(self, cafe_id: str, cart: Cart) -> List[Dict[str, Any]]:
         """Order line snapshots for a cart, priced from the live menu. Raises ValueError naming the first problem."""
-        hidden = await hidden_category_names(self.menu_repo.db, cafe_id)
+        hidden = await unorderable_sections(self.menu_repo.db, cafe_id)
         lines: List[Dict[str, Any]] = []
         for cart_item in cart.items:
             db_item = await self.menu_repo.get_item(cafe_id, cart_item.item_id)
@@ -190,6 +201,7 @@ class OrderService:
                 "line_total_paise": priced.unit_price_paise * cart_item.quantity,
                 "source": cart_item.source if cart_item.source == "suggestion" else None,
             })
+        await check_stock(self.menu_repo.db, cafe_id, lines)
         return lines
 
     async def transition_order(

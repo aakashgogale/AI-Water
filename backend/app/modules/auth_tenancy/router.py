@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 from app.database import get_database
@@ -23,6 +23,8 @@ from app.modules.auth_tenancy.security import (
     verify_qr_token,
 )
 from app.modules.auth_tenancy.sessions import open_session
+from app.modules.admin_security.service import password_sign_in as admin_password_sign_in
+from app.modules.platform.service import get_platform_settings
 from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
 from app.modules.cafes.public import cafe_is_live, resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
@@ -112,7 +114,7 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
         "platform_is_active": False,
     }
 
-    cafe_id = await provision_cafe(db, cafe_doc, data.tables_count or 8)
+    cafe_id = await provision_cafe(db, cafe_doc, data.tables_count or 0)
     try:
         await db.staff_users.insert_one({
             "email": clean_email,
@@ -146,9 +148,13 @@ async def register_owner(data: OwnerRegisterRequest, db=Depends(get_database)):
 
 
 @router.post("/auth/login", response_model=TokenResponse, dependencies=[Depends(login_rate_limit)])
-async def login(data: LoginRequest, db=Depends(get_database)):
+async def login(data: LoginRequest, request: Request, db=Depends(get_database)):
     user = await db.staff_users.find_one({"email": data.email.lower().strip()})
     password_ok = verify_password(data.password, (user or {}).get("hashed_password") or _DUMMY_HASH)
+    if user and user.get("role") == UserRole.PLATFORM_ADMIN.value:
+        # Admins go on to a password change and/or 2FA, and every attempt lands in their sign-in history.
+        require_2fa = bool((await get_platform_settings(db)).get("require_admin_2fa", True))
+        return await admin_password_sign_in(db, request, user, password_ok, data.password, require_2fa)
     if not user or not password_ok:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect email or password")
 
@@ -203,6 +209,12 @@ async def create_staff(
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
+    if data.role == UserRole.PLATFORM_ADMIN:
+        # Admins are added from Admins & Roles, with a role, a one-time password and 2FA at first sign-in.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Add platform admins from Admins & Roles in the admin console.",
+        )
     # Owners can only add floor staff to their own cafe; they can never mint owners or admins.
     if current_user.role == UserRole.OWNER:
         if data.cafe_id and data.cafe_id != current_user.cafe_id:
@@ -215,6 +227,11 @@ async def create_staff(
         if data.role != UserRole.PLATFORM_ADMIN and not await CafeRepository(db).get_by_id(cafe_id):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")
 
+    if data.role == UserRole.STAFF and current_user.role != UserRole.PLATFORM_ADMIN:
+        from app.modules.platform.entitlements import check_count
+
+        current = await db.staff_users.count_documents({"cafe_id": cafe_id, "role": "staff", "is_active": {"$ne": False}})
+        await check_count(db, cafe_id, "max_staff", current, 1, "staff logins")
     email = data.email.lower().strip()
     doc = {
         "email": email,
@@ -307,7 +324,7 @@ async def issue_staff_ws_ticket(
     """Issues a short-lived WebSocket ticket for staff connection."""
     ticket = create_ws_ticket(
         cafe_id=current_user.cafe_id,
-        role=current_user.role.value,
+        role="support_view" if current_user.read_only else current_user.role.value,
         user_id=current_user.id,
     )
     return WSTicketResponse(ticket=ticket)

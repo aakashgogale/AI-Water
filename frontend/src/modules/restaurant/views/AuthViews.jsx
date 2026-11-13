@@ -30,6 +30,7 @@ import { errorMessage, useAdminAuth, usePanelAuth } from '../api/client';
 import { loginRequest, registerOwnerRequest } from '../api/hooks';
 import { ACCENT, AuthSplitLayout, BrandMark, enter } from '../components/AuthLayout';
 import { Callout, usePanelScope } from '../components/ui';
+import { AdminSignInSteps } from '@/modules/admin/components/AdminSignInSteps';
 
 function useCompleteLogin(isAdmin) {
   const navigate = useNavigate();
@@ -127,6 +128,7 @@ export function RestaurantAuthShell({ mode = 'login' }) {
   const [error, setError] = React.useState('');
   const [loading, setLoading] = React.useState(false);
   const [onboardSuccess, setOnboardSuccess] = React.useState(null);
+  const [adminChallenge, setAdminChallenge] = React.useState(null);
 
   React.useEffect(() => {
     if (!hydrated) hydrate();
@@ -156,6 +158,12 @@ export function RestaurantAuthShell({ mode = 'login' }) {
             ? 'This account is not a platform admin.'
             : 'This is a platform admin account. Sign in from the admin console instead.'
         );
+        return;
+      }
+      if (isAdmin && res.next_step) {
+        // Password was right; a new password and/or the authenticator code come next.
+        setAdminChallenge(res);
+        setLoginPassword('');
         return;
       }
       complete(res, { remember });
@@ -321,7 +329,7 @@ export function RestaurantAuthShell({ mode = 'login' }) {
     </>
   );
   const subheading = isSignUp
-    ? 'Tell us about your business. A FoodGo admin reviews every application before you can sign in.'
+    ? 'Tell us about your business. A HelloTable admin reviews every application before you can sign in.'
     : isAdmin
       ? 'Platform console: approve restaurants, manage plans, payouts and settings.'
       : 'Manage your restaurant with ease: QR Menu, AI Assistant & more.';
@@ -552,7 +560,7 @@ export function RestaurantAuthShell({ mode = 'login' }) {
                       className="mt-0.5 size-[18px] shrink-0 rounded border-zinc-300 accent-black"
                     />
                     <span>
-                      I confirm these details are accurate and agree to FoodGo&apos;s <span className="font-semibold text-black">Terms and Privacy Policy</span>.
+                      I confirm these details are accurate and agree to HelloTable&apos;s <span className="font-semibold text-black">Terms and Privacy Policy</span>.
                     </span>
                   </label>
 
@@ -561,6 +569,17 @@ export function RestaurantAuthShell({ mode = 'login' }) {
                   </StepActions>
                 </form>
               )}
+            </div>
+          ) : isAdmin && adminChallenge ? (
+            <div className="mt-8">
+              <AdminSignInSteps
+                initial={adminChallenge}
+                onDone={(session) => complete(session, { remember })}
+                onRestart={(message) => {
+                  setAdminChallenge(null);
+                  setError(message || '');
+                }}
+              />
             </div>
           ) : (
             <>
@@ -699,7 +718,7 @@ function ForgotPasswordHelp({ isAdmin }) {
       <KeyRound className="mt-0.5 size-5 shrink-0" style={{ color: ACCENT }} aria-hidden="true" />
       {isAdmin ? (
         <p>
-          Ask another platform admin to reset your password, or your server administrator if you are the only admin.
+          Ask a super admin to reset your password (or your 2FA, if you lost your phone and recovery codes) from Admins &amp; Roles. If you are the only super admin, your server administrator can help.
         </p>
       ) : (
         <div className="space-y-1.5">
@@ -708,7 +727,7 @@ function ForgotPasswordHelp({ isAdmin }) {
             under <span className="font-medium text-black">Staff</span> in the panel.
           </p>
           <p>
-            <span className="font-semibold text-black">Owners:</span> contact the FoodGo team that approved your restaurant to
+            <span className="font-semibold text-black">Owners:</span> contact the HelloTable team that approved your restaurant to
             reset your login.
           </p>
         </div>
@@ -852,7 +871,7 @@ function PendingApproval({ data, onBack }) {
         Application <span style={{ color: ACCENT }}>received!</span>
       </h1>
       <p className="mt-3 text-base leading-relaxed text-zinc-600">
-        Thanks, {data.owner_name}. The FoodGo team will review {data.cafe_name}. Once it&apos;s approved, sign in with{' '}
+        Thanks, {data.owner_name}. The HelloTable team will review {data.cafe_name}. Once it&apos;s approved, sign in with{' '}
         <span className="font-semibold text-black">{data.email}</span> and the password you chose.
       </p>
 

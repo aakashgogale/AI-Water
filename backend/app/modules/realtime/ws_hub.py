@@ -159,7 +159,7 @@ class WebSocketHub:
 
     def _should_deliver_event(self, conn: WSClientConnection, event_type: str, data: Dict[str, Any]) -> bool:
         # Staff and owners receive all cafe events
-        if conn.role in ("staff", "owner", "platform_admin"):
+        if conn.role in ("staff", "owner", "platform_admin", "support_view"):
             return True
 
         # Customer: only receive events for their own session or orders

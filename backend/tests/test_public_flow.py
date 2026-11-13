@@ -287,7 +287,7 @@ async def test_new_restaurant_starts_without_demo_dishes_or_coupons(client, worl
     db = world["db"]
     cafe = await db.cafes.find_one({"name": "Fresh Start Cafe"})
     cafe_id = str(cafe["_id"])
-    assert await db.tables.count_documents({"cafe_id": cafe_id}) > 0  # tables and QR codes are ready
+    assert await db.tables.count_documents({"cafe_id": cafe_id}) == 0  # the restaurant says how many tables it has, in its panel
     assert await db.menu_items.count_documents({"cafe_id": cafe_id}) == 0
     assert await db.menu_categories.count_documents({"cafe_id": cafe_id}) == 0
     assert await db.deals.count_documents({"cafe_id": cafe_id}) == 0  # no 50%-off coupon the owner never made
@@ -349,7 +349,7 @@ async def test_veg_non_veg_and_egg_follow_the_panel_rule(client, world):
 @pytest.mark.asyncio
 async def test_upi_orders_tell_the_diner_whom_to_pay(client, world):
     db = world["db"]
-    assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": True}
+    assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": True, "online": False}
 
     item = str((await menu_item(db, world["cafe_a"]))["_id"])
     upi = (await client.post("/v1/public/orders", json=order_payload(item, payment_method="upi"))).json()
@@ -364,7 +364,7 @@ async def test_upi_orders_tell_the_diner_whom_to_pay(client, world):
 
     # a restaurant without a UPI ID is not offered as UPI
     await db.cafes.update_one({"slug": "cafe-alpha"}, {"$set": {"upi_id": ""}})
-    assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": False}
+    assert (await client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})).json()["payments"] == {"upi": False, "online": False}
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from app.modules.platform.entitlements import check_count, gate
 from app.database import get_database
 from app.modules.admin.models import (
     AdminCategoryUpdate,
@@ -25,6 +26,9 @@ from app.modules.cafes.public import table_qr_url
 from app.modules.cafes.repository import CafeRepository
 from app.modules.menu.models import DealResponse, DealUpdate, MenuCategoryResponse
 from app.modules.menu.serializers import normalize_doc_id, normalize_item
+from app.modules.menu.stock import apply_daily_restock
+from app.modules.floor.service import due_paise, table_state
+from app.timeutil import as_utc
 from app.modules.orders.models import OrderStatus
 from app.modules.platform.service import audit, oid
 from app.modules.staff_calls.service import act_on_call, serialize_call
@@ -95,7 +99,11 @@ async def get_live_table_occupancy(
     open_calls = await db.staff_calls.find({"cafe_id": target, "status": {"$in": ["open", "acknowledged"]}}).sort("created_at", 1).to_list(length=200)
 
     orders_by_table: Dict[str, List[Dict[str, Any]]] = {}
+    raw_by_table: Dict[str, List[Dict[str, Any]]] = {}
     for o in active_orders:
+        if o.get("order_type") in ("takeaway", "phone"):
+            continue  # parcel and phone orders never sit at a table
+        raw_by_table.setdefault(str(o.get("table_number", "")), []).append(o)
         orders_by_table.setdefault(str(o.get("table_number", "")), []).append({
             "order_id": str(o["_id"]),
             "order_status": o.get("order_status"),
@@ -131,6 +139,11 @@ async def get_live_table_occupancy(
             "qr_token": t.get("qr_token"),
             "qr_url": table_qr_url(slug, number),
             "is_occupied": bool(table_orders),
+            # free | occupied | bill (asked for the bill) | attention (water, help...)
+            "state": table_state(raw_by_table.get(number, []), table_calls) if t.get("is_active", True) or table_orders else "free",
+            "due_paise": due_paise(raw_by_table.get(number, [])),
+            "seated_since": min((as_utc(o.get("created_at")) for o in raw_by_table.get(number, [])), default=None),
+            "previous_tables": sorted({p for o in raw_by_table.get(number, []) for p in o.get("previous_tables") or []}),
             "active_orders": table_orders,
             "has_staff_call": bool(table_calls),
             "staff_calls": table_calls,
@@ -155,6 +168,9 @@ async def update_table(
     update_dict = updates.model_dump(exclude_unset=True)
     if not update_dict:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update")
+    if update_dict.get("is_active") and table.get("is_active") is False and current_user.role != UserRole.PLATFORM_ADMIN:
+        active = await db.tables.count_documents({"cafe_id": table["cafe_id"], "is_active": {"$ne": False}})
+        await check_count(db, table["cafe_id"], "max_tables", active, 1, "active tables")
     update_dict["updated_at"] = datetime.now(timezone.utc)
     updated = await db.tables.find_one_and_update({"_id": table["_id"]}, {"$set": update_dict}, return_document=ReturnDocument.AFTER)
     return _table_response(updated, await _slug_for(db, table["cafe_id"]))
@@ -229,8 +245,12 @@ async def update_staff(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot change your own role")
         if current_user.role == UserRole.OWNER and changes["role"] != UserRole.STAFF.value:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owners can only manage staff accounts")
-        if changes["role"] == UserRole.PLATFORM_ADMIN.value and current_user.role != UserRole.PLATFORM_ADMIN:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only a platform admin can grant that role")
+        if changes["role"] == UserRole.PLATFORM_ADMIN.value:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Add platform admins from Admins & Roles in the admin console.")
+    if changes.get("is_active") is True and target.get("is_active") is False and target.get("role") == UserRole.STAFF.value \
+            and current_user.role != UserRole.PLATFORM_ADMIN:
+        current = await db.staff_users.count_documents({"cafe_id": target["cafe_id"], "role": "staff", "is_active": {"$ne": False}})
+        await check_count(db, target["cafe_id"], "max_staff", current, 1, "staff logins")
     if changes.get("is_active") is False:
         if is_self:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot deactivate your own account")
@@ -315,6 +335,8 @@ async def list_admin_menu(
     """Full menu (categories, items of every status, deals) for the cafe."""
     scope = resolve_scope(current_user, cafe_id)
     query = {"cafe_id": scope} if scope else {}
+    if scope:
+        await apply_daily_restock(db, scope)
     items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=1000)
     categories = await db.menu_categories.find(query).sort("sort_order", 1).to_list(length=200)
     deals = await db.deals.find(query).sort("created_at", -1).to_list(length=200)
@@ -384,6 +406,8 @@ async def update_deal(
     """Partial update: the UI's on/off toggle sends only is_active."""
     deal = ensure_same_tenant(current_user, await db.deals.find_one({"_id": oid(deal_id)}), "Deal")
     upd = updates.model_dump(exclude_unset=True)
+    if upd.get("is_active") is not False:
+        await gate(db, current_user, "deals")  # switching a deal off is always allowed
     if not upd:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update")
     upd["updated_at"] = datetime.now(timezone.utc)

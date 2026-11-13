@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 
 from pymongo.errors import DuplicateKeyError
 
+from app.modules.platform.entitlements import feature_enabled
 from app.config import settings
 from app.logging import logger
 from app.modules.briefs.service import brief_day_for, build_brief, template_params
@@ -62,6 +63,8 @@ async def send_due_briefs(db, now=None) -> int:
     sent = 0
     cafes = await db.cafes.find({"daily_brief.enabled": True, "daily_brief.whatsapp_number": {"$nin": [None, ""]}}).to_list(length=5_000)
     for cafe in cafes:
+        if not await feature_enabled(db, str(cafe["_id"]), "whatsapp_daily_report"):
+            continue  # the plan no longer includes it
         cfg = brief_settings(cafe)
         if not cafe_is_live(cafe) or not cfg.whatsapp_number or hour < cfg.send_hour:
             continue

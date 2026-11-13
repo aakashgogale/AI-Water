@@ -4,7 +4,9 @@ from app.modules.cart.models import Cart, CartItem, SelectedAddOn
 from app.modules.cart.pricing import orderable_problem, price_line
 from app.modules.cart.repository import CartRepository
 from app.modules.menu.deals import deal_discount
-from app.modules.menu.repository import DealRepository, MenuRepository, hidden_category_names
+from app.modules.cafes.hours import unorderable_sections
+from app.modules.menu.stock import apply_daily_restock, is_tracked, shortage_message
+from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.totals import compute_totals
 
 
@@ -36,7 +38,7 @@ class CartService:
         cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
         if not cart.items:
             return cart
-        hidden = await hidden_category_names(self.menu_repo.db, cafe_id)
+        hidden = await unorderable_sections(self.menu_repo.db, cafe_id)
         kept: List[CartItem] = []
         removed: List[str] = []
         changed = False
@@ -77,14 +79,19 @@ class CartService:
     ) -> Cart:
         if quantity < 1:
             raise ValueError("Quantity must be at least 1.")
+        await apply_daily_restock(self.menu_repo.db, cafe_id)
         item = await self.menu_repo.get_item(cafe_id, item_id)
-        problem = orderable_problem(item, await hidden_category_names(self.menu_repo.db, cafe_id))
+        problem = orderable_problem(item, await unorderable_sections(self.menu_repo.db, cafe_id))
         if problem:
             raise ValueError(problem)
         priced = price_line(item, variant_id, add_on_ids)
         note = (note or "").strip() or None
 
         cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
+        if is_tracked(item):
+            in_cart = sum(line.quantity for line in cart.items if line.item_id == item_id)
+            if in_cart + quantity > item["stock"]:
+                raise ValueError(shortage_message(item, in_cart + quantity))
         same = next(
             (
                 line for line in cart.items

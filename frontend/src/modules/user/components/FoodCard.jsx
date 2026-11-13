@@ -204,6 +204,9 @@ export function FoodCard({ item }) {
                 {formatCurrency(item.originalPrice)}
               </span>
             )}
+            {item.stockLeft > 0 && (
+              <span className="text-[10px] font-bold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded-md">Only {item.stockLeft} left</span>
+            )}
             {/* Prep Time Tag */}
             {item.prepTime && (
               <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md flex items-center gap-1">

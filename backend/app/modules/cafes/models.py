@@ -1,7 +1,9 @@
 import re
 from datetime import datetime
 from enum import Enum
-from typing import Literal, Optional
+from typing import Any, Dict, Literal, Optional
+
+from app.modules.cafes.hours import OrderingHours
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -121,12 +123,15 @@ class CafeBase(BaseModel):
     start_kitchen_before_payment: bool = False  # [Open] configurable setting
     currency: str = "INR"
     plan: Optional[str] = "free"
-    tables_count: Optional[int] = 8
+    tables_count: Optional[int] = 0
+    billing: Optional[dict] = None
+    plan_info: Optional[dict] = None  # entitlements, usage and upgrade targets (restaurant panel)
     opening_time: Optional[str] = "10:00 AM"
     closing_time: Optional[str] = "11:00 PM"
     status: Optional[str] = "approved"
     platform_is_active: Optional[bool] = True
     is_accepting_orders: bool = True
+    ordering_hours: OrderingHours = Field(default_factory=OrderingHours)
     storefront: StorefrontConfig = Field(default_factory=StorefrontConfig)
     feedback_settings: FeedbackSettings = Field(default_factory=FeedbackSettings)
     daily_brief: DailyBriefSettings = Field(default_factory=DailyBriefSettings)
@@ -156,6 +161,7 @@ class CafeUpdate(BaseModel):
     pincode: Optional[str] = Field(default=None, max_length=10)
     opening_time: Optional[str] = Field(default=None, max_length=20)
     closing_time: Optional[str] = Field(default=None, max_length=20)
+    ordering_hours: Optional[OrderingHours] = None
     storefront: Optional[StorefrontConfig] = None
     feedback_settings: Optional[FeedbackSettings] = None
     daily_brief: Optional[DailyBriefSettings] = None
@@ -167,6 +173,8 @@ class CafeResponse(CafeBase):
     created_at: datetime
     table_limit: Optional[int] = None
     storefront_updated_at: Optional[datetime] = None  # when the diner-page look was last published
+    # Computed: whether diners can order right now (manual switch + opening hours) and what they are told.
+    ordering_state: Optional[Dict[str, Any]] = None
 
 
 class TableBase(BaseModel):
@@ -178,6 +186,12 @@ class TableBase(BaseModel):
 
 class TableCreate(TableBase):
     pass
+
+
+class TableBulkCreate(BaseModel):
+    """Add `count` tables numbered on from the highest table number already in use."""
+    count: int = Field(ge=1, le=200)
+    capacity: int = Field(default=4, ge=1, le=50)
 
 
 class TableResponse(TableBase):

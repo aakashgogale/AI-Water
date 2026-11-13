@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
 import { useBoard, useOverview, useStaffCalls, useUpdateCall } from '../api/hooks';
-import { CALL_REASON_LABEL, isPaid, orderNo } from '../lib/order-flow';
+import { CALL_REASON_LABEL, isPaid, orderNo, orderPlace } from '../lib/order-flow';
 import { OrderCard, useNow } from '../components/OrderCard';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { OpenComplaints } from './ReviewsView';
@@ -119,7 +119,12 @@ export function LiveOrdersView() {
           icon={<ClipboardList />}
           title="No active orders"
           description="New orders from table QR codes show up here instantly, with a sound alert if it's turned on."
-          action={<ButtonLink to="/restaurant/tables">View table QR codes</ButtonLink>}
+          action={
+            <>
+              <ButtonLink to="/restaurant/new-order" variant="primary">Take an order</ButtonLink>
+              <ButtonLink to="/restaurant/tables">View table QR codes</ButtonLink>
+            </>
+          }
         />
       ) : viewMode === 'board' ? (
         <div className="-mx-4 flex snap-x gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 xl:grid xl:grid-cols-5 xl:overflow-visible">
@@ -221,7 +226,8 @@ function ByTable({ orders, onOpen }) {
   const tables = React.useMemo(() => {
     const map = new Map();
     orders.forEach((o) => {
-      const key = String(o.table_number);
+      // Parcel and phone orders have no table: each token gets its own card.
+      const key = orderPlace(o);
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(o);
     });
@@ -237,7 +243,7 @@ function ByTable({ orders, onOpen }) {
         return (
           <Card key={table} className="overflow-hidden">
             <CardHeader
-              title={`Table ${table}`}
+              title={table}
               description={`${tableOrders.length} order${tableOrders.length === 1 ? '' : 's'}${guest ? ` · ${guest}` : ''}`}
               actions={
                 <>

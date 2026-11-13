@@ -1,5 +1,6 @@
 from typing import Any, Dict
 from app.modules.menu.models import AllergenInfo
+from app.modules.menu.stock import is_low, is_sold_out, stock_left
 
 
 def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -53,6 +54,12 @@ def normalize_public_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     item["foodType"] = food_type(item)
     item["isVeg"] = item["foodType"] == "veg"
     item["isPopular"] = bool(item.get("is_promoted"))
+    # Ran out: shown to guests exactly like a dish switched off. Low: "Only 2 left".
+    if is_sold_out(item):
+        item["is_available"] = False
+    item["stock_left"] = stock_left(item) if is_low(item) else None
+    for private in ("track_stock", "stock", "stock_low_at", "stock_daily", "stock_reset_day"):
+        item.pop(private, None)
     return item
 
 

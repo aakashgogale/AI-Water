@@ -34,10 +34,10 @@ async def unique_slug(db, raw: str) -> str:
     return slug
 
 
-async def provision_cafe(db, cafe_doc: Dict[str, Any], tables_count: int, sample_menu: bool = False) -> str:
+async def provision_cafe(db, cafe_doc: Dict[str, Any], tables_count: int = 0, sample_menu: bool = False) -> str:
     """
-    Creates the cafe with plan-derived commission and platform-default expiry and its tables (with signed
-    QR tokens). Real restaurants start with an empty menu and no deals: diners must never see dishes or a
+    Creates the cafe with plan-derived commission and platform-default expiry. No tables are made unless
+    `tables_count` asks for them: the restaurant says how many tables (and so QR codes) it has from its panel. Real restaurants start with an empty menu and no deals: diners must never see dishes or a
     discount the owner did not create. `sample_menu` adds demo dishes and a deal, for tests only.
     """
     now = datetime.now(timezone.utc)
@@ -52,7 +52,7 @@ async def provision_cafe(db, cafe_doc: Dict[str, Any], tables_count: int, sample
     doc.setdefault("currency", "INR")
 
     limit = await table_limit_for_plan(db, plan_key)
-    count = max(1, min(int(tables_count or 8), limit or 200))
+    count = max(0, min(int(tables_count or 0), limit or 200))
     doc["tables_count"] = count
 
     cafe_id = await CafeRepository(db).create(doc)

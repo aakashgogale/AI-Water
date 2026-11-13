@@ -28,8 +28,10 @@ export const PAYMENT_STATUS_META = {
 
 export const PAYMENT_METHOD_LABEL = {
   manual_upi: 'UPI',
+  online: 'Paid online',
   cash: 'Cash',
   card: 'Card',
+  split: 'Split (several)',
 };
 
 export const CALL_REASON_LABEL = {
@@ -49,6 +51,24 @@ export const NEXT_STEP = {
 };
 
 export const CANCELLABLE = ['awaiting_payment', 'new', 'preparing', 'ready'];
+
+/** Staff-entered orders: parcel and phone orders carry a daily token instead of a table. */
+export const ORDER_TYPE_META = {
+  dine_in: { label: 'Dine-in', short: 'Dine-in' },
+  takeaway: { label: 'Parcel', short: 'Parcel' },
+  phone: { label: 'Phone order', short: 'Phone' },
+};
+
+export const isCounterOrder = (order) => order?.order_type === 'takeaway' || order?.order_type === 'phone';
+
+/** "Table 4", "Parcel #7" or "Phone #3": where this order goes. */
+export function orderPlace(order) {
+  if (isCounterOrder(order)) {
+    const prefix = ORDER_TYPE_META[order.order_type].short;
+    return order.token_no ? `${prefix} #${order.token_no}` : prefix;
+  }
+  return order?.table_number ? `Table ${order.table_number}` : 'Counter';
+}
 
 export function isPaid(order) {
   return order?.payment_status === 'paid' || order?.payment_status === 'verified';

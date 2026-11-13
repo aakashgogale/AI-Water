@@ -212,7 +212,7 @@ export function WelcomeTablePage() {
           {isReady && link.info?.is_accepting_orders === false && (
             <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>This restaurant is not accepting new orders right now. You can still browse the menu.</span>
+              <span>{link.info?.ordering?.message || 'This restaurant is not accepting new orders right now.'} You can still browse the menu.</span>
             </div>
           )}
 

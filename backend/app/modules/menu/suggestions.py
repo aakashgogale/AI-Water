@@ -11,7 +11,9 @@ import re
 import time
 from collections import Counter, defaultdict
 from typing import Any, Dict, List, Set, Tuple
-from app.modules.menu.repository import MenuRepository, hidden_category_names
+from app.modules.cafes.hours import unorderable_sections
+from app.modules.menu.stock import is_sold_out
+from app.modules.menu.repository import MenuRepository
 from app.modules.menu.serializers import food_type, normalize_public_item
 
 ORDERS_LOOKED_AT = 1000  # the most recent orders are enough to see what goes together
@@ -86,11 +88,11 @@ async def suggest_for_cart(
     veg_only: bool = False,
     limit: int = 8,
 ) -> List[Dict[str, Any]]:
-    hidden = await hidden_category_names(db, cafe_id)
+    hidden = await unorderable_sections(db, cafe_id)
     menu = {
         str(i["_id"]): i
         for i in await MenuRepository(db).get_published_menu(cafe_id)
-        if i.get("is_available", True) and (i.get("category") or "").strip().lower() not in hidden
+        if i.get("is_available", True) and not is_sold_out(i) and (i.get("category") or "").strip().lower() not in hidden
     }
     in_cart: Set[str] = {c for c in cart_ids if c in menu}
     ordered_before: Set[str] = set(history_ids)

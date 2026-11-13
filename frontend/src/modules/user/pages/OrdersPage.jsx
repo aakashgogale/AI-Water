@@ -8,6 +8,7 @@ import { Button } from '@/shared/components/Button';
 import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
 import { UpiPay } from '../components/UpiPay';
+import { OnlinePay } from '../components/OnlinePay';
 import { FeedbackCard } from '../components/FeedbackCard';
 import { OrderProgress } from '../components/OrderProgress';
 import { useTick } from '../hooks/useLiveOrders';
@@ -222,6 +223,12 @@ export function OrdersPage() {
 
                     {PAYMENT_LABEL[ord.paymentStatus] && (
                       <p className="text-[11px] font-semibold text-zinc-500">{PAYMENT_LABEL[ord.paymentStatus]}</p>
+                    )}
+
+                    {ord.payOnline && ord.trackingToken && (
+                      <div className="rounded-xl border border-zinc-200 p-3">
+                        <OnlinePay order={ord} onPaid={() => userApiService.getOrderHistory().then(setOrders).catch(() => {})} />
+                      </div>
                     )}
 
                     {needsPayment(ord) && ord.trackingToken && ord.upi && (

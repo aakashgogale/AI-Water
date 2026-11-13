@@ -43,8 +43,12 @@ from app.modules.orders.service import (
 )
 from app.modules.realtime.event_bus import EventBus
 from app.ratelimit import public_write_rate_limit
+from app.modules.menu.stock import StockError, give_back, reserve_stock
 from app.modules.admin.analytics import prep_minutes
 from app.timeutil import as_utc
+
+from app.modules.money.service import gateway_checkout, online_payments_ready  # noqa: E402
+from app.modules.platform.service import get_platform_settings  # noqa: E402
 
 router = APIRouter(prefix="/v1", tags=["Orders & Kanban"])
 
@@ -55,8 +59,9 @@ PUBLIC_PAYMENT_METHODS = {
     "online_upi": "manual_upi",
     "manual_upi": "manual_upi",
     "card": "card",
+    "online": "online",
 }
-METHOD_LABELS = {"cash": "cash at the counter", "manual_upi": "UPI", "card": "card"}
+METHOD_LABELS = {"cash": "cash at the counter", "manual_upi": "UPI", "card": "card", "online": "online payment"}
 STATUS_LABELS = {
     "awaiting_payment": "Awaiting Payment",
     "new": "Received",
@@ -193,6 +198,9 @@ def public_order_payload(
         and order.get("payment_status") in ("unpaid", "rejected")
     ):
         payload["upi"] = {"payee": cafe["upi_id"], "name": cafe_name or "Restaurant"}
+    if order.get("payment_method") == "online" and order.get("payment_status") not in ("paid", "verified") \
+            and order_status not in ("cancelled", "expired"):
+        payload["payOnline"] = True
     return payload
 
 
@@ -447,6 +455,11 @@ async def create_public_table_order(
     method = PUBLIC_PAYMENT_METHODS.get((data.payment_method or "counter").lower().strip())
     if method is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported payment method")
+    platform = await get_platform_settings(db)
+    if method == "online" and not online_payments_ready(cafe, platform):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Online payment is not available here. Please pay at the counter.")
+    if method == "manual_upi" and online_payments_ready(cafe, platform):
+        method = "online"  # this restaurant takes UPI through the platform, never to its own UPI ID
     try:
         utr = normalize_utr(data.utr)
     except ValueError as e:
@@ -508,7 +521,7 @@ async def create_public_table_order(
     order_id = ObjectId()
     payments: List[Dict[str, Any]] = []
     payment_status = "unpaid"
-    if utr and method != "cash":
+    if utr and method not in ("cash", "online"):
         payments.append(
             PaymentAttempt(
                 attempt_id=secrets.token_hex(4),
@@ -555,9 +568,17 @@ async def create_public_table_order(
         "updated_at": now,
     }
     try:
+        order_doc["stock_lines"] = await reserve_stock(db, cafe_id, snapshots)
+    except StockError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    try:
         await db.orders.insert_one(order_doc)
     except DuplicateKeyError:
+        await give_back(db, cafe_id, order_doc["stock_lines"])
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This UTR has already been used for another order")
+    except Exception:
+        await give_back(db, cafe_id, order_doc["stock_lines"])
+        raise
 
     if session:
         await CartRepository(db).clear_cart(cafe_id, session.session_id)
@@ -597,6 +618,12 @@ async def create_public_table_order(
 
     payload = public_order_payload(order_doc, cafe, await cafe_prep_estimate(db, cafe_id))
     payload["trackingToken"] = order_doc["public_token"]
+    if method == "online":
+        try:
+            payload["gateway"] = await gateway_checkout(db, order_doc, cafe)
+        except ValueError as e:
+            # The order is in the kitchen already; the diner can retry the payment or pay at the counter.
+            payload["gatewayError"] = str(e)
     return payload
 
 

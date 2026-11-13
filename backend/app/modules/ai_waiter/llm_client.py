@@ -5,6 +5,7 @@ import httpx
 from openai import AsyncOpenAI
 from app.config import settings
 from app.logging import logger
+from app.modules.health.ai_usage import estimate_tokens, is_quota_error, note_ai_call
 
 # How long one model may take to start its reply (or pause mid-reply) before the next model is tried.
 # Overloaded models sometimes hang for a minute; diners should not watch "Thinking..." that long.
@@ -21,6 +22,14 @@ class EmptyReplyError(RuntimeError):
 
 _clients: Dict[Tuple[str, str], AsyncOpenAI] = {}
 _down_until: Dict[str, float] = {}
+# Providers whose streaming API rejects `stream_options` (token usage on a stream); their usage is estimated.
+_no_stream_usage: set = set()
+
+
+def model_cooldowns() -> Dict[str, float]:
+    """Seconds left before each recently failed model is tried first again (for the health screen)."""
+    now = time.monotonic()
+    return {m: round(t - now) for m, t in _down_until.items() if t > now}
 
 
 def _client(base_url: str, api_key: str) -> AsyncOpenAI:
@@ -42,6 +51,8 @@ class LLMClient:
             self.providers = [(base_url or settings.AI_BASE_URL, api_key or settings.AI_API_KEY or "not-needed-for-mock", model or settings.AI_MODEL)]
         else:
             self.providers = settings.ai_providers() or [(settings.AI_BASE_URL, "not-needed-for-mock", settings.AI_MODEL)]
+        # Who the calls are for, so usage and cost are attributed: {"db", "feature", "cafe_id"}.
+        self.usage_meta: Dict[str, Any] = {}
 
     def _in_order(self) -> List[Tuple[str, str, str]]:
         now = time.monotonic()
@@ -58,18 +69,34 @@ class LLMClient:
         anything (overloaded, rate-limited, timed out), the next configured model answers instead.
         """
         last_error: Optional[Exception] = None
+        prompt_chars = sum(len(str(m.get("content") or "")) for m in messages)
         for base_url, api_key, model in self._in_order():
             replied = False
+            started = time.monotonic()
+            meter: Dict[str, Any] = {"usage": None, "out_chars": 0}
+            self._meter = meter  # _stream_once records the provider's token usage here
             try:
                 async for event in self._stream_once(base_url, api_key, model, messages, tools):
                     if event["type"] == "tool_call" or (event["type"] == "text_delta" and event["content"].strip()):
                         replied = True
+                    if event["type"] == "text_delta":
+                        meter["out_chars"] += len(event["content"])
+                    elif event["type"] == "tool_call":
+                        meter["out_chars"] += len(json.dumps(event.get("arguments") or {})) + len(event.get("name") or "")
+                    if event["type"] == "finish":
+                        usage = meter["usage"] or {
+                            "prompt_tokens": estimate_tokens(prompt_chars), "completion_tokens": estimate_tokens(meter["out_chars"]),
+                        }
+                        await note_ai_call(model, started=started, usage=usage, estimated=meter["usage"] is None, **self.usage_meta)
                     yield event
                 return
             except Exception as e:
                 last_error = e
                 logger.warning(f"AI model {model} failed{' mid-reply' if replied else ''}: {type(e).__name__}: {e}")
-                quota = getattr(e, "status_code", None) == 429
+                quota = is_quota_error(e)
+                await note_ai_call(model, started=started, error=e,
+                                   usage={"prompt_tokens": estimate_tokens(prompt_chars), "completion_tokens": estimate_tokens(meter["out_chars"])},
+                                   estimated=True, **self.usage_meta)
                 _down_until[model] = time.monotonic() + (QUOTA_COOLDOWN_S if quota else COOLDOWN_S)
                 if replied:
                     break  # part of the reply is already on the diner's screen; it cannot be restarted
@@ -84,6 +111,9 @@ class LLMClient:
         messages: List[Dict[str, Any]],
         tools: Optional[List[Dict[str, Any]]],
     ) -> AsyncGenerator[Dict[str, Any], None]:
+        meter = getattr(self, "_meter", None)
+        if meter is None:
+            meter = {}
         kwargs: Dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -92,13 +122,28 @@ class LLMClient:
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
+        if base_url not in _no_stream_usage:
+            kwargs["stream_options"] = {"include_usage": True}  # the last chunk then carries token usage
 
-        stream = await _client(base_url, api_key).chat.completions.create(**kwargs)
+        try:
+            stream = await _client(base_url, api_key).chat.completions.create(**kwargs)
+        except Exception as e:
+            if "stream_options" in kwargs and getattr(e, "status_code", None) == 400 and "stream" in str(e).lower():
+                _no_stream_usage.add(base_url)  # this provider does not support it: estimate instead
+                kwargs.pop("stream_options")
+                stream = await _client(base_url, api_key).chat.completions.create(**kwargs)
+            else:
+                raise
 
         current_tool_calls: Dict[int, Dict[str, Any]] = {}
         said_something = False
 
         async for chunk in stream:
+            if getattr(chunk, "usage", None):
+                meter["usage"] = {
+                    "prompt_tokens": int(getattr(chunk.usage, "prompt_tokens", 0) or 0),
+                    "completion_tokens": int(getattr(chunk.usage, "completion_tokens", 0) or 0),
+                }
             delta = chunk.choices[0].delta if chunk.choices else None
             if not delta:
                 continue

@@ -3,6 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.modules.platform.entitlements import gate
 from app.config import settings
 from app.database import get_database
 from app.modules.admin.scope import require_cafe_scope
@@ -99,6 +100,7 @@ async def send_daily_brief(
     db=Depends(get_database),
 ):
     """Sends the chosen day's summary to the owner's WhatsApp now (the automatic send still happens as set)."""
+    await gate(db, current_user, "whatsapp_daily_report")
     cafe = await _cafe(db, current_user.cafe_id)
     cfg = brief_settings(cafe)
     if not settings.whatsapp_configured:

@@ -1,4 +1,5 @@
 import React from 'react';
+import { reportClientError } from '@/shared/lib/errorReporting';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '../Button';
 
@@ -14,6 +15,7 @@ export class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('[ErrorBoundary caught]:', error, errorInfo);
+    reportClientError(error, { componentStack: errorInfo?.componentStack });
   }
 
   handleReload = () => {

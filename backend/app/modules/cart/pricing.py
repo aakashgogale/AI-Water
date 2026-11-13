@@ -5,6 +5,8 @@ always read from the cafe's own menu. Nothing the browser or the AI says about m
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.modules.menu.stock import is_sold_out
+
 
 @dataclass
 class PricedLine:
@@ -19,9 +21,13 @@ def orderable_problem(item: Optional[Dict[str, Any]], hidden_categories: Sequenc
     """Why a dish cannot be ordered right now, or None when it can."""
     if not item or item.get("status", "published") != "published":
         return "That dish is no longer on the menu."
-    if (item.get("category") or "").strip().lower() in hidden_categories:
+    section = (item.get("category") or "").strip().lower()
+    if section in hidden_categories:
+        reasons = getattr(hidden_categories, "reasons", {})
+        if section in reasons and "only" in reasons[section]:
+            return f"'{item['name']}' {reasons[section]}"
         return f"'{item['name']}' is not being served right now."
-    if not item.get("is_available", True):
+    if not item.get("is_available", True) or is_sold_out(item):
         return f"'{item['name']}' is currently sold out."
     return None
 

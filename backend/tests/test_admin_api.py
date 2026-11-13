@@ -243,7 +243,8 @@ async def test_tables_live_floor_and_plan_table_limit(client, world):
     assert res.status_code == 200 and res.json()["max_tables"] == 5
     assert (await client.post("/v1/tables", json={"number": "5"}, headers=h)).status_code == 200
     capped = await client.post("/v1/tables", json={"number": "6"}, headers=h)
-    assert capped.status_code == 403 and "allows up to 5 tables" in capped.json()["detail"]
+    assert capped.status_code == 402 and "allows 5 active tables" in capped.json()["detail"]  # 402: upgrade prompt
+    assert capped.headers["X-Plan-Limit"] == "max_tables" and capped.headers["X-Upgrade-Plan"] == "pro"
     assert (await client.post("/v1/tables", json={"number": "5"}, headers=h)).status_code == 400  # duplicate
 
     listing = (await client.get("/v1/tables", headers=h)).json()
@@ -338,7 +339,8 @@ async def test_platform_overview_exposes_every_dashboard_field(client, world):
                 "saas_subscription_revenue", "platform_total", "avg_prep_time_mins", "avg_table_turn_mins", "qr_scans_today",
                 "platform_uptime_pct", "revenue_trajectory", "order_mix"):
         assert key in o, key
-    assert o["gross_revenue"] == 1000.0 and o["commission_earned"] == 50.0 and o["restaurants_earning"] == 950.0
+    # Diners paid the restaurant directly, so the platform kept no commission (only online split payments carry it).
+    assert o["gross_revenue"] == 1000.0 and o["commission_earned"] == 0.0 and o["restaurants_earning"] == 1000.0
     assert o["total_orders"] == 3 and o["orders_processed"] == 2 and o["total_cancelled_orders"] == 1
     assert o["completed_orders"] == 1 and o["utr_verification_pending"] == 1 and o["pending_orders"] == 1
     assert o["total_cash_orders"] == 1 and o["total_online_orders"] == 1

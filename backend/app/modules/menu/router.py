@@ -2,6 +2,7 @@ import re
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pymongo.errors import DuplicateKeyError
+from app.modules.platform.entitlements import feature_enabled, gate
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_customer_session, require_roles
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
@@ -16,9 +17,12 @@ from app.modules.menu.models import (
     MenuItemResponse,
     MenuItemUpdate,
 )
-from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository, hidden_category_names
+from app.modules.cafes.hours import ordering_state, unorderable_sections
+from app.modules.menu.stock import apply_daily_restock, today_ist
+from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository
 from app.modules.menu.serializers import normalize_doc_id, normalize_item, normalize_public_item
 from app.modules.menu.suggestions import suggest_for_cart
+from app.modules.platform.service import get_platform_settings
 
 router = APIRouter(prefix="/v1", tags=["Menu & Deals"])
 
@@ -33,25 +37,53 @@ async def get_public_menu(
     cafe = await resolve_public_cafe(db, cafe_slug, cafe_id)
     cid = str(cafe["_id"])
 
+    await apply_daily_restock(db, cid)
     items = await MenuRepository(db).get_published_menu(cid)
     categories = await MenuCategoryRepository(db).get_categories(cid)
     deals = await DealRepository(db).get_active_deals(cid)
-    hidden = await hidden_category_names(db, cid)
+    # Switched-off sections and sections outside their time slot (breakfast at night) are not offered.
+    hidden = await unorderable_sections(db, cid)
     items = [i for i in items if (i.get("category") or "").strip().lower() not in hidden]
+    categories = [c for c in categories if (c.get("name") or "").strip().lower() not in hidden]
+    state = ordering_state(cafe)
 
     return {
         "cafe_id": cid,
         "cafe_name": cafe.get("name"),
         "cafe_slug": cafe.get("slug"),
-        "is_accepting_orders": cafe.get("is_accepting_orders", True),
+        "is_accepting_orders": state["open"],
+        "ordering": public_ordering(state),
         "tagline": cafe.get("tagline"),
-        "storefront": public_storefront(cafe),
+        "storefront": public_storefront(cafe, custom=await feature_enabled(db, str(cafe["_id"]), "storefront_design")),
         "charges": public_charges(cafe),
         # Pay-by-UPI needs the restaurant's UPI ID; without one the diner is not offered UPI.
-        "payments": {"upi": bool((cafe.get("upi_id") or "").strip())},
+        "payments": _payment_options(cafe, await get_platform_settings(db)),
         "categories": [normalize_doc_id(c) for c in categories],
         "items": [normalize_public_item(i) for i in items],
         "deals": [normalize_doc_id(d) for d in deals],
+    }
+
+
+def _payment_options(cafe, platform):
+    """
+    How a diner may pay. Commission restaurants that are set up take online payments through the platform
+    (the split pays the restaurant), so their own UPI ID is not offered; otherwise diners pay the restaurant
+    directly by UPI when it has a UPI ID.
+    """
+    from app.modules.money.service import online_payments_ready
+
+    online = online_payments_ready(cafe, platform)
+    return {"online": online, "upi": (not online) and bool((cafe.get("upi_id") or "").strip())}
+
+
+def public_ordering(state):
+    """What the diner app shows: open or closed, the message, and when ordering reopens."""
+    return {
+        "open": state["open"],
+        "reason": state["reason"],
+        "message": state["message"],
+        "next_open": state["next_open"].isoformat() if state.get("next_open") else None,
+        "closes_at": state["closes_at"].isoformat() if state.get("closes_at") else None,
     }
 
 
@@ -119,6 +151,13 @@ async def update_menu_item(
     upd_dict = updates.model_dump(exclude_unset=True)
     if not upd_dict:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No update fields specified")
+    if {"stock", "stock_daily", "track_stock"} & set(upd_dict):
+        # A count typed today is today's count: the morning refill must not overwrite it until tomorrow.
+        upd_dict["stock_reset_day"] = today_ist()
+        if upd_dict.get("track_stock") and upd_dict.get("stock") is None:
+            current = await menu_repo.get_item(current_user.cafe_id, item_id)
+            if current is not None and current.get("stock") is None:
+                upd_dict["stock"] = upd_dict.get("stock_daily") or 0
 
     if not await menu_repo.update_item(current_user.cafe_id, item_id, upd_dict):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
@@ -146,6 +185,7 @@ async def create_deal(
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF)),
     db=Depends(get_database),
 ):
+    await gate(db, current_user, "deals")
     deal_repo = DealRepository(db)
     try:
         deal_id = await deal_repo.insert_one(current_user.cafe_id, data.model_dump())
@@ -180,9 +220,10 @@ async def get_public_cafe_info(
         "cafe_slug": cafe.get("slug"),
         "tagline": cafe.get("tagline"),
         "cuisine": cafe.get("cuisine"),
-        "is_accepting_orders": cafe.get("is_accepting_orders", True),
+        "is_accepting_orders": ordering_state(cafe)["open"],
+        "ordering": public_ordering(ordering_state(cafe)),
         "table_number": table_number.strip() if table_number else None,
         "table_valid": table_valid,
         "tables": tables,
-        "storefront": public_storefront(cafe),
+        "storefront": public_storefront(cafe, custom=await feature_enabled(db, str(cafe["_id"]), "storefront_design")),
     }

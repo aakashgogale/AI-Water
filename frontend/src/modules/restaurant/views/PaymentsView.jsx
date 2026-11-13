@@ -5,7 +5,7 @@ import { Banknote, Check, CheckCircle2, Copy, CreditCard, Search, Smartphone, Wa
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatTimeIST, minutesSince, todayIST } from '@/shared/lib/formatTime';
 import { useMarkPaid, useOrders, useVerifyPayment } from '../api/hooks';
-import { latestPayment, orderNo } from '../lib/order-flow';
+import { latestPayment, orderNo, orderPlace } from '../lib/order-flow';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { useNow } from '../components/OrderCard';
 import {
@@ -53,6 +53,7 @@ export function PaymentsView() {
       (o.order_no ?? '').toLowerCase().includes(q) ||
       `t${o.table_number}`.toLowerCase().includes(q) ||
       String(o.table_number).toLowerCase() === q ||
+      orderPlace(o).toLowerCase().includes(q) ||
       o.customer_name?.toLowerCase().includes(q) ||
       o.customer_phone?.toLowerCase().includes(q)
     );
@@ -160,7 +161,7 @@ function VerifyCard({ order, now, onOpen }) {
     <Card className="flex flex-col p-4">
       <div className="flex items-start justify-between gap-3">
         <button type="button" onClick={onOpen} className="min-w-0 text-left">
-          <p className="text-sm font-semibold text-text hover:underline">Table {order.table_number}</p>
+          <p className="text-sm font-semibold text-text hover:underline">{orderPlace(order)}</p>
           <p className="mt-0.5 text-xs text-text-muted">
             <span className="font-mono">{order.order_no || orderNo(order.id)}</span> · {formatTimeIST(submitted)} ·{' '}
             <span className="tabular-nums">{minutesSince(submitted, now)}m ago</span>
@@ -212,7 +213,7 @@ function CollectTable({ orders, onOpen }) {
       <TBody>
         {orders.map((o) => (
           <TR key={o.id}>
-            <TD className="font-medium">Table {o.table_number}</TD>
+            <TD className="font-medium">{orderPlace(o)}</TD>
             <TD>
               <button type="button" onClick={() => onOpen(o.id)} className="font-mono text-xs text-text hover:underline">
                 {o.order_no || orderNo(o.id)}

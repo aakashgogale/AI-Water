@@ -17,9 +17,11 @@ import {
   IndianRupee,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
-import { errorMessage } from '@/modules/restaurant/api/client';
+import { errorMessage, panelFetch } from '@/modules/restaurant/api/client';
+import { useAdminPermission } from '../services/adminSecurity';
 
 export function AdminCustomersView() {
+  const [revealed, setRevealed] = useState({}); // full numbers shown after a logged reveal
   const [customers, setCustomers] = useState(() => adminService.getCustomersSync());
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -89,7 +91,7 @@ export function AdminCustomersView() {
             Registered Customers
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            View diners who order from cafes on Cafe AI, their order frequencies, total lifetime value, and dietary preferences.
+            View diners who order from cafes on HelloTable, their order frequencies, total lifetime value, and dietary preferences.
           </p>
         </div>
 
@@ -274,12 +276,15 @@ export function AdminCustomersView() {
               <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Phone Number:</span>
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.phone || 'N/A'}</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{revealed[selectedCust.id]?.phone || selectedCust.phone || 'N/A'}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Email:</span>
-                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.email || 'N/A'}</span>
+                  <span className="font-semibold text-zinc-800 dark:text-zinc-200">{revealed[selectedCust.id]?.email || selectedCust.email || 'N/A'}</span>
                 </div>
+                {selectedCust.masked && !revealed[selectedCust.id] && (
+                  <RevealBox customerId={selectedCust.id} onRevealed={(v) => setRevealed((m) => ({ ...m, [selectedCust.id]: v }))} />
+                )}
                 <div className="flex justify-between">
                   <span className="text-zinc-500">City / Zone:</span>
                   <span className="font-semibold text-zinc-800 dark:text-zinc-200">{selectedCust.city || 'N/A'}</span>
@@ -330,3 +335,33 @@ export function AdminCustomersView() {
 }
 
 export default AdminCustomersView;
+
+
+/** Shows one diner's full number after a reason is given; the reveal is written to the privacy access log. */
+function RevealBox({ customerId, onRevealed }) {
+  const allowed = useAdminPermission('privacy.reveal');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  if (!allowed) return <p className="text-[11px] text-zinc-500">Numbers are masked for privacy. Your role cannot reveal them.</p>;
+  return (
+    <form
+      className="space-y-1.5 border-t border-zinc-200 pt-2 dark:border-zinc-700"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        try {
+          onRevealed(await panelFetch(`/v1/admin/privacy/customers/${customerId}/reveal`, { noMock: true, admin: true, method: 'POST', body: { reason: reason.trim() } }));
+        } catch (err) {
+          setError(errorMessage(err));
+        }
+      }}
+    >
+      <p className="text-[11px] text-zinc-500">Masked for privacy. To see the full number, say why; it is logged and the restaurant can see it.</p>
+      <div className="flex gap-2">
+        <input value={reason} onChange={(e) => setReason(e.target.value)} minLength={5} maxLength={300} placeholder="e.g. Ticket T-00012: diner asked for a refund"
+          className="flex-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-800" />
+        <button type="submit" disabled={reason.trim().length < 5} className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-zinc-900">Reveal</button>
+      </div>
+      {error && <p className="text-[11px] text-rose-600">{error}</p>}
+    </form>
+  );
+}

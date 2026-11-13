@@ -6,6 +6,7 @@ import { CartItemRow } from '../components/CartItemRow';
 import { MealSuggestions } from '../components/MealSuggestions';
 import { BrandLogo, UpiBadge } from '../components/PaymentLogos';
 import { UpiPay } from '../components/UpiPay';
+import { OnlinePay } from '../components/OnlinePay';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
@@ -97,6 +98,8 @@ export function CartPage() {
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [orderError, setOrderError] = useState('');
   const [upiAvailable, setUpiAvailable] = useState(true); // false when the restaurant has no UPI ID
+  const [onlineAvailable, setOnlineAvailable] = useState(false); // paid through the platform (commission model)
+  const [paidOnline, setPaidOnline] = useState(false);
   const [upiSent, setUpiSent] = useState(false);
   const [orderingPaused, setOrderingPaused] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
@@ -128,6 +131,8 @@ export function CartPage() {
         setDeals(menu.deals || []);
         setCharges(menu.charges || { gstPercent: 0, serviceChargePercent: 0 });
         setUpiAvailable(menu.payments?.upi !== false);
+        setOnlineAvailable(menu.payments?.online === true);
+        if (menu.payments?.online === true) setPaymentMethod((m) => (m === 'upi' ? 'online' : m));
       })
       .catch(() => setDeals([]));
   }, []);
@@ -136,7 +141,8 @@ export function CartPage() {
   const estimatedDiscount = appliedDeal ? estimateDealDiscount(appliedDeal, cartTotal) : 0;
   const minShortfall = appliedDeal && estimatedDiscount === 0 ? Math.max(0, (appliedDeal.minOrder || 0) - cartTotal) : 0;
   const bill = estimateBill(cartTotal, estimatedDiscount, charges);
-  const method = paymentMethod === 'upi' && !upiAvailable ? 'counter' : paymentMethod;
+  const method =
+    (paymentMethod === 'upi' && !upiAvailable) || (paymentMethod === 'online' && !onlineAvailable) ? 'counter' : paymentMethod;
   const noCharges = charges && !charges.gstPercent && !charges.serviceChargePercent;
   // Only send a code the server will accept; below the minimum it would be rejected.
   const dealCodeToSend = appliedDeal && estimatedDiscount > 0 ? appliedDeal.code : undefined;
@@ -202,6 +208,7 @@ export function CartPage() {
       });
       resetAfterOrder();
       setUpiSent(false);
+      setPaidOnline(false);
       setPaymentModalOpen(false);
       setOrderSuccess(placed);
     } catch (e) {
@@ -485,6 +492,19 @@ export function CartPage() {
             />
           </div>
 
+          {onlineAvailable && (
+            <PayGroup title="Pay now">
+              <PayOption
+                id="online"
+                selected={method}
+                onSelect={setPaymentMethod}
+                icon={<UpiBadge className="h-5" />}
+                title="Pay online"
+                hint="UPI, cards or net banking"
+                logos={['gpay', 'phonepe', 'visa']}
+              />
+            </PayGroup>
+          )}
           {upiAvailable && (
             <PayGroup title="Pay now">
               <PayOption
@@ -528,7 +548,8 @@ export function CartPage() {
               />
               <span>
                 Send me offers from <strong className="font-semibold text-zinc-700">{session.cafeName || 'this restaurant'}</strong> on{' '}
-                {phoneDigits.slice(-10)}. Optional, and you can stop any time.
+                {phoneDigits.slice(-10)}. Optional, and you can stop any time.{' '}
+                <a href="/user/privacy" className="underline underline-offset-2">Your data &amp; privacy</a>
               </span>
             </label>
           )}
@@ -541,7 +562,7 @@ export function CartPage() {
           )}
 
           <Button variant="primary" size="full" isLoading={isProcessing} onClick={handleConfirmOrder} className="rounded-full font-bold">
-            {method === 'upi' ? `Place order & pay ${money(bill.total)}` : 'Place order'}
+            {method === 'upi' || method === 'online' ? `Place order & pay ${money(bill.total)}` : 'Place order'}
           </Button>
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -573,7 +594,18 @@ export function CartPage() {
             </div>
           </div>
 
-          {orderSuccess?.upi && !upiSent ? (
+          {orderSuccess?.payOnline && !paidOnline ? (
+            <div className="space-y-3 border-t border-zinc-100 pt-4">
+              <p className="text-sm text-zinc-700">
+                Pay <strong className="text-zinc-950">{money(orderSuccess.totalAmount)}</strong> to {orderSuccess.cafeName || 'the restaurant'}
+              </p>
+              <OnlinePay order={orderSuccess} guest={{ name: guestName, phone: phoneDigits }} onPaid={() => setPaidOnline(true)} />
+            </div>
+          ) : paidOnline ? (
+            <p className="rounded-xl bg-emerald-50 px-3.5 py-3 text-sm font-medium text-emerald-700">
+              Paid {money(orderSuccess?.totalAmount)}. Thank you! No need to pay at the counter.
+            </p>
+          ) : orderSuccess?.upi && !upiSent ? (
             <div className="space-y-3 border-t border-zinc-100 pt-4">
               <p className="text-sm text-zinc-700">
                 Pay <strong className="text-zinc-950">{money(orderSuccess.totalAmount)}</strong> to {orderSuccess.upi.name}
@@ -589,7 +621,7 @@ export function CartPage() {
           )}
 
           <Button
-            variant={orderSuccess?.upi && !upiSent ? 'secondary' : 'primary'}
+            variant={(orderSuccess?.upi && !upiSent) || (orderSuccess?.payOnline && !paidOnline) ? 'secondary' : 'primary'}
             size="full"
             className="rounded-full"
             onClick={() => {
@@ -597,7 +629,7 @@ export function CartPage() {
               navigate('/user/orders');
             }}
           >
-            {orderSuccess?.upi && !upiSent ? 'Pay later from Your Orders' : 'Track your order'}
+            {(orderSuccess?.upi && !upiSent) || (orderSuccess?.payOnline && !paidOnline) ? 'Pay later from Your Orders' : 'Track your order'}
           </Button>
         </div>
       </Modal>

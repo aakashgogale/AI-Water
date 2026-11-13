@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { WebSocketClient } from '@/shared/realtime/websocket-client';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { useToast } from '@/shared/ui/toast';
-import { PanelApiError, panelFetch } from '../api/client';
+import { PanelApiError, panelFetch, usePanelAuth } from '../api/client';
 import { panelKeys } from '../api/hooks';
 import { CALL_REASON_LABEL } from '../lib/order-flow';
 import { notifyDesktop, playAlert, unlockAudio } from '../lib/alerts';
@@ -26,7 +26,7 @@ async function fetchStaffTicket() {
   }
 }
 
-const ORDER_EVENTS = new Set(['order.created', 'order.status_changed', 'payment.submitted', 'payment.approved', 'payment.rejected']);
+const ORDER_EVENTS = new Set(['order.created', 'order.status_changed', 'payment.submitted', 'payment.approved', 'payment.rejected', 'table.moved']);
 const CALL_EVENTS = new Set(['staff.called', 'staff_call.updated']);
 const FEEDBACK_EVENTS = new Set(['feedback.created', 'feedback.updated']);
 
@@ -65,10 +65,14 @@ export function PanelRealtimeProvider({ children }) {
       }
     });
 
+    // A support "view as" session watches quietly: no rings or desktop notifications on the admin's computer.
+    const watching = Boolean(usePanelAuth.getState().session?.view_as);
     const alert = (kind, title, body, variant = 'info') => {
-      playAlert(kind);
+      if (!watching) {
+        playAlert(kind);
+        notifyDesktop(title, body);
+      }
       toast(`${title}: ${body}`, variant, 8000);
-      notifyDesktop(title, body);
     };
 
     const unSub = client.subscribe((evt) => {
@@ -79,12 +83,33 @@ export function PanelRealtimeProvider({ children }) {
         qc.invalidateQueries({ queryKey: panelKeys.overview });
         qc.invalidateQueries({ queryKey: panelKeys.tablesLive });
         qc.invalidateQueries({ queryKey: ['panel', 'orders'] });
+        qc.invalidateQueries({ queryKey: panelKeys.dayCloseAll });
+        qc.invalidateQueries({ queryKey: panelKeys.stock });
+        qc.invalidateQueries({ queryKey: ['panel', 'table-bill'] });
         if (data?.order_id) qc.invalidateQueries({ queryKey: panelKeys.order(data.order_id) });
       }
       if (CALL_EVENTS.has(type)) {
         qc.invalidateQueries({ queryKey: panelKeys.calls });
         qc.invalidateQueries({ queryKey: panelKeys.overview });
         qc.invalidateQueries({ queryKey: panelKeys.tablesLive });
+      }
+      if (type === 'day.closed') qc.invalidateQueries({ queryKey: panelKeys.dayCloseAll });
+      if (type === 'menu.stock') {
+        qc.invalidateQueries({ queryKey: panelKeys.stock });
+        qc.invalidateQueries({ queryKey: panelKeys.menu });
+        // Orders ran it down: tell whoever is on shift so the kitchen can make more (not for a manual restock).
+        if (!replay && !data?.manual) {
+          if (data?.sold_out) toast(`${data.name} is now sold out`, 'warning', 8000);
+          else if (data?.stock != null) toast(`Only ${data.stock} left of ${data.name}`, 'warning', 6000);
+        }
+      }
+      if (type === 'announcement.published') {
+        qc.invalidateQueries({ queryKey: ['panel', 'announcements'] });
+        if (!replay) toast(`New from HelloTable: ${data?.title ?? 'an announcement'}`, data?.severity === 'critical' ? 'danger' : 'info', 8000);
+      }
+      if (type === 'support.replied') {
+        qc.invalidateQueries({ queryKey: ['panel', 'support'] });
+        if (!replay) toast(`HelloTable support replied: ${data?.subject ?? 'your request'}`, 'info', 8000);
       }
       if (FEEDBACK_EVENTS.has(type)) {
         qc.invalidateQueries({ queryKey: panelKeys.feedback });
@@ -93,8 +118,11 @@ export function PanelRealtimeProvider({ children }) {
       }
       if (replay) return;
 
-      const table = data?.table_number ? `Table ${data.table_number}` : 'A table';
-      if (type === 'order.created') {
+      const table = data?.place || (data?.table_number ? `Table ${data.table_number}` : 'A table');
+      if (type === 'order.created' && data?.source === 'staff') {
+        // Entered at the counter: the kitchen sees the ticket; no ring, the person who took it already knows.
+        toast(`${table} sent to the kitchen · ${formatCurrency(data?.total_paise)}`, 'default', 4000);
+      } else if (type === 'order.created') {
         const awaiting = data?.order_status === 'awaiting_payment';
         alert('order', 'New order', `${table} · ${formatCurrency(data?.total_paise)}${awaiting ? ' · awaiting payment' : ''}`, 'info');
       } else if (type === 'payment.submitted') {

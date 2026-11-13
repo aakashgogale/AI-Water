@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { cn } from '@/shared/lib/cn';
 import { ArrowDown, ArrowLeft, ArrowUp, FolderPlus, LayoutList, Pencil, Plus, Trash2 } from 'lucide-react';
 import { usePanelAuth } from '../../api/client';
 import { useCreateCategory, useDeleteCategory, useFullMenu, useUpdateCategory } from '../../api/hooks';
@@ -9,6 +10,7 @@ import {
   Button,
   ButtonLink,
   Card,
+  ChipToggle,
   Drawer,
   EmptyState,
   IconButton,
@@ -23,7 +25,7 @@ import {
   TextField,
   Toggle,
 } from '../../components/ui';
-import { PhotoField, PhotoThumb, menuCategories } from './menuShared';
+import { PhotoField, PhotoThumb, SLOT_PRESETS, menuCategories, slotLabel, slotOpenNow } from './menuShared';
 
 /**
  * Menu categories: the sections of the menu, each with an optional photo and an on/off switch. Switching a
@@ -119,9 +121,14 @@ export function MenuCategoriesView() {
                           <p className="truncate font-medium text-text">{c.name}</p>
                           {c.derived ? (
                             <p className="text-xs text-text-muted">Used by dishes but not saved as a category</p>
-                          ) : (
-                            !isOn && <p className="text-xs text-text-muted">Its dishes are hidden from diners</p>
-                          )}
+                          ) : !isOn ? (
+                            <p className="text-xs text-text-muted">Its dishes are hidden from diners</p>
+                          ) : c.time_slot ? (
+                            <p className={cn('text-xs', slotOpenNow(c.time_slot) ? 'text-text-muted' : 'text-tone-amber-fg')}>
+                              Served {slotLabel(c.time_slot)}
+                              {slotOpenNow(c.time_slot) ? '' : ' · hidden right now'}
+                            </p>
+                          ) : null}
                         </div>
                       </div>
                     </TD>
@@ -201,14 +208,18 @@ export function CategoryDrawer({ category, categories, onClose }) {
   const [name, setName] = React.useState(category?.name ?? '');
   const [imageUrl, setImageUrl] = React.useState(category?.image_url ?? '');
   const [isActive, setIsActive] = React.useState(category ? category.is_active !== false : true);
+  const [timed, setTimed] = React.useState(Boolean(category?.time_slot));
+  const [start, setStart] = React.useState(category?.time_slot?.start ?? '07:00');
+  const [end, setEnd] = React.useState(category?.time_slot?.end ?? '11:30');
+  const slotError = timed && (!start || !end) ? 'Set both times.' : timed && start === end ? "Start and end can't be the same." : '';
 
   const clean = name.trim();
   const taken = categories.some((c) => c.id !== category?.id && c.name.toLowerCase() === clean.toLowerCase());
 
   const submit = (e) => {
     e.preventDefault();
-    if (!clean || taken) return;
-    const body = { name: clean, image_url: imageUrl || null, is_active: isActive };
+    if (!clean || taken || slotError) return;
+    const body = { name: clean, image_url: imageUrl || null, is_active: isActive, time_slot: timed ? { start, end } : null };
     if (category) update.mutate({ id: category.id, patch: body }, { onSuccess: onClose });
     else create.mutate({ ...body, sort_order: categories.length }, { onSuccess: onClose });
   };
@@ -222,7 +233,7 @@ export function CategoryDrawer({ category, categories, onClose }) {
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="category-form" variant="primary" disabled={!clean || taken} loading={create.isPending || update.isPending}>
+          <Button type="submit" form="category-form" variant="primary" disabled={!clean || taken || Boolean(slotError)} loading={create.isPending || update.isPending}>
             {category ? 'Save changes' : 'Add category'}
           </Button>
         </>
@@ -252,6 +263,38 @@ export function CategoryDrawer({ category, categories, onClose }) {
             <p className="mt-0.5 text-xs text-text-muted">When off, every dish in this category is hidden.</p>
           </div>
           <Toggle label="Visible to diners" checked={isActive} onChange={setIsActive} />
+        </div>
+        <div className="rounded-lg border border-border px-3 py-2.5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-[13px] font-medium text-text">Serve only at certain times</p>
+              <p className="mt-0.5 text-xs text-text-muted">Outside these times its dishes disappear from the diner menu and cannot be ordered (Indian time).</p>
+            </div>
+            <Toggle label="Serve only at certain times" checked={timed} onChange={setTimed} />
+          </div>
+          {timed && (
+            <div className="mt-3 space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {SLOT_PRESETS.map((p) => (
+                  <ChipToggle key={p.label} active={start === p.start && end === p.end} onClick={() => { setStart(p.start); setEnd(p.end); }}>
+                    {p.label}
+                  </ChipToggle>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <TextField label="From" type="time" value={start} onChange={(e) => setStart(e.target.value)} />
+                <TextField label="Until" type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
+              </div>
+              {slotError ? (
+                <p className="text-xs text-tone-red-fg">{slotError}</p>
+              ) : (
+                <p className="text-xs text-text-muted">
+                  Served {slotLabel({ start, end })}
+                  {end < start ? ' (past midnight)' : ''} · {slotOpenNow({ start, end }) ? 'available right now' : 'not available right now'}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       </form>
     </Drawer>

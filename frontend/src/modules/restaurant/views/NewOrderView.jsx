@@ -1,0 +1,657 @@
+'use client';
+
+import * as React from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Banknote,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Minus,
+  Phone,
+  Plus,
+  Printer,
+  Search,
+  ShoppingBag,
+  Smartphone,
+  StickyNote,
+  Trash2,
+  UtensilsCrossed,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { cn } from '@/shared/lib/cn';
+import { formatCurrency } from '@/shared/lib/formatCurrency';
+import { posQuoteRequest, printBill, useCreateStaffOrder, useFullMenu, useTables } from '../api/hooks';
+import { errorMessage } from '../api/client';
+import { orderNo, orderPlace } from '../lib/order-flow';
+import { useToast } from '@/shared/ui/toast';
+import {
+  Badge,
+  Button,
+  Card,
+  ChipToggle,
+  Drawer,
+  EmptyState,
+  Input,
+  Kbd,
+  PageHeader,
+  Segmented,
+  Skeleton,
+  Textarea,
+} from '../components/ui';
+import { FoodTypeMark, assetUrl, foodTypeOf, isLowStock, isSoldOutByStock, menuCategories, slotLabel, slotOpenNow, stockLeft } from './menu/menuShared';
+
+const TYPE_KEY = 'panel_pos_type';
+const ORDER_TYPES = [
+  { value: 'takeaway', label: 'Parcel', icon: ShoppingBag },
+  { value: 'dine_in', label: 'Dine-in', icon: UtensilsCrossed },
+  { value: 'phone', label: 'Phone', icon: Phone },
+];
+const PAY_OPTIONS = [
+  { value: '', label: 'Pay later', icon: Clock },
+  { value: 'cash', label: 'Cash', icon: Banknote },
+  { value: 'manual_upi', label: 'UPI', icon: Smartphone },
+  { value: 'card', label: 'Card', icon: CreditCard },
+];
+
+const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `pos-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+const lineKey = (l) => [l.itemId, l.variantId || '', [...l.addOns.map((a) => a.id)].sort().join('+'), (l.note || '').trim()].join('|');
+
+/** Price shown before the server's quote arrives (the quote is what gets charged). */
+function estimate(line) {
+  return (line.unitPrice + line.addOns.reduce((s, a) => s + (a.price_paise || 0), 0)) * line.quantity;
+}
+
+function readType() {
+  try {
+    return localStorage.getItem(TYPE_KEY) || 'takeaway';
+  } catch {
+    return 'takeaway';
+  }
+}
+
+export function NewOrderView() {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { data: menu, isLoading: menuLoading } = useFullMenu();
+  const { data: tables } = useTables();
+  const create = useCreateStaffOrder();
+  const searchRef = React.useRef(null);
+
+  const [search, setSearch] = React.useState('');
+  const [category, setCategory] = React.useState('all');
+  const [picking, setPicking] = React.useState(null); // dish with sizes / add-ons being configured
+
+  const [orderType, setOrderType] = React.useState(readType);
+  const [tableNumber, setTableNumber] = React.useState('');
+  const [customerName, setCustomerName] = React.useState('');
+  const [customerPhone, setCustomerPhone] = React.useState('');
+  const [pickupTime, setPickupTime] = React.useState('');
+  const [note, setNote] = React.useState('');
+  const [dealCode, setDealCode] = React.useState('');
+  const [lines, setLines] = React.useState([]);
+  const [payMethod, setPayMethod] = React.useState('');
+  const [cashReceived, setCashReceived] = React.useState('');
+  const [utr, setUtr] = React.useState('');
+  const [ticketKey, setTicketKey] = React.useState(newKey);
+  const [placed, setPlaced] = React.useState(null);
+
+  const [quote, setQuote] = React.useState(null);
+  const [quoting, setQuoting] = React.useState(false);
+  const [quoteError, setQuoteError] = React.useState('');
+  const quoteSeq = React.useRef(0);
+
+  // ------------------------------------------------------------------ menu
+  const items = React.useMemo(
+    () => (menu?.items ?? []).filter((i) => (i.status ?? 'published') === 'published'),
+    [menu]
+  );
+  const categories = React.useMemo(() => menuCategories(menu).filter((c) => c.is_active !== false && items.some((i) => i.category === c.name)), [menu, items]);
+  const shown = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return items.filter(
+      (i) => (category === 'all' || i.category === category) && (!q || i.name.toLowerCase().includes(q) || (i.category || '').toLowerCase().includes(q))
+    );
+  }, [items, category, search]);
+  // Sections that cannot be ordered right now (switched off, or outside their time slot), re-checked every minute.
+  const [minute, setMinute] = React.useState(0);
+  React.useEffect(() => {
+    const id = setInterval(() => setMinute((m) => m + 1), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const blockedSections = React.useMemo(() => {
+    const map = new Map();
+    menuCategories(menu).forEach((c) => {
+      if (c.is_active === false) map.set(c.name, 'Section switched off');
+      else if (c.time_slot && !slotOpenNow(c.time_slot)) map.set(c.name, `Served ${slotLabel(c.time_slot)}`);
+    });
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu, minute]);
+  const qtyByItem = React.useMemo(() => {
+    const m = {};
+    lines.forEach((l) => (m[l.itemId] = (m[l.itemId] || 0) + l.quantity));
+    return m;
+  }, [lines]);
+
+  const activeTables = (tables ?? []).filter((t) => t.is_active !== false);
+
+  // ------------------------------------------------------------------ ticket editing
+  const addLine = (item, { variant = null, addOns = [], lineNote = '' } = {}) => {
+    const line = {
+      itemId: item.id,
+      name: item.name,
+      variantId: variant?.id || null,
+      variantName: variant?.name || null,
+      unitPrice: variant ? variant.price_paise : item.price_paise,
+      addOns,
+      note: lineNote,
+      quantity: 1,
+    };
+    setLines((ls) => {
+      const key = lineKey(line);
+      const at = ls.findIndex((l) => lineKey(l) === key);
+      if (at >= 0) return ls.map((l, i) => (i === at ? { ...l, quantity: Math.min(50, l.quantity + 1) } : l));
+      return [...ls, line];
+    });
+  };
+
+  const tapDish = (item) => {
+    if (item.is_available === false || isSoldOutByStock(item) || blockedSections.has(item.category)) return;
+    if ((item.variants?.length ?? 0) > 0 || (item.add_ons?.length ?? 0) > 0) setPicking(item);
+    else addLine(item);
+  };
+
+  const setQty = (index, qty) =>
+    setLines((ls) => (qty <= 0 ? ls.filter((_, i) => i !== index) : ls.map((l, i) => (i === index ? { ...l, quantity: Math.min(50, qty) } : l))));
+  const setLineNote = (index, text) => setLines((ls) => ls.map((l, i) => (i === index ? { ...l, note: text } : l)));
+
+  const reset = () => {
+    setLines([]);
+    setTableNumber('');
+    setCustomerName('');
+    setCustomerPhone('');
+    setPickupTime('');
+    setNote('');
+    setDealCode('');
+    setPayMethod('');
+    setCashReceived('');
+    setUtr('');
+    setQuote(null);
+    setPlaced(null);
+    setTicketKey(newKey());
+    setTimeout(() => searchRef.current?.focus(), 0);
+  };
+
+  const chooseType = (value) => {
+    setOrderType(value);
+    try {
+      localStorage.setItem(TYPE_KEY, value);
+    } catch {
+      // storage unavailable
+    }
+  };
+
+  // ------------------------------------------------------------------ live price from the server
+  const requestItems = React.useMemo(
+    () =>
+      lines.map((l) => ({
+        id: l.itemId,
+        variant_id: l.variantId || undefined,
+        add_on_ids: l.addOns.map((a) => a.id),
+        quantity: l.quantity,
+        note: l.note.trim() || undefined,
+      })),
+    [lines]
+  );
+  const appliedCode = dealCode.trim();
+  React.useEffect(() => {
+    if (!requestItems.length) {
+      setQuote(null);
+      setQuoteError('');
+      return undefined;
+    }
+    const seq = ++quoteSeq.current;
+    setQuoting(true);
+    const t = setTimeout(async () => {
+      try {
+        const q = await posQuoteRequest({ items: requestItems, deal_code: appliedCode || undefined });
+        if (seq === quoteSeq.current) {
+          setQuote(q);
+          setQuoteError('');
+        }
+      } catch (err) {
+        if (seq === quoteSeq.current) setQuoteError(errorMessage(err));
+      } finally {
+        if (seq === quoteSeq.current) setQuoting(false);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [requestItems, appliedCode]);
+
+  const fresh = quote && !quoting && quote.lines?.length === lines.length;
+  const total = fresh ? quote.total_paise : lines.reduce((s, l) => s + estimate(l), 0);
+  const cashPaise = Math.round((Number(String(cashReceived).replace(/[^\d.]/g, '')) || 0) * 100);
+  const change = cashPaise - total;
+
+  const problem =
+    !lines.length
+      ? 'Add a dish'
+      : orderType === 'dine_in' && !tableNumber
+        ? 'Choose a table'
+        : orderType === 'phone' && (!customerName.trim() || customerPhone.replace(/\D/g, '').length < 10)
+          ? 'Add the customer’s name and phone'
+          : quoteError || (quote?.deal_error && appliedCode ? quote.deal_error : '');
+
+  const submit = () => {
+    if (problem || create.isPending || !fresh) return;
+    create.mutate(
+      {
+        order_type: orderType,
+        table_number: orderType === 'dine_in' ? tableNumber : undefined,
+        customer_name: customerName.trim() || undefined,
+        customer_phone: customerPhone.trim() || undefined,
+        pickup_time: orderType === 'dine_in' ? undefined : pickupTime.trim() || undefined,
+        special_instructions: note.trim() || undefined,
+        deal_code: appliedCode || undefined,
+        items: requestItems,
+        payment_method: payMethod || undefined,
+        utr: payMethod === 'manual_upi' ? utr.trim() || undefined : undefined,
+        idempotency_key: ticketKey,
+      },
+      {
+        onSuccess: (order) => {
+          setPlaced({ order, change: payMethod === 'cash' && cashPaise > 0 ? change : null });
+          toast(`${orderPlace(order)} sent to the kitchen`, 'success', 2500);
+        },
+      }
+    );
+  };
+
+  // Keyboard: "/" searches the menu, Ctrl/⌘+Enter places the order.
+  React.useEffect(() => {
+    const onKey = (e) => {
+      const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      if (e.key === '/' && !typing) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        submit();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  return (
+    <div>
+      <PageHeader
+        title="New order"
+        description="Parcel, walk-in, phone or a table order taken by staff. It goes straight to the kitchen."
+        actions={
+          <span className="hidden items-center gap-1.5 text-xs text-text-subtle md:flex">
+            <Kbd>/</Kbd> search <Kbd className="ml-2">Ctrl</Kbd>
+            <Kbd>Enter</Kbd> place order
+          </span>
+        }
+      />
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        {/* ------------------------------------------------------------ menu */}
+        <div className="min-w-0">
+          <div className="relative mb-3">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-subtle" />
+            <Input
+              ref={searchRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search dishes…"
+              className="h-10 pl-9"
+              aria-label="Search dishes"
+              autoFocus
+            />
+          </div>
+          <div className="no-scrollbar -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
+            <ChipToggle active={category === 'all'} onClick={() => setCategory('all')}>
+              All
+            </ChipToggle>
+            {categories.map((c) => (
+              <ChipToggle key={c.id} active={category === c.name} onClick={() => setCategory(c.name)} className="shrink-0">
+                {c.name}
+              </ChipToggle>
+            ))}
+          </div>
+
+          {menuLoading ? (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <Skeleton key={i} className="h-[76px] rounded-[14px]" />
+              ))}
+            </div>
+          ) : shown.length === 0 ? (
+            <EmptyState icon={<Search />} title={items.length ? 'No dishes match' : 'Your menu is empty'} description={items.length ? 'Try another word or section.' : 'Add dishes in Menu first.'} />
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+              {shown.map((item) => {
+                const blockedWhy = blockedSections.get(item.category);
+                const soldOut = item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy);
+                const qty = qtyByItem[item.id];
+                const from = item.variants?.length ? Math.min(...item.variants.map((v) => v.price_paise)) : item.price_paise;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => tapDish(item)}
+                    disabled={soldOut}
+                    className={cn(
+                      'relative flex items-center gap-2.5 rounded-[14px] border bg-surface p-2 text-left shadow-apple transition-all active:scale-[0.98]',
+                      qty ? 'border-accent/60 ring-2 ring-accent/15' : 'border-border/70 hover:border-border-strong',
+                      soldOut && 'cursor-not-allowed opacity-50'
+                    )}
+                  >
+                    <span className="size-14 shrink-0 overflow-hidden rounded-[10px] bg-surface-alt">
+                      {item.image_url && <img src={assetUrl(item.image_url)} alt="" loading="lazy" className="size-full object-cover" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start gap-1.5">
+                        <FoodTypeMark type={foodTypeOf(item)} className="mt-0.5" />
+                        <span className="line-clamp-2 text-[13px] font-semibold leading-4 text-text">{item.name}</span>
+                      </span>
+                      <span className="mt-1 block text-xs tabular-nums text-text-muted">
+                        {blockedWhy || (soldOut ? 'Sold out' : `${item.variants?.length ? 'from ' : ''}${formatCurrency(from)}`)}
+                        {!soldOut && isLowStock(item) && <span className="ml-1 font-semibold text-tone-amber-fg">· {stockLeft(item)} left</span>}
+                      </span>
+                    </span>
+                    {qty > 0 && (
+                      <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg shadow">
+                        {qty}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* ------------------------------------------------------------ ticket */}
+        <Card className="lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.5rem)] lg:overflow-y-auto">
+          {placed ? (
+            <Placed placed={placed} onNew={reset} onBoard={() => navigate('/restaurant/orders')} toast={toast} />
+          ) : (
+            <div className="p-4">
+              <Segmented value={orderType} onChange={chooseType} options={ORDER_TYPES} label="Order type" className="flex w-full [&>button]:flex-1 [&>button]:justify-center" />
+
+              <div className="mt-3 space-y-2">
+                {orderType === 'dine_in' && (
+                  <select
+                    value={tableNumber}
+                    onChange={(e) => setTableNumber(e.target.value)}
+                    className="h-9 w-full rounded-input border border-border-strong/60 bg-surface px-3 text-sm text-text"
+                    aria-label="Table"
+                  >
+                    <option value="">Choose table…</option>
+                    {activeTables.map((t) => (
+                      <option key={t.id ?? t.number} value={t.number}>
+                        Table {t.number}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <Input value={customerName} onChange={(e) => setCustomerName(e.target.value)} placeholder={orderType === 'phone' ? 'Customer name *' : 'Name (optional)'} maxLength={80} aria-label="Customer name" />
+                  <Input value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} placeholder={orderType === 'phone' ? 'Phone *' : 'Phone (optional)'} inputMode="tel" maxLength={24} aria-label="Customer phone" />
+                </div>
+                {orderType !== 'dine_in' && (
+                  <Input value={pickupTime} onChange={(e) => setPickupTime(e.target.value)} placeholder={orderType === 'phone' ? 'Pickup time, e.g. 7:30 pm' : 'Ready by (optional)'} maxLength={40} aria-label="Pickup time" />
+                )}
+              </div>
+
+              {/* lines */}
+              <div className="mt-4 border-t border-border/70 pt-3">
+                {lines.length === 0 ? (
+                  <p className="py-8 text-center text-[13px] text-text-subtle">Tap dishes on the left to add them.</p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {lines.map((l, i) => (
+                      <TicketLine
+                        key={lineKey(l)}
+                        line={l}
+                        total={fresh ? quote.lines[i]?.line_total_paise : estimate(l)}
+                        onQty={(q) => setQty(i, q)}
+                        onNote={(t) => setLineNote(i, t)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {lines.length > 0 && (
+                <>
+                  <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+                    <Input value={dealCode} onChange={(e) => setDealCode(e.target.value.toUpperCase())} placeholder="Deal code" maxLength={32} aria-label="Deal code" />
+                    <span className="self-center text-xs">
+                      {quote?.deal_code ? (
+                        <span className="font-semibold text-tone-green-fg">Saved {formatCurrency(quote.discount_paise)}</span>
+                      ) : quote?.deal_error && appliedCode ? (
+                        <span className="text-tone-red-fg">Not valid</span>
+                      ) : null}
+                    </span>
+                  </div>
+                  {quote?.deal_error && appliedCode && <p className="mt-1 text-xs text-tone-red-fg">{quote.deal_error}</p>}
+
+                  <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for the kitchen (optional)" maxLength={300} className="min-h-[44px]" wrapperClassName="mt-2" />
+
+                  {/* totals */}
+                  <dl className={cn('mt-3 space-y-1 rounded-xl bg-surface-alt/60 px-3 py-2.5 text-[13px] transition-opacity', !fresh && 'opacity-60')}>
+                    <Row label="Subtotal" value={fresh ? quote.subtotal_paise : null} />
+                    {fresh && quote.discount_paise > 0 && <Row label={`Discount (${quote.deal_code})`} value={-quote.discount_paise} />}
+                    {fresh && quote.tax_paise > 0 && <Row label="GST" value={quote.tax_paise} />}
+                    {fresh && quote.service_charge_paise > 0 && <Row label="Service charge" value={quote.service_charge_paise} />}
+                    <div className="flex items-center justify-between border-t border-border/70 pt-1.5 text-[15px] font-bold text-text">
+                      <dt>Total</dt>
+                      <dd className="tabular-nums">{formatCurrency(total)}</dd>
+                    </div>
+                  </dl>
+
+                  {/* payment */}
+                  <p className="mt-4 mb-1.5 text-xs font-semibold text-text-muted">Payment</p>
+                  <Segmented value={payMethod} onChange={setPayMethod} options={PAY_OPTIONS} label="Payment" size="sm" className="flex w-full [&>button]:flex-1 [&>button]:justify-center" />
+                  {payMethod === 'cash' && (
+                    <div className="mt-2 grid grid-cols-2 items-center gap-2">
+                      <Input value={cashReceived} onChange={(e) => setCashReceived(e.target.value)} placeholder="Cash received" inputMode="decimal" aria-label="Cash received" />
+                      <span className={cn('text-right text-[13px] font-semibold tabular-nums', !cashPaise ? 'text-text-subtle' : change < 0 ? 'text-tone-red-fg' : 'text-tone-green-fg')}>
+                        {!cashPaise ? 'Change —' : change < 0 ? `Short ${formatCurrency(-change)}` : `Return ${formatCurrency(change)}`}
+                      </span>
+                    </div>
+                  )}
+                  {payMethod === 'manual_upi' && (
+                    <Input value={utr} onChange={(e) => setUtr(e.target.value.replace(/\s/g, ''))} placeholder="UTR (optional)" maxLength={22} className="mt-2" aria-label="UPI reference" />
+                  )}
+                  <p className="mt-1.5 text-[11px] text-text-subtle">
+                    {payMethod ? 'Recorded as paid now.' : 'Collect later from the order (Live orders, Payments or Day close).'}
+                  </p>
+                </>
+              )}
+
+              <Button variant="primary" size="xl" fullWidth className="mt-4" onClick={submit} loading={create.isPending} disabled={Boolean(problem) || !fresh}>
+                {problem || (quoting ? 'Updating total…' : `Place order · ${formatCurrency(total)}`)}
+              </Button>
+              {lines.length > 0 && (
+                <Button variant="ghost" size="sm" fullWidth className="mt-1.5" onClick={reset}>
+                  <X /> Clear ticket
+                </Button>
+              )}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <OptionsPicker item={picking} onClose={() => setPicking(null)} onAdd={(opts) => { addLine(picking, opts); setPicking(null); }} />
+    </div>
+  );
+}
+
+function Row({ label, value }) {
+  return (
+    <div className="flex items-center justify-between text-text-muted">
+      <dt>{label}</dt>
+      <dd className="tabular-nums">{value == null ? '…' : value < 0 ? `−${formatCurrency(-value)}` : formatCurrency(value)}</dd>
+    </div>
+  );
+}
+
+function TicketLine({ line, total, onQty, onNote }) {
+  const [editing, setEditing] = React.useState(false);
+  const extras = [line.variantName, ...line.addOns.map((a) => `+ ${a.name}`)].filter(Boolean).join(' · ');
+  return (
+    <li className="rounded-xl border border-border/70 p-2.5">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="text-[13px] font-semibold leading-5 text-text">{line.name}</p>
+          {extras && <p className="text-[11px] text-text-muted">{extras}</p>}
+          {line.note && !editing && <p className="mt-0.5 text-[11px] font-medium text-tone-amber-fg">“{line.note}”</p>}
+        </div>
+        <span className="shrink-0 text-[13px] font-semibold tabular-nums text-text">{total == null ? '…' : formatCurrency(total)}</span>
+      </div>
+      <div className="mt-2 flex items-center justify-between">
+        <button type="button" onClick={() => setEditing((e) => !e)} className="inline-flex items-center gap-1 text-[11px] font-medium text-text-muted hover:text-text">
+          <StickyNote className="size-3.5" /> {line.note ? 'Edit note' : 'Add note'}
+        </button>
+        <div className="flex items-center gap-1 rounded-full bg-surface-alt p-0.5">
+          <button type="button" onClick={() => onQty(line.quantity - 1)} className="flex size-7 items-center justify-center rounded-full text-text hover:bg-surface" aria-label="Less">
+            {line.quantity === 1 ? <Trash2 className="size-3.5 text-tone-red-fg" /> : <Minus className="size-3.5" />}
+          </button>
+          <span className="w-6 text-center text-[13px] font-bold tabular-nums">{line.quantity}</span>
+          <button type="button" onClick={() => onQty(line.quantity + 1)} className="flex size-7 items-center justify-center rounded-full text-text hover:bg-surface" aria-label="More">
+            <Plus className="size-3.5" />
+          </button>
+        </div>
+      </div>
+      {editing && (
+        <Input
+          autoFocus
+          value={line.note}
+          onChange={(e) => onNote(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && setEditing(false)}
+          onBlur={() => setEditing(false)}
+          placeholder="e.g. less spicy, no onion"
+          maxLength={200}
+          className="mt-2 h-8 text-[13px]"
+        />
+      )}
+    </li>
+  );
+}
+
+/** Size and add-ons for a dish that has them. */
+function OptionsPicker({ item, onClose, onAdd }) {
+  const [variantId, setVariantId] = React.useState(null);
+  const [addOns, setAddOns] = React.useState([]);
+  const [lineNote, setLineNote] = React.useState('');
+  React.useEffect(() => {
+    setVariantId(item?.variants?.[0]?.id ?? null);
+    setAddOns([]);
+    setLineNote('');
+  }, [item]);
+  if (!item) return null;
+  const variant = item.variants?.find((v) => v.id === variantId) ?? null;
+  const price = (variant ? variant.price_paise : item.price_paise) + addOns.reduce((s, a) => s + (a.price_paise || 0), 0);
+  const toggle = (a) => setAddOns((list) => (list.some((x) => x.id === a.id) ? list.filter((x) => x.id !== a.id) : [...list, a]));
+
+  return (
+    <Drawer
+      open={Boolean(item)}
+      onOpenChange={(open) => !open && onClose()}
+      title={item.name}
+      description={item.category}
+      footer={
+        <Button variant="primary" size="lg" onClick={() => onAdd({ variant, addOns, lineNote: lineNote.trim() })} disabled={Boolean(item.variants?.length) && !variant}>
+          <Plus /> Add · {formatCurrency(price)}
+        </Button>
+      }
+    >
+      {item.variants?.length > 0 && (
+        <section className="mb-5">
+          <p className="mb-2 text-[13px] font-semibold text-text">Size</p>
+          <div className="space-y-1.5">
+            {item.variants.map((v) => (
+              <label key={v.id} className={cn('flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-[14px]', variantId === v.id ? 'border-accent bg-accent/5' : 'border-border')}>
+                <span className="flex items-center gap-2.5">
+                  <input type="radio" name="variant" checked={variantId === v.id} onChange={() => setVariantId(v.id)} className="accent-[rgb(var(--color-accent))]" />
+                  {v.name}
+                </span>
+                <span className="tabular-nums text-text-muted">{formatCurrency(v.price_paise)}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      )}
+      {item.add_ons?.length > 0 && (
+        <section className="mb-5">
+          <p className="mb-2 text-[13px] font-semibold text-text">Add-ons</p>
+          <div className="space-y-1.5">
+            {item.add_ons.map((a) => {
+              const on = addOns.some((x) => x.id === a.id);
+              return (
+                <label key={a.id} className={cn('flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-[14px]', on ? 'border-accent bg-accent/5' : 'border-border')}>
+                  <span className="flex items-center gap-2.5">
+                    <input type="checkbox" checked={on} onChange={() => toggle(a)} className="accent-[rgb(var(--color-accent))]" />
+                    {a.name}
+                  </span>
+                  <span className="tabular-nums text-text-muted">+{formatCurrency(a.price_paise)}</span>
+                </label>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      <Input value={lineNote} onChange={(e) => setLineNote(e.target.value)} placeholder="Note (optional), e.g. less sugar" maxLength={200} />
+    </Drawer>
+  );
+}
+
+function Placed({ placed, onNew, onBoard, toast }) {
+  const { order, change } = placed;
+  const paid = order.payment_status === 'paid';
+  return (
+    <div className="flex flex-col items-center px-6 py-10 text-center">
+      <span className="flex size-14 items-center justify-center rounded-full bg-tone-green-soft text-tone-green-fg">
+        <CheckCircle2 className="size-7" />
+      </span>
+      <p className="mt-4 text-[13px] font-medium text-text-muted">Sent to the kitchen</p>
+      <p className="mt-0.5 text-[30px] font-bold leading-9 tracking-[-0.02em] text-text">{orderPlace(order)}</p>
+      <p className="mt-1 font-mono text-xs text-text-subtle">{order.order_no || orderNo(order.id)}</p>
+      <div className="mt-4 flex items-center gap-2">
+        <span className="text-[17px] font-semibold tabular-nums text-text">{formatCurrency(order.total_paise)}</span>
+        <Badge tone={paid ? 'green' : 'amber'} dot>
+          {paid ? 'Paid' : 'Pay later'}
+        </Badge>
+      </div>
+      {change != null && change > 0 && (
+        <p className="mt-2 rounded-lg bg-tone-amber-soft px-3 py-1.5 text-[13px] font-semibold text-tone-amber-fg">
+          Return {formatCurrency(change)} change
+        </p>
+      )}
+      {order.pickup_time && <p className="mt-2 text-[13px] text-text-muted">Pickup {order.pickup_time}</p>}
+      <div className="mt-6 grid w-full gap-2">
+        <Button variant="primary" size="lg" onClick={onNew} autoFocus>
+          <Plus /> New order
+        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button onClick={() => printBill(order.id).catch((e) => toast(errorMessage(e), 'danger'))}>
+            <Printer /> Print bill
+          </Button>
+          <Button onClick={onBoard}>
+            <Wallet /> Live orders
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default NewOrderView;

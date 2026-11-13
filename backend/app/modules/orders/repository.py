@@ -95,11 +95,16 @@ class OrderRepository(TenantRepository):
             "$push": {"status_history": history_entry},
         }
 
-        return await self.collection.find_one_and_update(
+        updated = await self.collection.find_one_and_update(
             filter_query,
             update_doc,
             return_document=ReturnDocument.AFTER,
         )
+        if updated and to_status in (OrderStatus.CANCELLED, OrderStatus.EXPIRED):
+            from app.modules.menu.stock import release_order_stock  # local import: menu -> orders would loop
+
+            await release_order_stock(self.db, updated)
+        return updated
 
     async def record_payment_submission(
         self,

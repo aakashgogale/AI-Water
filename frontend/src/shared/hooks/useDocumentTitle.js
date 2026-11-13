@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 export function useDocumentTitle(title) {
   useEffect(() => {
     const prev = document.title;
-    document.title = title ? `${title} | The Good Food House` : 'The Good Food House';
+    document.title = title ? `${title} | HelloTable` : 'HelloTable';
     return () => {
       document.title = prev;
     };

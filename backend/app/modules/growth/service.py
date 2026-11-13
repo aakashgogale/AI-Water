@@ -1,8 +1,8 @@
 """
-Growth: how a restaurant is doing since it started using FoodGo.
+Growth: how a restaurant is doing since it started using HelloTable.
 
 Everything comes from the restaurant's own orders, its guests' visits (diner_events, recorded by the diner app)
-and, for "before FoodGo", the monthly figures the owner entered: FoodGo has no data from before it was used.
+and, for "before HelloTable", the monthly figures the owner entered: HelloTable has no data from before it was used.
 Money is in paise; months and days are IST.
 """
 from collections import Counter, defaultdict
@@ -200,8 +200,8 @@ async def growth_summary(db, cafe_id: str, months: int = 6) -> Dict[str, Any]:
             "revenue_paise": period["revenue_paise"],
             "orders": period["orders"],
             "partial": (y, m) == (local_now.year, local_now.month),
-            "before_foodgo": bool(started_at and end <= started_at),
-            "foodgo_started": bool(started_at and start <= started_at < end),
+            "before_hellotable": bool(started_at and end <= started_at),
+            "hellotable_started": bool(started_at and start <= started_at < end),
         })
 
     by_day: Dict[str, List[int]] = defaultdict(lambda: [0, 0])
@@ -215,7 +215,7 @@ async def growth_summary(db, cafe_id: str, months: int = 6) -> Dict[str, Any]:
     for back in range(DAILY_DAYS - 1, -1, -1):
         day = today - timedelta(days=back)
         revenue, count = by_day.get(day.isoformat(), [0, 0])
-        daily.append({"date": day.isoformat(), "revenue_paise": revenue, "orders": count, "foodgo_started": day == started_day})
+        daily.append({"date": day.isoformat(), "revenue_paise": revenue, "orders": count, "hellotable_started": day == started_day})
 
     ai_orders = [o for o in window if o.get("source") == "ai_waiter"]
     suggested = [i for o in window for i in o.get("items", []) if i.get("source") == "suggestion"]

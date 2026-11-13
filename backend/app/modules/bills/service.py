@@ -5,6 +5,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 from app.modules.auth_tenancy.repository import TenantRepository
 from app.modules.cafes.repository import CafeRepository
+from app.modules.orders.place import place_label
 from app.modules.orders.repository import OrderRepository
 
 
@@ -78,6 +79,7 @@ class BillService(TenantRepository):
             "bill_number": bill_number,
             "order_id": order_id,
             "table_number": order.get("table_number", "1"),
+            "place_label": place_label(order),
             "items": order.get("items", []),
             "subtotal_paise": order["subtotal_paise"],
             "discount_paise": order.get("discount_paise", 0),
@@ -128,7 +130,7 @@ def render_bill_html(bill: Dict[str, Any]) -> str:
 </head>
 <body onload="window.print()">
     <h2>{escape(str(bill.get('cafe_name', '')))}</h2>
-    <h3>Table #{escape(str(bill.get('table_number', '')))}</h3>
+    <h3>{escape(str(bill.get('place_label') or ('Table #' + str(bill.get('table_number', '')))))}</h3>
     <p>Bill: {escape(str(bill.get('bill_number', '')))}<br>Date: {when}{gstin}</p>
     <div class="divider"></div>
     <table>{rows}</table>

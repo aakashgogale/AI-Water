@@ -17,7 +17,8 @@ function readStored(storageKey) {
   if (typeof window === 'undefined') return null;
   try {
     // "Remember me" logins live in localStorage; the rest only for this tab, in sessionStorage.
-    const raw = localStorage.getItem(storageKey) ?? sessionStorage.getItem(storageKey);
+    // A tab-only login (sessionStorage) wins in its own tab, e.g. a support "view as" next to a normal login.
+    const raw = sessionStorage.getItem(storageKey) ?? localStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed?.access_token && !isExpired(parsed.access_token) ? parsed : null;
@@ -42,21 +43,37 @@ function createAuthStore(storageKey) {
     session: null,
     hydrated: false,
     hydrate: () => set({ session: readStored(storageKey), hydrated: true }),
-    login: (session, { remember = true } = {}) => {
+    login: (session, { remember = true, tabOnly = false } = {}) => {
       try {
-        const keep = remember ? localStorage : sessionStorage;
-        const drop = remember ? sessionStorage : localStorage;
-        drop.removeItem(storageKey);
+        const keep = remember && !tabOnly ? localStorage : sessionStorage;
+        const drop = remember && !tabOnly ? sessionStorage : localStorage;
+        if (!tabOnly) drop.removeItem(storageKey);
         keep.setItem(storageKey, JSON.stringify(session));
       } catch {
         // storage blocked: the session still lives in memory for this tab
       }
       set({ session, hydrated: true });
     },
+    /** Merges fresh details (a new token, a changed role) into the session, wherever it is stored. */
+    update: (patch) =>
+      set((state) => {
+        if (!state.session) return state;
+        const session = { ...state.session, ...patch };
+        try {
+          const store = sessionStorage.getItem(storageKey) !== null ? sessionStorage : localStorage;
+          store.setItem(storageKey, JSON.stringify(session));
+        } catch {
+          // storage blocked: memory only
+        }
+        return { session };
+      }),
     logout: () => {
       try {
-        localStorage.removeItem(storageKey);
-        sessionStorage.removeItem(storageKey);
+        if (sessionStorage.getItem(storageKey) !== null) {
+          sessionStorage.removeItem(storageKey); // a tab-only login ends here; the remembered one stays
+        } else {
+          localStorage.removeItem(storageKey);
+        }
       } catch {
         // ignore
       }
@@ -190,7 +207,13 @@ export async function panelFetch(path, opts = {}) {
 
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new PanelApiError(res.status, detailMessage(body, `Request failed (${res.status})`));
+    const message = detailMessage(body, `Request failed (${res.status})`);
+    if (res.status === 402 && !opts.admin && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('plan-limit', {
+        detail: { message, feature: res.headers.get('X-Plan-Limit'), plan: res.headers.get('X-Upgrade-Plan') },
+      }));
+    }
+    throw new PanelApiError(res.status, message);
   }
 
   if (opts.asText) return await res.text();

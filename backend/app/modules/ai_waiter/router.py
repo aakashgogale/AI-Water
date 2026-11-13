@@ -2,6 +2,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
+from app.modules.platform.entitlements import ai_waiter_state
 from app.config import settings
 from app.database import get_database
 from app.modules.ai_waiter import history
@@ -41,6 +42,12 @@ async def chat_turn(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The AI waiter is currently unavailable. Please browse the menu instead.",
+        )
+    state = await ai_waiter_state(service.db, session.cafe_id)
+    if not state["available"]:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The AI waiter is not available at this restaurant right now. Please browse the menu or call the staff.",
         )
     stream = service.stream_chat_turn(
         cafe_id=session.cafe_id,

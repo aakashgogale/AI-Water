@@ -2,7 +2,7 @@
   "name": "restaurant-workspace",
   "private": true,
   "version": "1.0.0",
-  "description": "The Good Food House - Table Ordering Web Application",
+  "description": "HelloTable - Table Ordering Web Application",
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",

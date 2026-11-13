@@ -38,61 +38,85 @@ async def test_plans_seeded_listed_and_editable(client, world):
 async def test_platform_settings_roundtrip_and_validation(client, world):
     h = bearer(world["admin"])
     defaults = (await client.get("/v1/admin/settings", headers=h)).json()
-    assert defaults["platform_name"] == "Cafe AI Platform Hub" and defaults["emergency_pause_orders"] is False
+    assert defaults["platform_name"] == "HelloTable" and defaults["emergency_pause_orders"] is False
 
     saved = await client.put("/v1/admin/settings", json={"default_commission_rate": 4.5, "auto_expire_unpaid_mins": 30, "ai_upsell_enabled": False}, headers=h)
     assert saved.status_code == 200
     again = (await client.get("/v1/admin/settings", headers=h)).json()
     assert again["default_commission_rate"] == 4.5 and again["auto_expire_unpaid_mins"] == 30
-    assert again["ai_upsell_enabled"] is False and again["platform_name"] == "Cafe AI Platform Hub"  # untouched keys persist
+    assert again["ai_upsell_enabled"] is False and again["platform_name"] == "HelloTable"  # untouched keys persist
     assert (await client.put("/v1/admin/settings", json={"gst_percentage": 500}, headers=h)).status_code == 422
     assert await world["db"].audit_logs.count_documents({"action": "platform.settings"}) == 1
 
 
+def ledger(cafe_id, amount, stamp, rate=5.0, transfer_status="pending", status="captured", n=[0]):
+    """One online diner payment that went through the platform's Razorpay with a Route split."""
+    n[0] += 1
+    commission = int(round(amount * rate / 100))
+    return {
+        "_id": f"order_test{n[0]}", "cafe_id": cafe_id, "cafe_name": "Cafe", "order_id": f"o{n[0]}", "amount_paise": amount,
+        "commission_rate": rate, "commission_paise": commission, "transfer_paise": amount - commission, "fee_paise": int(amount * 0.02),
+        "status": status, "payment_id": f"pay_test{n[0]}", "captured_at": stamp, "period": period_of(stamp),
+        "transfer_status": transfer_status, "created_at": stamp,
+    }
+
+
 @pytest.mark.asyncio
-async def test_settlements_are_computed_from_paid_orders_and_settle_once(client, world):
+async def test_settlements_come_from_split_payments_and_settle_when_transferred(client, world):
     db = world["db"]
     stamp = last_month_stamp()
-    await db.cafes.update_one({"slug": "cafe-alpha"}, {"$set": {"commission_rate": 5.0}})
-    await db.orders.insert_many([
-        order_doc(world["cafe_a"], order_status="completed", payment_status="paid", total_paise=100000, created_at=stamp),
-        order_doc(world["cafe_a"], order_status="completed", payment_status="verified", total_paise=50000, created_at=stamp),
-        order_doc(world["cafe_a"], order_status="completed", payment_status="unpaid", total_paise=77700, created_at=stamp),  # not collected
-        order_doc(world["cafe_a"], order_status="cancelled", payment_status="paid", total_paise=88800, created_at=stamp),
-        order_doc(world["cafe_b"], order_status="completed", payment_status="paid", total_paise=20000, created_at=stamp),
+    await db.gateway_payments.insert_many([
+        ledger(world["cafe_a"], 100000, stamp),
+        ledger(world["cafe_a"], 50000, stamp, transfer_status="processed"),
+        ledger(world["cafe_a"], 77700, stamp, status="created"),  # opened checkout, never paid
+        ledger(world["cafe_b"], 20000, stamp, transfer_status="processed"),
     ])
+    # Paid straight to the restaurant: no commission, no payout row.
+    await db.orders.insert_one(order_doc(world["cafe_a"], order_status="completed", payment_status="paid", total_paise=999999, created_at=stamp))
     h = bearer(world["admin"])
     rows = (await client.get("/v1/admin/settlements", headers=h)).json()
     alpha = next(r for r in rows if r["cafe_id"] == world["cafe_a"])
-    assert alpha["period"] == period_of(stamp) and alpha["status"] == "pending"
-    assert alpha["orders_count"] == 2 and alpha["gross_paise"] == 150000
-    assert alpha["commission_paise"] == 7500 and alpha["net_payable_paise"] == 142500 and alpha["gateway_fee_paise"] == 0
-    assert alpha["cycle_period"] and alpha["payout_date"] is None
+    beta = next(r for r in rows if r["cafe_id"] == world["cafe_b"])
+    assert alpha["period"] == period_of(stamp) and alpha["status"] == "pending" and alpha["payout_method"] == "razorpay_route"
+    assert alpha["orders_count"] == 2 and alpha["gross_paise"] == 150000 and alpha["transfers_processed"] == 1
+    assert alpha["commission_paise"] == 7500 and alpha["net_payable_paise"] == 142500 and alpha["gateway_fee_paise"] == 3000
+    assert beta["status"] == "settled" and beta["settled_by"] == "Razorpay Route"  # every transfer done
     assert len(rows) == 2
 
-    bad = await client.post(f"/v1/admin/settlements/{alpha['id']}/settle", json={"utr": "no"}, headers=h)
-    assert bad.status_code == 422
-    paid = await client.post(f"/v1/admin/settlements/{alpha['id']}/settle", json={"utr": "utr9988776655"}, headers=h)
-    assert paid.status_code == 200 and paid.json()["status"] == "settled" and paid.json()["utr"] == "UTR9988776655"
-    assert paid.json()["payout_date"].startswith("Paid on ")
-    assert (await client.post(f"/v1/admin/settlements/{alpha['id']}/settle", json={"utr": "UTR1122334455"}, headers=h)).status_code == 409
-    assert (await client.post("/v1/admin/settlements/000000000000000000000000/settle", json={"utr": "UTR1122334455"}, headers=h)).status_code == 404
+    # Route pays it; a manual payout is refused unless a transfer failed.
+    assert (await client.post(f"/v1/admin/settlements/{alpha['id']}/settle", json={"utr": "utr9988776655"}, headers=h)).status_code == 409
+    await db.gateway_payments.update_one({"cafe_id": world["cafe_a"], "transfer_status": "pending"}, {"$set": {"transfer_status": "processed"}})
+    again = next(r for r in (await client.post("/v1/admin/settlements/generate", json={"period": period_of(stamp)}, headers=h)).json()
+                 if r["cafe_id"] == world["cafe_a"])
+    assert again["status"] == "settled" and again["transfers_processed"] == 2
 
-    # a late order in a settled month must not rewrite the paid-out amounts
-    await db.orders.insert_one(order_doc(world["cafe_a"], order_status="completed", payment_status="paid", total_paise=999999, created_at=stamp))
-    regenerated = await client.post("/v1/admin/settlements/generate", json={"period": period_of(stamp)}, headers=h)
-    again = next(r for r in regenerated.json() if r["cafe_id"] == world["cafe_a"])
-    assert again["gross_paise"] == 150000 and again["status"] == "settled"
-    pending_beta = next(r for r in regenerated.json() if r["cafe_id"] == world["cafe_b"])
-    assert pending_beta["status"] == "pending"
+    # A settled month is never rewritten by a late payment.
+    await db.gateway_payments.insert_one(ledger(world["cafe_a"], 999999, stamp))
+    regenerated = next(r for r in (await client.post("/v1/admin/settlements/generate", json={"period": period_of(stamp)}, headers=h)).json()
+                       if r["cafe_id"] == world["cafe_a"])
+    assert regenerated["gross_paise"] == 150000
 
-    # owners see only their own payouts; the filter works
+    # owners see only their own payouts
     mine = (await client.get("/v1/admin/settlements", headers=bearer(world["owner_a"]))).json()
     assert [r["cafe_id"] for r in mine] == [world["cafe_a"]]
-    assert (await client.post(f"/v1/admin/settlements/{alpha['id']}/settle", json={"utr": "UTR1122334455"}, headers=bearer(world["owner_a"]))).status_code == 403
-    only_pending = (await client.get("/v1/admin/settlements", params={"status": "pending"}, headers=h)).json()
-    assert [r["cafe_id"] for r in only_pending] == [world["cafe_b"]]
     assert (await client.post("/v1/admin/settlements/generate", json={"period": "2026-13"}, headers=h)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_failed_transfer_can_be_paid_out_by_hand(client, world):
+    db = world["db"]
+    stamp = last_month_stamp()
+    await db.gateway_payments.insert_one(ledger(world["cafe_a"], 40000, stamp, transfer_status="failed"))
+    h = bearer(world["admin"])
+    row = (await client.get("/v1/admin/settlements", params={"refresh": True}, headers=h)).json()[0]
+    assert row["transfers_failed"] == 1 and row["status"] == "pending"
+    assert (await client.post(f"/v1/admin/settlements/{row['id']}/settle", json={"utr": "no"}, headers=h)).status_code == 422
+    paid = await client.post(f"/v1/admin/settlements/{row['id']}/settle", json={"utr": "utr9988776655"}, headers=h)
+    assert paid.status_code == 200 and paid.json()["status"] == "settled" and paid.json()["utr"] == "UTR9988776655"
+    assert paid.json()["payout_date"].startswith("Paid on ")
+    assert (await client.post(f"/v1/admin/settlements/{row['id']}/settle", json={"utr": "UTR1122334455"}, headers=h)).status_code == 409
+    assert (await client.post("/v1/admin/settlements/000000000000000000000000/settle", json={"utr": "UTR1122334455"}, headers=h)).status_code == 404
+    assert (await client.post(f"/v1/admin/settlements/{row['id']}/settle", json={"utr": "UTR1122334455"}, headers=bearer(world["owner_a"]))).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -214,7 +238,7 @@ async def test_explicit_refresh_bypasses_the_settlement_throttle(client, world):
     h = bearer(world["admin"])
     assert (await client.get("/v1/admin/settlements", headers=h)).json() == []  # primes the throttle window
     stamp = last_month_stamp()
-    await db.orders.insert_one(order_doc(world["cafe_a"], order_status="completed", payment_status="paid", total_paise=50000, created_at=stamp))
+    await db.gateway_payments.insert_one(ledger(world["cafe_a"], 50000, stamp))
     assert (await client.get("/v1/admin/settlements", headers=h)).json() == []  # throttled: still the cached view
     fresh = (await client.get("/v1/admin/settlements", params={"refresh": True}, headers=h)).json()
     assert [r["gross_paise"] for r in fresh] == [50000]

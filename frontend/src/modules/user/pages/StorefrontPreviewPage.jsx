@@ -7,8 +7,8 @@ import { mapStorefront } from '../services/userApiService';
 import { MenuHomePage } from './MenuHomePage';
 import { WelcomeTablePage } from './WelcomeTablePage';
 
-export const PREVIEW_DRAFT_MESSAGE = 'foodgo:storefront-draft';
-export const PREVIEW_READY_MESSAGE = 'foodgo:storefront-preview-ready';
+export const PREVIEW_DRAFT_MESSAGE = 'hellotable:storefront-draft';
+export const PREVIEW_READY_MESSAGE = 'hellotable:storefront-preview-ready';
 
 /**
  * The real diner screens, rendered for the restaurant panel's Storefront preview (loaded in a phone-sized

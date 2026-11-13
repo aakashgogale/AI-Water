@@ -28,6 +28,7 @@ class PaymentMethod(str, Enum):
     MANUAL_UPI = "manual_upi"
     CASH = "cash"
     CARD = "card"
+    ONLINE = "online"  # paid through the platform's Razorpay (commission model)
 
 
 class PaymentAttempt(BaseModel):
@@ -84,6 +85,11 @@ class OrderBase(BaseModel):
     order_no: Optional[str] = None
     payment_method: Optional[str] = None
     source: Optional[str] = None
+    # Staff-entered orders (POS): "dine_in" | "takeaway" | "phone"; QR orders leave it empty (= dine-in).
+    order_type: Optional[str] = None
+    token_no: Optional[int] = None  # daily running number for parcel and phone orders ("Parcel #7")
+    pickup_time: Optional[str] = None
+    created_by: Optional[str] = None
 
 
 class OrderCreate(BaseModel):

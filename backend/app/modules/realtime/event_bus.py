@@ -6,6 +6,7 @@ from pymongo import ReturnDocument
 from app.logging import logger
 
 _PENDING_TASKS: set = set()
+PUSH_EVENTS = {"order.created", "payment.submitted", "staff.called", "feedback.created", "menu.stock"}
 
 
 class DomainEvent:
@@ -68,7 +69,15 @@ class EventBus:
         except Exception as e:
             logger.error(f"Failed to persist event to store: {e}")
 
-        # 2. Local in-process fanout to active WebSocket connections
+        # 2. Staff phone alerts for events that need a person, sent in the background (never delays the request).
+        if event_type in PUSH_EVENTS:
+            from app.modules.push.service import notify  # local import: push -> config only, no cycle
+
+            task = asyncio.create_task(notify(self.db, cafe_id, event_type, data))
+            _PENDING_TASKS.add(task)
+            task.add_done_callback(_PENDING_TASKS.discard)
+
+        # 3. Local in-process fanout to active WebSocket connections
         for callback in list(EventBus._subscribers):
             try:
                 res = callback(event)

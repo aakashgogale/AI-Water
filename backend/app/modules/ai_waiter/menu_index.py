@@ -6,7 +6,9 @@ because they come from the id, not from the dish's position in the list.
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from app.modules.menu.repository import MenuRepository, hidden_category_names
+from app.modules.cafes.hours import unorderable_sections
+from app.modules.menu.stock import is_sold_out
+from app.modules.menu.repository import MenuRepository
 from app.modules.menu.serializers import food_type
 
 # Above this many dishes the list stops going into the prompt and the waiter searches instead.
@@ -82,10 +84,10 @@ class MenuIndex:
 
 
 async def load_menu_index(menu_repo: MenuRepository, cafe_id: str) -> MenuIndex:
-    """What diners can order right now: published, available, and not in a switched-off section."""
-    hidden = await hidden_category_names(menu_repo.db, cafe_id)
+    """What diners can order right now: published, available, in a section that is on and inside its time slot."""
+    hidden = await unorderable_sections(menu_repo.db, cafe_id)
     items = [
         i for i in await menu_repo.get_published_menu(cafe_id)
-        if i.get("is_available", True) and (i.get("category") or "").strip().lower() not in hidden
+        if i.get("is_available", True) and not is_sold_out(i) and (i.get("category") or "").strip().lower() not in hidden
     ]
     return MenuIndex.build(items)

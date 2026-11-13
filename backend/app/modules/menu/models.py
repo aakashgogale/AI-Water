@@ -3,6 +3,8 @@ from enum import Enum
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.modules.cafes.hours import TimeSlot
+
 
 class AllergenType(str, Enum):
     PEANUTS = "peanuts"
@@ -63,6 +65,11 @@ class MenuItemBase(BaseModel):
     preparation_time: Optional[str] = Field(default=None, max_length=30)
     image_url: Optional[str] = None
     status: MenuItemStatus = MenuItemStatus.PUBLISHED
+    # Optional stock count: off = unlimited (the Available switch alone decides, as before).
+    track_stock: bool = False
+    stock: Optional[int] = Field(default=None, ge=0, le=100_000)
+    stock_low_at: int = Field(default=3, ge=0, le=10_000)
+    stock_daily: Optional[int] = Field(default=None, ge=0, le=100_000)  # refill to this every morning
 
 
 class MenuItemCreate(MenuItemBase):
@@ -83,6 +90,10 @@ class MenuItemUpdate(BaseModel):
     preparation_time: Optional[str] = Field(default=None, max_length=30)
     image_url: Optional[str] = None
     status: Optional[MenuItemStatus] = None
+    track_stock: Optional[bool] = None
+    stock: Optional[int] = Field(default=None, ge=0, le=100_000)
+    stock_low_at: Optional[int] = Field(default=None, ge=0, le=10_000)
+    stock_daily: Optional[int] = Field(default=None, ge=0, le=100_000)
 
 
 class MenuItemResponse(MenuItemBase):
@@ -97,6 +108,8 @@ class MenuCategoryBase(BaseModel):
     sort_order: int = 0
     is_active: bool = True
     image_url: Optional[str] = Field(default=None, max_length=500)
+    # Served only part of the day (e.g. Breakfast 07:00-11:30); empty = all day.
+    time_slot: Optional[TimeSlot] = None
 
 
 class MenuCategoryCreate(MenuCategoryBase):

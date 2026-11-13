@@ -20,3 +20,5 @@ debugpy>=1.8.0
 mongomock-motor>=0.0.30
 Pillow>=10.0.0
 boto3>=1.34.0
+pywebpush==2.5.0
+sentry-sdk[fastapi]>=2.0.0  # optional: used only when SENTRY_DSN is set

@@ -37,7 +37,7 @@ export function GrowthView() {
     <div>
       <PageHeader
         title="Growth"
-        description="How your restaurant is doing since you started FoodGo, from your own orders and guest visits. Updates every minute."
+        description="How your restaurant is doing since you started HelloTable, from your own orders and guest visits. Updates every minute."
       />
 
       {isLoading || !g ? (
@@ -83,7 +83,7 @@ function BaselineCard({ baseline, startedAt }) {
     return (
       <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <p className="text-[13px] text-text-muted">
-          <span className="font-medium text-text">Before FoodGo (your figures):</span>{" "}
+          <span className="font-medium text-text">Before HelloTable (your figures):</span>{" "}
           {formatCurrency(baseline.monthly_sales_paise)} a month · {baseline.monthly_orders} orders
           {baseline.recorded_at && <span className="text-text-subtle"> · saved {dateLabel(baseline.recorded_at)}</span>}
         </p>
@@ -98,8 +98,8 @@ function BaselineCard({ baseline, startedAt }) {
   return (
     <Card>
       <CardHeader
-        title="Your sales before FoodGo"
-        description={`FoodGo only sees orders placed through it${startedAt ? ` (since ${dateLabel(startedAt)})` : ""}. Add what a usual month looked like before, and Growth compares against it.`}
+        title="Your sales before HelloTable"
+        description={`HelloTable only sees orders placed through it${startedAt ? ` (since ${dateLabel(startedAt)})` : ""}. Add what a usual month looked like before, and Growth compares against it.`}
       />
       <form onSubmit={submit} className="grid gap-3 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <TextField label="Sales in a month (₹)" type="number" min="0" step="1" inputMode="numeric" placeholder="e.g. 150000" value={sales} onChange={(e) => setSales(e.target.value)} />
@@ -122,7 +122,7 @@ function Headline({ g }) {
       <Stat label="Orders this month" value={m.now.orders} sub={<Change pct={m.change_pct.orders} vs="vs same days last month" />} />
       <Stat label="Avg. order value" value={formatCurrency(m.now.avg_order_value_paise)} sub={<Change pct={m.change_pct.avg_order_value} vs="vs same days last month" />} />
       <Stat
-        label="Last 30 days vs before FoodGo"
+        label="Last 30 days vs before HelloTable"
         value={vb?.revenue_pct == null ? "—" : `${vb.revenue_pct > 0 ? "+" : ""}${vb.revenue_pct}%`}
         sub={vb ? <Change pct={vb.orders_pct} vs="orders vs before" /> : "Add your earlier sales above"}
       />
@@ -135,21 +135,21 @@ function MonthlyCard({ g }) {
     key: mo.month,
     label: mo.partial ? `${mo.label.slice(0, 3)} (so far)` : mo.label.slice(0, 3),
     value: mo.revenue_paise,
-    sub: `${mo.orders} order${mo.orders === 1 ? "" : "s"}${mo.before_foodgo ? " · before FoodGo" : ""}`,
-    marker: mo.foodgo_started ? "FoodGo" : undefined,
-    muted: mo.before_foodgo,
+    sub: `${mo.orders} order${mo.orders === 1 ? "" : "s"}${mo.before_hellotable ? " · before HelloTable" : ""}`,
+    marker: mo.hellotable_started ? "HelloTable" : undefined,
+    muted: mo.before_hellotable,
   }));
   return (
     <Card>
       <CardHeader
         title="Monthly sales"
-        description={g.baseline ? "Bars are sales through FoodGo; the dashed line is a usual month before FoodGo." : "Sales through FoodGo by month."}
+        description={g.baseline ? "Bars are sales through HelloTable; the dashed line is a usual month before HelloTable." : "Sales through HelloTable by month."}
       />
       <div className="p-4">
         <BarChart
           data={data}
           periodLabel="Month"
-          reference={g.baseline ? { value: g.baseline.monthly_sales_paise, label: "Before FoodGo" } : null}
+          reference={g.baseline ? { value: g.baseline.monthly_sales_paise, label: "Before HelloTable" } : null}
         />
       </div>
     </Card>
@@ -163,7 +163,7 @@ function DailyCard({ g }) {
     label: dateLabel(d.date, { day: "numeric", month: "short" }),
     value: d.revenue_paise,
     sub: `${d.orders} order${d.orders === 1 ? "" : "s"}`,
-    marker: d.foodgo_started ? "FoodGo" : undefined,
+    marker: d.hellotable_started ? "HelloTable" : undefined,
   }));
   return (
     <Card>
@@ -200,7 +200,7 @@ function Row({ icon, title, hint, value, sub }) {
 function AttributionCard({ a, days }) {
   return (
     <Card>
-      <CardHeader title="What FoodGo brought in" description={`Last ${days} days`} />
+      <CardHeader title="What HelloTable brought in" description={`Last ${days} days`} />
       <div className="divide-y divide-border">
         <Row icon={<Sparkles />} title="AI Waiter" hint="Orders placed by chatting with the AI" value={formatCurrency(a.ai_waiter.revenue_paise)} sub={`${a.ai_waiter.orders} order${a.ai_waiter.orders === 1 ? "" : "s"}`} />
         <Row icon={<Wand2 />} title="Complete your meal" hint="Dishes added from the cart's suggestions" value={formatCurrency(a.suggestions.revenue_paise)} sub={`${a.suggestions.items} dish${a.suggestions.items === 1 ? "" : "es"}`} />

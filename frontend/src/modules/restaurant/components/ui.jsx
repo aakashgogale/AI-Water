@@ -13,6 +13,7 @@ import { ChevronDown, Loader2, Moon, Sun, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { useThemeReveal } from '@/shared/ui/theme-toggle';
 import { ORDER_STATUS_META, PAYMENT_STATUS_META } from '../lib/order-flow';
+import { registerPanelWorker } from '../lib/push';
 
 export { downloadCsv } from '@/shared/ui/csv';
 
@@ -20,8 +21,23 @@ export { downloadCsv } from '@/shared/ui/csv';
 export function usePanelScope() {
   React.useEffect(() => {
     document.documentElement.dataset.app = 'panel';
+    // The panel can be installed (Add to Home Screen) and receive phone alerts; diner pages stay a plain site.
+    const added = [
+      ['link', { rel: 'manifest', href: '/panel.webmanifest' }],
+      ['link', { rel: 'apple-touch-icon', href: '/panel-apple-touch-icon.png' }],
+      ['meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }],
+      ['meta', { name: 'apple-mobile-web-app-title', content: 'HelloTable' }],
+    ].map(([tag, attrs]) => {
+      const el = document.createElement(tag);
+      Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+      el.dataset.panel = '1';
+      document.head.appendChild(el);
+      return el;
+    });
+    registerPanelWorker();
     return () => {
       delete document.documentElement.dataset.app;
+      added.forEach((el) => el.remove());
     };
   }, []);
 }

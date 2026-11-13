@@ -1,6 +1,6 @@
-# The Good Food House — Table Ordering Web Application
+# HelloTable — Table Ordering Web Application
 
-An enterprise-grade, pixel-accurate React.js implementation of **The Good Food House** QR table-ordering experience, following a strict 3-module enterprise architecture.
+An enterprise-grade, pixel-accurate React.js implementation of the **HelloTable** QR table-ordering experience, following a strict 3-module enterprise architecture.
 
 ---
 
@@ -8,7 +8,7 @@ An enterprise-grade, pixel-accurate React.js implementation of **The Good Food H
 
 1. **Screen 1: Welcome / Table Information (`/user/welcome`)**
    - Notification bell, language selector pill (`EN | हिन्दी`), theme switcher, and profile icon
-   - Restaurant Branding: Fork & Knife logo, **The Good Food House**, *"Great food. Better moments."*
+   - Restaurant Branding: Fork & Knife logo, the cafe name (demo: **The Good Food House**), *"Great food. Better moments."*
    - Table Card: *"You're at Table 5"*, verified badge, `👥 3 people` count, *"Read-only table number"*
    - Table change option: *"Not Table 5?"* with working *"Scan again >"* QR scanner dialog
    - Guest Name field (`OPTIONAL`) with helper text

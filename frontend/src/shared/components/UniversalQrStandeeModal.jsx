@@ -255,7 +255,7 @@ export function UniversalQrStandeeModal({
                 : ''
             }
 
-            <div class="footer">Powered by Cafe AI &bull; No App Download Required</div>
+            <div class="footer">Powered by HelloTable &bull; No App Download Required</div>
           </div>
           <script>
             window.onload = function() {
@@ -337,7 +337,7 @@ export function UniversalQrStandeeModal({
       // Footer
       ctx.fillStyle = '#9CA3AF';
       ctx.font = 'bold 12px sans-serif';
-      ctx.fillText('POWERED BY CAFE AI  •  ZERO APP DOWNLOAD REQUIRED', 300, 770);
+      ctx.fillText('POWERED BY HELLOTABLE  •  ZERO APP DOWNLOAD REQUIRED', 300, 770);
 
       // Trigger download
       const link = document.createElement('a');
@@ -664,7 +664,7 @@ export function UniversalQrStandeeModal({
 
               {/* Footer */}
               <div className="pt-2 border-t border-zinc-100 text-[8.5px] font-bold uppercase tracking-wider text-zinc-400">
-                Powered by Cafe AI &bull; Zero App Download Required
+                Powered by HelloTable &bull; Zero App Download Required
               </div>
             </div>
 

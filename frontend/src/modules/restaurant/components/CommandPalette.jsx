@@ -8,7 +8,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { useDebounce } from '@/shared/hooks/useDebounce';
 import { panelFetch } from '../api/client';
-import { orderNo } from '../lib/order-flow';
+import { orderNo, orderPlace } from '../lib/order-flow';
 import { Kbd, OrderStatusBadge } from './ui';
 
 /**
@@ -151,7 +151,7 @@ export function CommandPalette({ open, onOpenChange, pages, onOpenOrder }) {
                         {item.order.order_no || orderNo(item.order.id)}
                       </span>
                       <span className="flex-1 truncate">
-                        Table {item.order.table_number}
+                        {orderPlace(item.order)}
                         {item.order.customer_name && <span className="text-text-muted"> · {item.order.customer_name}</span>}
                       </span>
                       <OrderStatusBadge status={item.order.order_status} />

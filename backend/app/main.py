@@ -12,11 +12,30 @@ from app.database import close_mongodb_connection, connect_to_mongodb, get_datab
 from app.logging import logger, request_id_ctx, setup_logging
 from app.modules.admin.panel_router import router as admin_panel_router
 from app.modules.admin.router import router as admin_router
+from app.modules.admin_security.router import router as admin_security_router
+from app.modules.billing.router import router as billing_router
+from app.modules.money.router import router as money_router
+from app.modules.health.errors import init_sentry, record_exception
+from app.modules.health.monitor import register_task, run_monitor
+from app.modules.health.router import router as health_router
+from app.modules.restaurant_health.router import router as restaurant_health_router
+from app.modules.support.router import router as support_router
+from app.modules.announcements.router import router as announcements_router
+from app.modules.announcements.service import run_scheduler as run_announcement_scheduler
+from app.modules.privacy.router import router as privacy_router
+from app.modules.privacy.service import run_retention_daily
+from app.modules.billing.service import run_billing_sweeper
 from app.modules.ai_waiter.router import router as ai_waiter_router
 from app.modules.auth_tenancy.router import router as auth_router
 from app.modules.briefs.router import router as briefs_router
 from app.modules.briefs.scheduler import run_brief_scheduler
 from app.modules.feedback.router import router as feedback_router
+from app.modules.dayclose.router import router as dayclose_router
+from app.modules.menu_health.router import router as menu_health_router
+from app.modules.pos.router import router as pos_router
+from app.modules.menu.stock_router import router as stock_router
+from app.modules.floor.router import router as floor_router
+from app.modules.push.router import router as push_router
 from app.modules.growth.router import router as growth_router
 from app.modules.bills.router import router as bills_router
 from app.modules.cafes.router import router as cafes_router
@@ -39,7 +58,8 @@ UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     setup_logging(debug=settings.DEBUG)
-    logger.info(f"Starting Cafe AI Waiter backend ({settings.ENVIRONMENT})")
+    logger.info(f"Starting HelloTable backend ({settings.ENVIRONMENT})")
+    init_sentry(settings.SENTRY_DSN, settings.ENVIRONMENT)
     db = await connect_to_mongodb()
     await init_db_indexes(db)
     # Says in the log where uploads go, and names a wrong R2 bucket before the first upload fails.
@@ -47,21 +67,27 @@ async def lifespan(app: FastAPI):
 
     background = [
         asyncio.create_task(run_sweeper(db), name="unpaid-order-sweeper"),
+        asyncio.create_task(run_billing_sweeper(db), name="billing-sweeper"),
         asyncio.create_task(get_ws_hub().tail_event_store(db), name="realtime-event-tail"),
         asyncio.create_task(run_brief_scheduler(db), name="daily-summary-scheduler"),
+        asyncio.create_task(run_monitor(db), name="health-monitor"),
+        asyncio.create_task(run_announcement_scheduler(db), name="announcement-scheduler"),
+        asyncio.create_task(run_retention_daily(db), name="privacy-retention"),
     ]
+    for task in background:
+        register_task(task.get_name(), task)  # the health page alerts if one of these stops
     try:
         yield
     finally:
         for task in background:
             task.cancel()
         await asyncio.gather(*background, return_exceptions=True)
-        logger.info("Shutting down Cafe AI Waiter backend")
+        logger.info("Shutting down HelloTable backend")
         await close_mongodb_connection()
 
 
 app = FastAPI(
-    title="Cafe AI Waiter Ordering Service API",
+    title="HelloTable Ordering Service API",
     description="Multi-tenant B2B QR and AI Waiter ordering service for local cafes in India",
     version="1.1.0",
     lifespan=lifespan,
@@ -78,7 +104,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Total-Count", "X-Request-ID", "Retry-After"],
+    expose_headers=["X-Total-Count", "X-Request-ID", "Retry-After", "X-Plan-Limit", "X-Upgrade-Plan"],
 )
 
 
@@ -98,6 +124,11 @@ async def request_context(request: Request, call_next):
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled server error on {request.method} {request.url.path}: {exc}", exc_info=True)
+    try:
+        route = request.scope.get("route")
+        await record_exception(get_database(), exc, path=getattr(route, "path", None) or request.url.path, method=request.method)
+    except Exception:  # never let error tracking hide the original error
+        pass
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "An internal server error occurred. Please try again later."},
@@ -106,7 +137,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    return {"status": "healthy", "service": "cafe-ai-waiter"}
+    return {"status": "healthy", "service": "hellotable"}
 
 
 @app.get("/ready", tags=["Health"])
@@ -131,6 +162,14 @@ app.include_router(bills_router)
 app.include_router(ai_waiter_router)
 app.include_router(realtime_router)
 app.include_router(admin_router)
+app.include_router(admin_security_router)
+app.include_router(billing_router)
+app.include_router(money_router)
+app.include_router(health_router)
+app.include_router(restaurant_health_router)
+app.include_router(support_router)
+app.include_router(announcements_router)
+app.include_router(privacy_router)
 app.include_router(admin_panel_router)
 app.include_router(platform_router)
 app.include_router(staff_calls_router)
@@ -139,5 +178,11 @@ app.include_router(uploads_router)
 app.include_router(growth_router)
 app.include_router(feedback_router)
 app.include_router(briefs_router)
+app.include_router(dayclose_router)
+app.include_router(menu_health_router)
+app.include_router(pos_router)
+app.include_router(stock_router)
+app.include_router(floor_router)
+app.include_router(push_router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")

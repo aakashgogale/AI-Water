@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import QRCode from 'qrcode';
-import { BarChart3, Home, Menu, MoreHorizontal, QrCode, ReceiptText, Sparkles, Utensils, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, Home, Menu, MoreHorizontal, QrCode, ReceiptText, Sparkles, UtensilsCrossed } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
+import { HelloTableLogo, PRODUCT_NAME, PRODUCT_TAGLINE, PRODUCT_URL } from '@/shared/brand';
 
-/** FoodGo emerald accent used across the sign-in pages. */
+/** HelloTable emerald accent used across the sign-in pages. */
 export const ACCENT = '#0D9668';
 
 /**
@@ -19,14 +20,9 @@ export const enter = (step, className) => ({
 
 export function BrandMark({ className, compact }) {
   return (
-    <div className={cn('flex items-center gap-3', className)}>
-      <span className={cn('flex shrink-0 items-center justify-center rounded-full bg-black text-white', compact ? 'size-8' : 'size-12')}>
-        <Utensils className={compact ? 'size-4' : 'size-6'} strokeWidth={2.4} />
-      </span>
-      <span className="leading-none">
-        <span className={cn('block font-extrabold tracking-tight text-black', compact ? 'text-base' : 'text-[28px]')}>FoodGo</span>
-        {!compact && <span className="mt-1 block text-[11px] font-medium text-zinc-600">Smart Restaurant Solutions</span>}
-      </span>
+    <div className={cn('flex flex-col items-start text-black', className)}>
+      <HelloTableLogo className={compact ? 'h-[14px]' : 'h-7'} />
+      {!compact && <span className="mt-2 block text-[11px] font-medium leading-none text-zinc-600">{PRODUCT_TAGLINE}</span>}
     </div>
   );
 }
@@ -66,7 +62,7 @@ const FEATURES = [
 
 function Showcase() {
   return (
-    <aside className="relative overflow-hidden bg-[#F3EADF] lg:sticky lg:top-0 lg:h-dvh" aria-label="Why restaurants use FoodGo">
+    <aside className="relative overflow-hidden bg-[#F3EADF] lg:sticky lg:top-0 lg:h-dvh" aria-label={`Why restaurants use ${PRODUCT_NAME}`}>
       {/* Warm café light */}
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_70%_10%,#FFF6E8_0%,transparent_55%),radial-gradient(ellipse_at_20%_90%,#E9D7C2_0%,transparent_60%),linear-gradient(160deg,#F7EFE5_0%,#EBDCC9_100%)]" />
       <div className="absolute right-[12%] top-0 size-56 rounded-full bg-amber-200/50 blur-3xl" aria-hidden="true" />
@@ -82,7 +78,7 @@ function Showcase() {
           <h2 style={{ animationDelay: '70ms' }} className="text-[26px] font-bold leading-tight tracking-tight text-black motion-safe:animate-fade-up sm:text-3xl 2xl:text-[34px]">
             Go Digital, <span className="whitespace-nowrap" style={{ color: ACCENT }}>Grow Faster</span>
             <br />
-            with FoodGo
+            with {PRODUCT_NAME}
           </h2>
           <svg viewBox="0 0 90 70" className="ml-[45%] mt-1 hidden w-14 text-black/70 xl:block" fill="none" aria-hidden="true">
             <path d="M80 4C78 34 58 56 14 60" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
@@ -136,11 +132,8 @@ function PhoneMockup() {
         <div className="absolute left-1/2 top-1.5 h-5 w-24 -translate-x-1/2 rounded-full bg-zinc-900" />
         <div className="overflow-hidden rounded-[31px] px-3 pb-2 pt-8">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-[13px] font-extrabold text-black">
-              <span className="flex size-5 items-center justify-center rounded-full bg-black text-white">
-                <Utensils className="size-3" />
-              </span>
-              FoodGo
+            <span className="text-black">
+              <HelloTableLogo className="h-3" />
             </span>
             <Menu className="size-4 text-black" />
           </div>
@@ -184,11 +177,11 @@ function PhoneMockup() {
   );
 }
 
-/** The table standee diners scan; the QR opens FoodGo's diner page. */
+/** The table standee diners scan; the QR opens HelloTable's diner page. */
 function Standee({ className }) {
   const [qr, setQr] = React.useState('');
   React.useEffect(() => {
-    const target = typeof window !== 'undefined' ? `${window.location.origin}/user/welcome` : 'https://foodgo.app';
+    const target = typeof window !== 'undefined' ? `${window.location.origin}/user/welcome` : PRODUCT_URL;
     QRCode.toDataURL(target, { width: 220, margin: 0, errorCorrectionLevel: 'M' })
       .then(setQr)
       .catch(() => setQr(''));

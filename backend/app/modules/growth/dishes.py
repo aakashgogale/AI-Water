@@ -1,7 +1,7 @@
 """
 Dish insights: what happens to each dish between a guest seeing it and ordering it again.
 
-Only a table-ordering menu can see this. A POS knows what sold; FoodGo also knows which dishes guests looked at
+Only a table-ordering menu can see this. A POS knows what sold; HelloTable also knows which dishes guests looked at
 and skipped, put in the cart and took out, and came back for. Each dish gets a verdict judged against this
 restaurant's own typical dish, plus the one thing most likely to help.
 

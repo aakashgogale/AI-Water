@@ -67,6 +67,10 @@ class DealRepository(TenantRepository):
         super().__init__(db, "deals")
 
     async def get_active_deals(self, cafe_id: str) -> List[Dict[str, Any]]:
+        from app.modules.platform.entitlements import feature_enabled
+
+        if not await feature_enabled(self.db, cafe_id, "deals"):
+            return []
         now = datetime.now(timezone.utc)
         query = {
             "is_active": True,
@@ -78,6 +82,9 @@ class DealRepository(TenantRepository):
     async def get_by_code(self, cafe_id: str, code: str) -> Optional[Dict[str, Any]]:
         """Only returns deals that are active AND inside their validity window."""
         from app.modules.menu.deals import deal_is_current
+        from app.modules.platform.entitlements import feature_enabled
 
+        if not await feature_enabled(self.db, cafe_id, "deals"):
+            return None
         deal = await self.find_one(cafe_id, {"code": code.upper().strip(), "is_active": True})
         return deal if deal and deal_is_current(deal) else None

@@ -247,7 +247,7 @@ function Report({ data }) {
         </Card>
 
         <Card>
-          <CardHeader title="FoodGo extras" />
+          <CardHeader title="HelloTable extras" />
           <div className="space-y-2 p-4 text-[13px]">
             <Line label={`AI waiter orders (${b.ai_waiter.orders})`} value={formatCurrency(b.ai_waiter.revenue_paise)} />
             <Line label="Orders with a deal" value={b.deals.orders} />
@@ -379,7 +379,7 @@ function WhatsAppCard({ data }) {
           </Select>
           {!serverReady && (
             <p className="rounded-md bg-tone-amber-soft px-3 py-2 text-xs text-tone-amber-fg">
-              Automatic sending is not switched on for FoodGo yet, so your settings are saved but nothing is sent on its own. Until then, use
+              Automatic sending is not switched on for HelloTable yet, so your settings are saved but nothing is sent on its own. Until then, use
               “Share on WhatsApp” at the top. It opens WhatsApp with this report typed out.
             </p>
           )}

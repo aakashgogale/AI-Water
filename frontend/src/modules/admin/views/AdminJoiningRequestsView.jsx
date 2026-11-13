@@ -421,7 +421,7 @@ export function AdminJoiningRequestsView() {
                           {cafe.address || `${cafe.city || 'Commercial'} Center`}
                         </p>
                         <p className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
-                          {cafe.tables_count || 8} Floor Tables Setup
+                          {cafe.tables_count ? `${cafe.tables_count} tables set up` : 'Tables: restaurant sets them up'}
                         </p>
                       </div>
                     </td>
@@ -711,7 +711,7 @@ export function AdminJoiningRequestsView() {
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Floor Capacity</span>
-                    <p className="font-bold text-emerald-600">{inspectCafe.tables_count || 8} Active QR Tables</p>
+                    <p className="font-bold text-emerald-600">{inspectCafe.tables_count ? `${inspectCafe.tables_count} Active QR Tables` : 'Set by the restaurant in its panel'}</p>
                   </div>
                 </div>
               </div>

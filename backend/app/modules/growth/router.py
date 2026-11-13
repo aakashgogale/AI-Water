@@ -5,6 +5,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel, Field
 
+from app.modules.platform.entitlements import gate
 from app.database import get_database
 from app.modules.admin.scope import require_cafe_scope
 from app.modules.auth_tenancy.dependencies import require_roles
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/v1", tags=["Growth"])
 
 
 class BaselineUpdate(BaseModel):
-    """What the restaurant took in a month before using FoodGo, as the owner remembers it."""
+    """What the restaurant took in a month before using HelloTable, as the owner remembers it."""
     monthly_sales_rupees: float = Field(ge=0, le=100_000_000)
     monthly_orders: int = Field(ge=0, le=10_000_000)
 
@@ -49,7 +50,8 @@ async def get_growth(
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
-    """Sales and growth since the restaurant started FoodGo, against its own figures from before."""
+    """Sales and growth since the restaurant started HelloTable, against its own figures from before."""
+    await gate(db, current_user, "advanced_analytics", "Growth")
     return await growth_summary(db, require_cafe_scope(current_user, cafe_id), months)
 
 
@@ -98,6 +100,7 @@ async def get_dish_insights(
     db=Depends(get_database),
 ):
     """Every dish from seen to ordered to ordered again, with a verdict and what to do about it."""
+    await gate(db, current_user, "advanced_analytics", "Dish insights")
     return await dish_insights(db, require_cafe_scope(current_user, cafe_id), days)
 
 

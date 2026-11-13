@@ -25,9 +25,11 @@ const ACTION_PRESETS = [
   { label: 'Plans', value: 'plan.' },
   { label: 'Platform settings', value: 'platform.' },
   { label: 'Food', value: 'food.' },
+  { label: 'Admins & security', value: 'admin.' },
+  { label: 'Subscriptions', value: 'billing.' },
 ];
 
-const TARGET_TYPES = ['cafe', 'order', 'customer', 'table', 'staff', 'settlement', 'plan', 'settings', 'menu_item'];
+const TARGET_TYPES = ['cafe', 'order', 'customer', 'table', 'staff', 'settlement', 'plan', 'settings', 'menu_item', 'admin'];
 
 const ACTION_LABELS = {
   'cafe.approve': 'Approved cafe',
@@ -45,6 +47,38 @@ const ACTION_LABELS = {
   'platform.settings': 'Changed platform settings',
   'food.approved': 'Approved food item',
   'food.rejected': 'Rejected food item',
+  'billing.trial': 'Started or extended a trial',
+  'billing.manual_plan': 'Set a plan without billing',
+  'billing.cancel': 'Cancelled a subscription',
+  'billing.pause': 'Paused billing',
+  'billing.resume': 'Resumed billing',
+  'billing.restore': 'Gave more days to pay',
+  'billing.unpaid': 'Marked a restaurant unpaid',
+  'money.platform_model': 'Changed the platform money model',
+  'money.cafe': 'Changed a restaurant money model or payout account',
+  'health.settings': 'Changed alert rules',
+  'health.alert_ack': 'Acknowledged an alert',
+  'restaurant.followup': 'Logged a support follow-up',
+  'support.view_as': 'Viewed a restaurant panel (read-only)',
+  'support.note_deleted': 'Deleted an internal note',
+  'announcement.sent': 'Sent an announcement',
+  'announcement.scheduled': 'Scheduled an announcement',
+  'announcement.withdrawn': 'Withdrew an announcement',
+  "privacy.export": "Exported a diner's data",
+  "privacy.erase": "Erased a diner's data",
+  "privacy.correct": "Corrected a diner's data",
+  'privacy.settings': 'Changed privacy and retention rules',
+  'privacy.retention_run': 'Ran data retention',
+  'admin.created': 'Added admin',
+  'admin.updated': 'Changed admin role or status',
+  'admin.password_reset': "Reset an admin's password",
+  'admin.2fa_reset': "Reset an admin's 2FA",
+  'admin.signed_out': 'Signed an admin out everywhere',
+  'admin.password_changed': 'Changed own password',
+  'admin.2fa_enabled': 'Turned on 2FA',
+  'admin.2fa_disabled': 'Turned off 2FA',
+  'admin.recovery_codes_regenerated': 'Made new recovery codes',
+  'admin.signed_out_everywhere': 'Signed out other devices',
 };
 
 const ROLE_STYLES = {

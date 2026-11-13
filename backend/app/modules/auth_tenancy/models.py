@@ -58,7 +58,7 @@ class OwnerRegisterRequest(BaseModel):
     bank_name: Optional[str] = None
     account_number: Optional[str] = None
     ifsc_code: Optional[str] = None
-    tables_count: Optional[int] = Field(default=8, description="Number of dining tables to provision")
+    tables_count: Optional[int] = Field(default=None, ge=0, le=200, description="Tables to create now; usually left out, the restaurant sets them up in its panel")
     plan: Optional[str] = "free"
 
 
@@ -71,6 +71,9 @@ class StaffUserResponse(BaseModel):
     is_active: bool
     phone: Optional[str] = None
     created_at: Optional[datetime] = None
+    admin_role: Optional[str] = None  # platform admins only: super_admin, support or finance
+    read_only: bool = False  # a support "View as restaurant" session
+    view_as_session: Optional[str] = None
 
 
 class TokenResponse(BaseModel):
@@ -84,6 +87,14 @@ class TokenResponse(BaseModel):
     business_type: Optional[str] = None
     status: Optional[str] = "approved"
     message: Optional[str] = None
+    # Platform admin sign-in goes in steps: while `next_step` is set, `challenge_token` carries it on.
+    next_step: Optional[str] = None  # change_password | setup_2fa | verify_2fa
+    challenge_token: Optional[str] = None
+    email: Optional[str] = None
+    admin_role: Optional[str] = None
+    permissions: Optional[list] = None
+    mfa_enabled: Optional[bool] = None
+    recovery_codes: Optional[list] = None  # shown once, right after 2FA is turned on
 
 
 class CustomerSessionInfo(BaseModel):

@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import Enum
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -17,6 +17,7 @@ class PlanResponse(BaseModel):
     max_tables: int = 8
     status: str = "active"
     cafes_count: int = 0
+    entitlements: Dict[str, Any] = Field(default_factory=dict)
 
 
 class PlanUpdate(BaseModel):
@@ -28,10 +29,11 @@ class PlanUpdate(BaseModel):
     tagline: Optional[str] = Field(default=None, max_length=160)
     features: Optional[List[str]] = Field(default=None, max_length=20)
     status: Optional[str] = Field(default=None, pattern="^(active|inactive)$")
+    entitlements: Optional[Dict[str, Any]] = None  # see platform/entitlements.py FEATURES
 
 
 class PlatformSettings(BaseModel):
-    platform_name: str = "Cafe AI Platform Hub"
+    platform_name: str = "HelloTable"
     default_commission_rate: float = Field(default=5.0, ge=0, le=100)
     platform_fee_paise: int = Field(default=0, ge=0, le=1_000_000)
     gst_percentage: float = Field(default=5.0, ge=0, le=100)
@@ -39,6 +41,36 @@ class PlatformSettings(BaseModel):
     ai_waiter_enabled: bool = True
     ai_upsell_enabled: bool = True
     emergency_pause_orders: bool = False
+    require_admin_2fa: bool = False
+    money_model: str = "subscription"
+    alert_webhook_url: str = ""
+    stuck_order_minutes: int = 15
+    payment_verify_minutes: int = 10
+    ai_daily_call_limit: int = 0
+    ai_monthly_budget_inr: float = 0.0
+    ai_price_input_per_m_inr: float = 26.0
+    ai_price_output_per_m_inr: float = 210.0
+    privacy_mask_for_admins: bool = True
+    privacy_request_sla_days: int = 30
+    privacy_contact_email: str = ""
+    privacy_officer_name: str = ""
+    retention_enabled: bool = False
+    retention_personal_months: int = 24
+    retention_inactive_customer_months: int = 24
+    retention_ai_chat_days: int = 180
+    billing_trial_days: int = Field(default=14, ge=0, le=90)
+    billing_trial_plan: str = "pro"
+    billing_auto_trial: bool = True
+    billing_grace_days: int = Field(default=3, ge=0, le=30)
+    billing_unpaid_action: str = "downgrade"
+    billing_gst_rate: float = Field(default=18.0, ge=0, le=28)
+    billing_sac_code: str = "998314"
+    billing_invoice_prefix: str = "HT"
+    billing_legal_name: str = ""
+    billing_gstin: str = ""
+    billing_address: str = ""
+    billing_state_code: str = ""
+    billing_support_email: str = ""
 
 
 class PlatformSettingsUpdate(BaseModel):
@@ -50,6 +82,20 @@ class PlatformSettingsUpdate(BaseModel):
     ai_waiter_enabled: Optional[bool] = None
     ai_upsell_enabled: Optional[bool] = None
     emergency_pause_orders: Optional[bool] = None
+    require_admin_2fa: Optional[bool] = None
+    billing_trial_days: Optional[int] = Field(default=None, ge=0, le=90)
+    billing_trial_plan: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    billing_auto_trial: Optional[bool] = None
+    billing_grace_days: Optional[int] = Field(default=None, ge=0, le=30)
+    billing_unpaid_action: Optional[str] = Field(default=None, pattern="^(downgrade|pause)$")
+    billing_gst_rate: Optional[float] = Field(default=None, ge=0, le=28)
+    billing_sac_code: Optional[str] = Field(default=None, pattern=r"^\d{4,8}$")
+    billing_invoice_prefix: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,6}$")
+    billing_legal_name: Optional[str] = Field(default=None, max_length=120)
+    billing_gstin: Optional[str] = Field(default=None, max_length=15)
+    billing_address: Optional[str] = Field(default=None, max_length=300)
+    billing_state_code: Optional[str] = Field(default=None, max_length=2)
+    billing_support_email: Optional[str] = Field(default=None, max_length=254)
 
 
 class SettlementStatus(str, Enum):
@@ -74,6 +120,9 @@ class SettlementResponse(BaseModel):
     settled_at: Optional[datetime] = None
     settled_by: Optional[str] = None
     payout_date: Optional[str] = None
+    payout_method: str = "manual"  # razorpay_route: moved by Razorpay; manual: paid by hand with a UTR
+    transfers_processed: int = 0
+    transfers_failed: int = 0
 
 
 class SettleRequest(BaseModel):

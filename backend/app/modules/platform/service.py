@@ -9,7 +9,7 @@ from app.timeutil import IST, as_utc, month_bounds, utcnow
 PLATFORM_SETTINGS_ID = "global"
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
-    "platform_name": "Cafe AI Platform Hub",
+    "platform_name": "HelloTable",
     "default_commission_rate": 5.0,
     "platform_fee_paise": 0,
     "gst_percentage": 5.0,
@@ -17,6 +17,39 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "ai_waiter_enabled": True,
     "ai_upsell_enabled": True,
     "emergency_pause_orders": False,
+    "require_admin_2fa": False,  # off for now; switch on in Platform Settings when wanted
+    "money_model": "subscription",
+    # Platform health and alerts
+    "alert_webhook_url": "",
+    "stuck_order_minutes": 15,
+    "payment_verify_minutes": 10,
+    "ai_daily_call_limit": 0,
+    "ai_monthly_budget_inr": 0.0,
+    "ai_price_input_per_m_inr": 26.0,
+    "ai_price_output_per_m_inr": 210.0,
+    # Diner data privacy (DPDP Act 2023)
+    "privacy_mask_for_admins": True,
+    "privacy_request_sla_days": 30,
+    "privacy_contact_email": "",
+    "privacy_officer_name": "",
+    "retention_enabled": False,
+    "retention_personal_months": 24,
+    "retention_inactive_customer_months": 24,
+    "retention_ai_chat_days": 180,
+    # Subscription billing
+    "billing_trial_days": 14,
+    "billing_trial_plan": "pro",
+    "billing_auto_trial": True,
+    "billing_grace_days": 3,
+    "billing_unpaid_action": "downgrade",
+    "billing_gst_rate": 18.0,
+    "billing_sac_code": "998314",
+    "billing_invoice_prefix": "HT",
+    "billing_legal_name": "",
+    "billing_gstin": "",
+    "billing_address": "",
+    "billing_state_code": "",
+    "billing_support_email": "",
 }
 
 DEFAULT_PLANS: List[Dict[str, Any]] = [
@@ -138,7 +171,14 @@ def serialize_plan(doc: Dict[str, Any], cafes_count: int = 0) -> Dict[str, Any]:
         "max_tables": int(doc.get("max_tables", 8)),
         "status": doc.get("status", "active"),
         "cafes_count": cafes_count,
+        "entitlements": _entitlements(doc),
     }
+
+
+def _entitlements(doc: Dict[str, Any]) -> Dict[str, Any]:
+    from app.modules.platform.entitlements import plan_entitlements
+
+    return plan_entitlements(doc)
 
 
 async def plan_cafe_counts(db) -> Dict[str, int]:
@@ -227,6 +267,9 @@ def serialize_settlement(doc: Dict[str, Any]) -> Dict[str, Any]:
         "settled_at": settled_at,
         "settled_by": doc.get("settled_by"),
         "payout_date": f"Paid on {settled_at.astimezone(IST).strftime('%d/%m/%Y')}" if settled_at else None,
+        "payout_method": doc.get("payout_method") or "manual",
+        "transfers_processed": int(doc.get("transfers_processed", 0)),
+        "transfers_failed": int(doc.get("transfers_failed", 0)),
     }
 
 
@@ -236,67 +279,73 @@ _last_settlement_refresh: Dict[str, float] = {}
 
 async def ensure_settlements(db, periods: List[str], force: bool = False) -> None:
     """
-    Idempotently materialises per-cafe settlement rows from collected orders.
-    Pending rows are refreshed with the latest totals; settled rows are immutable.
+    Per-restaurant monthly payout rows, built from the online payments that went through the platform
+    (the `gateway_payments` ledger): gross collected, commission kept, Razorpay's fee and the share
+    transferred to the restaurant by Razorpay Route. A row is settled by itself once every transfer in it
+    has been processed. Settled rows are never rewritten. Payments a diner made straight to the restaurant
+    (its own UPI, cash) never pass through the platform, so they carry no commission and no payout.
     Reads are throttled per period (admin screens poll) unless `force` is set.
     """
-    settings_doc = await get_platform_settings(db)
     for period in periods:
         now_mono = time.monotonic()
         if not force and now_mono - _last_settlement_refresh.get(period, -1e9) < _SETTLEMENT_REFRESH_SECONDS:
             continue
         _last_settlement_refresh[period] = now_mono
 
-        start, end = month_bounds(*map(int, period.split("-")))
-        rows = await db.orders.aggregate([
-            {"$match": {
-                "created_at": {"$gte": start, "$lt": end},
-                "order_status": "completed",
-                "payment_status": {"$in": ["paid", "verified"]},
+        rows = await db.gateway_payments.aggregate([
+            {"$match": {"status": "captured", "period": period}},
+            {"$group": {
+                "_id": "$cafe_id",
+                "gross": {"$sum": "$amount_paise"},
+                "commission": {"$sum": "$commission_paise"},
+                "transfer": {"$sum": "$transfer_paise"},
+                "fees": {"$sum": "$fee_paise"},
+                "orders": {"$sum": 1},
+                "processed": {"$sum": {"$cond": [{"$eq": ["$transfer_status", "processed"]}, 1, 0]}},
+                "failed": {"$sum": {"$cond": [{"$in": ["$transfer_status", ["failed", "reversed"]]}, 1, 0]}},
+                "name": {"$last": "$cafe_name"},
             }},
-            {"$group": {"_id": "$cafe_id", "gross": {"$sum": "$total_paise"}, "orders": {"$sum": 1}}},
         ]).to_list(length=None)
         if not rows:
             continue
 
-        cafes = await db.cafes.find(
-            {"_id": {"$in": [oid(r["_id"]) for r in rows]}}, {"name": 1, "commission_rate": 1}
-        ).to_list(length=len(rows))
-        cafe_map = {str(c["_id"]): c for c in cafes}
         existing = {
             d["cafe_id"]: d
             for d in await db.settlements.find({"period": period}).to_list(length=len(rows) + 1000)
         }
-
         new_rows: List[Dict[str, Any]] = []
         for row in rows:
-            cafe = cafe_map.get(row["_id"])
-            if not cafe:
-                continue
-            rate = float(cafe.get("commission_rate", settings_doc["default_commission_rate"]))
             gross = int(row["gross"])
-            commission = int(round(gross * rate / 100))
+            commission = int(row["commission"])
             numbers = {
-                "cafe_name": cafe.get("name", ""),
+                "cafe_name": row.get("name") or "",
                 "orders_count": int(row["orders"]),
                 "gross_paise": gross,
-                "commission_rate": rate,
+                "commission_rate": round(commission * 100 / gross, 2) if gross else 0.0,
                 "commission_paise": commission,
-                "gateway_fee_paise": 0,
-                "net_payable_paise": gross - commission,
+                "gateway_fee_paise": int(row["fees"]),
+                "net_payable_paise": int(row["transfer"]),
+                "transfers_processed": int(row["processed"]),
+                "transfers_failed": int(row["failed"]),
+                "payout_method": "razorpay_route",
             }
+            all_moved = int(row["processed"]) == int(row["orders"])
             current = existing.get(row["_id"])
             if current is None:
                 new_rows.append({
-                    "cafe_id": row["_id"], "period": period, "status": "pending",
-                    "utr": None, "created_at": utcnow(), "updated_at": utcnow(), **numbers,
+                    "cafe_id": row["_id"], "period": period, "utr": None, "created_at": utcnow(), "updated_at": utcnow(),
+                    **numbers,
+                    **({"status": "settled", "settled_at": utcnow(), "settled_by": "Razorpay Route"} if all_moved else {"status": "pending"}),
                 })
-            elif current.get("status") != "settled" and any(current.get(k) != v for k, v in numbers.items()):
-                # Only touch rows whose totals actually moved; settled rows are never rewritten.
-                await db.settlements.update_one(
-                    {"_id": current["_id"], "status": {"$ne": "settled"}},
-                    {"$set": {**numbers, "updated_at": utcnow()}},
-                )
+            elif current.get("status") != "settled":
+                changes = {k: v for k, v in numbers.items() if current.get(k) != v}
+                if all_moved:
+                    changes.update({"status": "settled", "settled_at": utcnow(), "settled_by": "Razorpay Route"})
+                if changes:
+                    await db.settlements.update_one(
+                        {"_id": current["_id"], "status": {"$ne": "settled"}},
+                        {"$set": {**changes, "updated_at": utcnow()}},
+                    )
         if new_rows:
             try:
                 await db.settlements.insert_many(new_rows, ordered=False)

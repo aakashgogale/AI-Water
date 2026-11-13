@@ -54,6 +54,10 @@ function formFrom(item, defaultCategory) {
     imageUrl: item?.image_url ?? '',
     isRecommended: Boolean(item?.is_promoted),
     inStock: item ? item.is_available !== false : true,
+    trackStock: Boolean(item?.track_stock),
+    stock: item?.stock != null ? String(item.stock) : '',
+    stockLowAt: String(item?.stock_low_at ?? 3),
+    stockDaily: item?.stock_daily != null ? String(item.stock_daily) : '',
     live: item ? item.status === 'published' : true,
     allergens: item?.allergens ?? { contains: [], is_verified: false, notes: '' },
     addOns: (item?.add_ons ?? []).map((a) => ({ id: a.id, name: a.name, price: paiseToRupeesInput(a.price_paise) })),
@@ -131,6 +135,7 @@ export function ItemDetailsView() {
       image_url: form.imageUrl || null,
       is_promoted: form.isRecommended,
       is_available: form.inStock,
+      ...stockFields(form, item),
       status: form.live ? 'published' : 'draft',
       add_ons: form.addOns.filter((a) => a.name.trim()).map((a) => ({ id: a.id, name: a.name.trim(), price_paise: rupeesToPaise(a.price) })),
       allergens: {
@@ -328,7 +333,8 @@ export function ItemDetailsView() {
 
             <FormSection title="Availability">
               <SwitchRow title="Live on menu" description={form.live ? 'Diners can see this dish.' : 'Hidden from diners until you turn it on.'} checked={form.live} onChange={(v) => set({ live: v })} />
-              <SwitchRow title="In stock" description={form.inStock ? 'Diners can order it now.' : 'Shown as sold out.'} checked={form.inStock} onChange={(v) => set({ inStock: v })} />
+              <SwitchRow title="Available" description={form.inStock ? 'Diners can order it now.' : 'Switched off by hand: shown as sold out.'} checked={form.inStock} onChange={(v) => set({ inStock: v })} />
+              <StockOption form={form} set={set} item={item} />
               <SwitchRow
                 title="Recommended"
                 description="Shown among Today's Specials and suggested by the AI waiter."
@@ -435,6 +441,69 @@ function PriceField({ label, value, onChange, error, required }) {
         />
       </div>
       {error && <p className="mt-1.5 text-xs text-tone-red-fg">{error}</p>}
+    </div>
+  );
+}
+
+const toCount = (text) => {
+  const n = Number(String(text).trim());
+  return String(text).trim() !== '' && Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+/**
+ * Only the stock fields that changed: re-sending an unchanged count would undo the portions sold while the
+ * editor was open.
+ */
+function stockFields(form, item) {
+  const out = {};
+  const was = {
+    trackStock: Boolean(item?.track_stock),
+    stock: item?.stock != null ? String(item.stock) : '',
+    stockLowAt: String(item?.stock_low_at ?? 3),
+    stockDaily: item?.stock_daily != null ? String(item.stock_daily) : '',
+  };
+  if (form.trackStock !== was.trackStock) out.track_stock = form.trackStock;
+  if (!form.trackStock) return out;
+  if (form.stock !== was.stock || (form.trackStock && !was.trackStock)) out.stock = toCount(form.stock) ?? 0;
+  if (form.stockLowAt !== was.stockLowAt) out.stock_low_at = toCount(form.stockLowAt) ?? 3;
+  if (form.stockDaily !== was.stockDaily) out.stock_daily = toCount(form.stockDaily);
+  return out;
+}
+
+/** Optional stock count: portions left, low-stock warning, and an optional refill every morning. */
+function StockOption({ form, set, item }) {
+  const left = toCount(form.stock);
+  const bump = (d) => set({ stock: String(Math.max(0, (left ?? 0) + d)) });
+  return (
+    <div className="rounded-lg border border-border px-3 py-2.5">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-text">Track stock</p>
+          <p className="mt-0.5 text-xs text-text-muted">
+            {form.trackStock
+              ? 'Every order takes from this count (cancelled orders give it back). At 0 the dish turns sold out by itself.'
+              : 'Off: unlimited. Turn on for dishes made in batches, like brownies or biryani.'}
+          </p>
+        </div>
+        <Toggle label="Track stock" checked={form.trackStock} onChange={(v) => set({ trackStock: v, stock: v && form.stock === '' ? String(form.stockDaily || 0) : form.stock })} />
+      </div>
+      {form.trackStock && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-text">Portions left</p>
+            <div className="flex items-center gap-1">
+              <Button size="icon" variant="secondary" onClick={() => bump(-1)} aria-label="One less">−</Button>
+              <Input value={form.stock} onChange={(e) => set({ stock: e.target.value.replace(/\D/g, '') })} inputMode="numeric" className="text-center tabular-nums" aria-label="Portions left" />
+              <Button size="icon" variant="secondary" onClick={() => bump(1)} aria-label="One more">+</Button>
+            </div>
+            {item && item.track_stock && item.stock != null && String(item.stock) !== form.stock && (
+              <p className="mt-1 text-[11px] text-text-subtle">Was {item.stock} when you opened this dish.</p>
+            )}
+          </div>
+          <TextField label="Warn when at or below" inputMode="numeric" value={form.stockLowAt} onChange={(e) => set({ stockLowAt: e.target.value.replace(/\D/g, '') })} hint="Shows “Only 2 left” and alerts the panel." />
+          <TextField label="Refill every morning to" optional inputMode="numeric" value={form.stockDaily} onChange={(e) => set({ stockDaily: e.target.value.replace(/\D/g, '') })} placeholder="e.g. 20" hint="Leave empty to restock by hand." />
+        </div>
+      )}
     </div>
   );
 }

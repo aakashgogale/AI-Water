@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
-import { errorMessage } from '@/modules/restaurant/api/client';
+import { errorMessage, panelFetch } from '@/modules/restaurant/api/client';
 
 export function AdminPlansView() {
   const [plans, setPlans] = useState(() => adminService.getPlansSync());
@@ -22,6 +22,12 @@ export function AdminPlansView() {
   const [loading, setLoading] = useState(false);
   const [actionNotice, setActionNotice] = useState('');
   const [editingPlan, setEditingPlan] = useState(null);
+  const [features, setFeatures] = useState([]);
+
+  // What a plan can include (from the server), for the cards and the editor.
+  useEffect(() => {
+    panelFetch('/v1/admin/plans/features', { noMock: true, admin: true }).then(setFeatures).catch(() => {});
+  }, []);
 
   const loadData = async (manual = false) => {
     if (manual) setLoading(true);
@@ -46,6 +52,12 @@ export function AdminPlansView() {
         price_monthly: parseFloat(editingPlan.price_monthly) || 0,
         commission_rate: parseFloat(editingPlan.commission_rate),
         max_tables: parseInt(editingPlan.max_tables, 10),
+        entitlements: Object.fromEntries(
+          features.filter((f) => f.key !== 'max_tables').map((f) => [
+            f.key,
+            f.type === 'bool' ? Boolean(editingPlan.entitlements?.[f.key]) : parseInt(editingPlan.entitlements?.[f.key], 10) || 0,
+          ])
+        ),
       });
       setPlans((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setEditingPlan(null);
@@ -144,6 +156,22 @@ export function AdminPlansView() {
                 </div>
               </div>
 
+              {/* What the plan unlocks (enforced by the server) */}
+              {features.length > 0 && plan.entitlements && (
+                <div className="mt-3 space-y-1 text-xs">
+                  {features.filter((f) => f.key !== 'max_tables').map((f) => {
+                    const v = plan.entitlements[f.key];
+                    const on = f.type === 'bool' ? Boolean(v) : true;
+                    return (
+                      <div key={f.key} className={`flex items-center gap-2 ${on ? 'text-zinc-700 dark:text-zinc-200' : 'text-zinc-400 line-through'}`}>
+                        {on ? <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" /> : <X className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{f.type === 'int' ? `${f.label}: ${v ? Number(v).toLocaleString('en-IN') : 'no limit'}` : f.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Features List */}
               <div className="space-y-2 mt-4 text-xs">
                 {(plan.features || []).map((feat, idx) => (
@@ -222,7 +250,7 @@ export function AdminPlansView() {
       {/* Edit Plan Modal */}
       {editingPlan && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-150 space-y-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto shadow-2xl animate-in zoom-in-95 duration-150 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-zinc-100 dark:border-zinc-800">
               <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
                 Edit {editingPlan.name}
@@ -269,6 +297,26 @@ export function AdminPlansView() {
                   className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100"
                 />
               </div>
+
+              {features.length > 0 && (
+                <div className="space-y-2 rounded-2xl border border-zinc-200 p-3 dark:border-zinc-700">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">What this plan includes</p>
+                  <p className="text-[11px] text-zinc-400">Applies to every restaurant on this plan at once. Numbers: 0 means no limit.</p>
+                  {features.filter((f) => f.key !== 'max_tables').map((f) => (
+                    <label key={f.key} className="flex items-center justify-between gap-3 text-xs text-zinc-700 dark:text-zinc-200">
+                      <span>{f.label}</span>
+                      {f.type === 'bool' ? (
+                        <input type="checkbox" checked={Boolean(editingPlan.entitlements?.[f.key])}
+                          onChange={(e) => setEditingPlan({ ...editingPlan, entitlements: { ...editingPlan.entitlements, [f.key]: e.target.checked } })} />
+                      ) : (
+                        <input type="number" min="0" value={editingPlan.entitlements?.[f.key] ?? 0}
+                          onChange={(e) => setEditingPlan({ ...editingPlan, entitlements: { ...editingPlan.entitlements, [f.key]: e.target.value } })}
+                          className="w-24 px-2 py-1 text-xs rounded-lg bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-right" />
+                      )}
+                    </label>
+                  ))}
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
                 <button

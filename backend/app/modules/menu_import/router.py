@@ -15,6 +15,7 @@ from bson import ObjectId
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
 from pymongo import ReturnDocument
 
+from app.modules.platform.entitlements import gate
 from app.config import settings
 from app.database import get_database
 from app.logging import logger
@@ -23,6 +24,7 @@ from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.cafes.repository import CafeRepository
 from app.modules.menu.models import MenuItemCreate
 from app.modules.menu_import.extractor import MenuExtractionError, extract_menu_from_images
+from app.modules.health.ai_usage import ai_scope
 from app.modules.menu_import.images import category_key, generate_import_images, images_available, images_state
 from app.modules.menu_import.models import (
     ImportItem,
@@ -143,6 +145,7 @@ async def create_menu_import(
     current_user: StaffUserResponse = Depends(require_roles(*MENU_EDITORS)),
     db=Depends(get_database),
 ):
+    await gate(db, current_user, "ai_menu_tools", "Reading a menu from photos")
     """Reads menu photos into a draft for review. Nothing is added to the live menu here. With generate_images,
     AI photos are created in the background; the draft is returned straight away and shows their progress."""
     if not 1 <= len(files) <= MAX_PHOTOS:
@@ -167,7 +170,8 @@ async def create_menu_import(
         images.append((data, content_type))
 
     try:
-        items, notes = await extract_menu_from_images(images)
+        with ai_scope(db, "menu_import", current_user.cafe_id):
+            items, notes = await extract_menu_from_images(images)
     except MenuExtractionError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -261,6 +265,7 @@ async def create_missing_images(
     current_user: StaffUserResponse = Depends(require_roles(*MENU_EDITORS)),
     db=Depends(get_database),
 ):
+    await gate(db, current_user, "ai_menu_tools", "AI photos")
     """(Re)creates AI photos for ticked dishes and categories that don't have one yet."""
     if not images_available():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="AI photos are not available on this server.")

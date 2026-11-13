@@ -346,6 +346,8 @@ function mapItem(it) {
     isVeg: it.foodType ? it.foodType === 'veg' : it.isVeg !== false,
     isPopular: Boolean(it.isPopular),
     isAvailable: it.is_available !== false,
+    // Set only when the restaurant counts this dish and few are left ("Only 2 left").
+    stockLeft: it.stock_left ?? null,
     prepTime: it.preparation_time || '',
     variants: (it.variants || []).map((v) => ({ id: String(v.id), name: v.name, price: Number(v.price_paise || 0) / 100 })),
   };
@@ -373,12 +375,14 @@ export function mapPublicMenu(data) {
     cafeName: data.cafe_name,
     tagline: data.tagline || '',
     storefront: mapStorefront(data.storefront),
-    payments: { upi: data.payments?.upi !== false },
+    payments: { upi: data.payments?.upi !== false, online: data.payments?.online === true },
     charges: {
       gstPercent: Number(data.charges?.gst_percent) || 0,
       serviceChargePercent: Number(data.charges?.service_charge_percent) || 0,
     },
     isAcceptingOrders: data.is_accepting_orders !== false,
+    // Why ordering is closed (opening hours or paused) and when it reopens, worded for the guest.
+    orderingMessage: data.ordering?.message || null,
   };
 }
 
@@ -454,6 +458,7 @@ function applyTracking(order, live) {
     paymentMethod: live.paymentMethod ?? order.paymentMethod,
     totalAmount: live.totalAmount,
     upi: live.upi || null, // whom to pay while a UPI order is unpaid; gone once a reference is sent
+    payOnline: Boolean(live.payOnline), // paid online through the platform, still waiting for payment
     feedback: live.feedback ?? order.feedback ?? null,
     // Live tracking: when each kitchen stage started, and the restaurant's typical prep time.
     placedAt: live.placedAt ?? order.placedAt ?? null,
@@ -567,10 +572,12 @@ export const userApiService = {
     return { ...info, storefront: mapStorefront(info.storefront) };
   },
 
+  /** Ordering pause and AI waiter flags; with the restaurant known, the AI waiter follows its plan and monthly limit. */
   async getPlatformStatus() {
-    if (statusCache.data && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.data;
+    const slug = getActiveCafe() || '';
+    if (statusCache.data && statusCache.slug === slug && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.data;
     try {
-      statusCache = { at: Date.now(), data: await request('/v1/public/platform-status') };
+      statusCache = { at: Date.now(), slug, data: await request('/v1/public/platform-status', { query: { cafe_slug: slug || undefined } }) };
     } catch {
       return statusCache.data || { ordering_paused: false, ai_waiter_enabled: true };
     }
@@ -625,6 +632,9 @@ export const userApiService = {
       cafeName: data.cafeName,
       cafeSlug: slug,
       upi: data.upi || null,
+      payOnline: Boolean(data.payOnline),
+      gateway: data.gateway || null,
+      gatewayError: data.gatewayError || null,
       feedback: data.feedback || null,
       createdAt: data.createdAt || new Date().toISOString(),
       placedAt: data.placedAt || new Date().toISOString(),
@@ -634,8 +644,23 @@ export const userApiService = {
       // itemId: the dish, so "You ordered this before" suggestions can find it again.
       items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),
     };
-    writeHistory([order, ...readHistory()]);
+    writeHistory([{ ...order, gateway: undefined }, ...readHistory()]);
     return order;
+  },
+
+  /** The Razorpay checkout for an order paid online (again, if the diner closed it the first time). */
+  async getGatewayCheckout(order) {
+    return request(`/v1/public/orders/${order.id}/gateway-order`, { method: 'POST', body: { token: order.trackingToken } });
+  },
+
+  /** After Razorpay Checkout succeeds: the server checks the signature with Razorpay and marks the order paid. */
+  async confirmGatewayPayment(order, result) {
+    const live = await request(`/v1/public/orders/${order.id}/gateway-verify`, {
+      method: 'POST',
+      body: { token: order.trackingToken, ...result },
+    });
+    writeHistory(readHistory().map((o) => (o.id === order.id ? applyTracking(o, live) : o)));
+    return live;
   },
 
   /**

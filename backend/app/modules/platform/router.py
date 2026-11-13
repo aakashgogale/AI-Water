@@ -6,11 +6,12 @@ from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from app.modules.platform.entitlements import FEATURES, ai_waiter_state, invalidate_entitlements, plan_entitlements
 from app.config import settings
 from app.database import get_database
 from app.modules.admin import analytics
 from app.modules.admin.scope import resolve_scope
-from app.modules.auth_tenancy.dependencies import require_platform_admin, require_roles
+from app.modules.auth_tenancy.dependencies import require_admin, require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.cafes.repository import CafeRepository
 from app.modules.menu.repository import MenuRepository
@@ -35,6 +36,7 @@ from app.modules.platform.service import (
     audit,
     current_period,
     ensure_settlements,
+    get_plan_by_key,
     get_platform_settings,
     list_plans,
     oid,
@@ -56,30 +58,52 @@ FOOD_STATUS_FROM_DB = {"published": "approved", "rejected": "rejected", "pending
 # ----------------------------------------------------------------------------- public platform status
 
 @router.get("/public/platform-status")
-async def public_platform_status(db=Depends(get_database)):
-    """Lets the diner app show a banner when the platform has paused ordering or the AI waiter."""
+async def public_platform_status(cafe_slug: Optional[str] = Query(None, max_length=80), db=Depends(get_database)):
+    """
+    Lets the diner app show a banner when the platform has paused ordering or the AI waiter. With a cafe_slug the
+    AI waiter flag also follows that restaurant's plan and its monthly AI reply limit.
+    """
     s = await get_platform_settings(db)
+    ai = bool(s["ai_waiter_enabled"] and settings.ai_configured)
+    if ai and cafe_slug:
+        cafe = await db.cafes.find_one({"slug": cafe_slug.strip().lower()}, {"_id": 1})
+        if cafe:
+            ai = (await ai_waiter_state(db, str(cafe["_id"])))["available"]
     return {
         "platform_name": s["platform_name"],
         "ordering_paused": s["emergency_pause_orders"],
-        "ai_waiter_enabled": bool(s["ai_waiter_enabled"] and settings.ai_configured),
+        "ai_waiter_enabled": ai,
     }
 
 
 # ----------------------------------------------------------------------------- settings
 
 @router.get("/admin/settings", response_model=PlatformSettings)
-async def get_settings(current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def get_settings(current_user: StaffUserResponse = Depends(require_admin("settings.view")), db=Depends(get_database)):
     return PlatformSettings(**await get_platform_settings(db))
 
 
 @router.put("/admin/settings", response_model=PlatformSettings)
 async def save_settings(
     updates: PlatformSettingsUpdate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("settings.manage")),
     db=Depends(get_database),
 ):
     changes = updates.model_dump(exclude_unset=True)
+    from app.modules.billing import gst
+
+    if changes.get("billing_gstin"):
+        changes["billing_gstin"] = changes["billing_gstin"].strip().upper()
+        if not gst.valid_gstin(changes["billing_gstin"]):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The platform GSTIN does not look right.")
+        changes["billing_state_code"] = changes["billing_gstin"][:2]
+    if changes.get("billing_state_code") and changes["billing_state_code"] not in gst.STATES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown GST state code.")
+    if "billing_trial_plan" in changes:
+        changes["billing_trial_plan"] = changes["billing_trial_plan"].lower().strip()
+        trial_plan = await get_plan_by_key(db, changes["billing_trial_plan"])
+        if not trial_plan or not trial_plan.get("price_monthly_paise"):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The trial plan must be an existing paid plan.")
     saved = await update_platform_settings(db, changes, current_user.id)
     await audit(db, current_user, "platform.settings", "settings", "global", changes)
     return PlatformSettings(**saved)
@@ -87,8 +111,14 @@ async def save_settings(
 
 # ----------------------------------------------------------------------------- plans
 
+@router.get("/admin/plans/features")
+async def plan_features(current_user: StaffUserResponse = Depends(require_admin("plans.view"))):
+    """What a plan can include, for the Plans editor."""
+    return [{"key": k, **v} for k, v in FEATURES.items()]
+
+
 @router.get("/admin/plans", response_model=List[PlanResponse])
-async def get_plans(current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def get_plans(current_user: StaffUserResponse = Depends(require_admin("plans.view")), db=Depends(get_database)):
     return await list_plans(db)
 
 
@@ -96,7 +126,7 @@ async def get_plans(current_user: StaffUserResponse = Depends(require_platform_a
 async def update_plan(
     plan_id: str,
     updates: PlanUpdate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("plans.manage")),
     db=Depends(get_database),
 ):
     changes = updates.model_dump(exclude_unset=True)
@@ -104,11 +134,29 @@ async def update_plan(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No fields provided for update")
     if "price_monthly" in changes:
         changes["price_monthly_paise"] = int(round(changes.pop("price_monthly") * 100))
+    if "entitlements" in changes:
+        clean: Dict[str, Any] = {}
+        for key, value in (changes.pop("entitlements") or {}).items():
+            meta = FEATURES.get(key)
+            if not meta:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown plan feature '{key}'")
+            if meta["type"] == "bool":
+                clean[key] = bool(value)
+            else:
+                try:
+                    clean[key] = max(0, int(value))
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"'{meta['label']}' needs a whole number (0 = no limit)")
+        if "max_tables" in clean:
+            changes["max_tables"] = clean.pop("max_tables") or 1000  # the plan field; 0 (no limit) is stored as a high cap
+        for key, value in clean.items():
+            changes[f"entitlements.{key}"] = value
     changes["updated_at"] = datetime.now(timezone.utc)
 
     updated = await db.plans.find_one_and_update({"_id": plan_id}, {"$set": changes}, return_document=ReturnDocument.AFTER)
     if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Plan not found")
+    invalidate_entitlements()
     await audit(db, current_user, "plan.update", "plan", plan_id, {k: v for k, v in changes.items() if k != "updated_at"})
     analytics.reset_overview_cache()
     counts = await plan_cafe_counts(db)
@@ -124,13 +172,12 @@ async def list_settlements(
     period: Optional[str] = Query(None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     limit: int = Query(200, ge=1, le=500),
     refresh: bool = Query(False, description="Recompute immediately instead of using the short-lived refresh throttle"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, admin_permission="finance.view")),
     db=Depends(get_database),
 ):
-    """Per-cafe monthly payouts. For platform admins the current and previous month are refreshed on read."""
-    if current_user.role == UserRole.PLATFORM_ADMIN:
-        now = current_period()
-        await ensure_settlements(db, [previous_period(now), now], force=refresh)
+    """Per-cafe monthly payouts; the current and previous month are refreshed on read (throttled)."""
+    now = current_period()
+    await ensure_settlements(db, [previous_period(now), now], force=refresh and current_user.role == UserRole.PLATFORM_ADMIN)
 
     query: Dict[str, Any] = {}
     scope = resolve_scope(current_user, cafe_id)
@@ -147,7 +194,7 @@ async def list_settlements(
 @router.post("/admin/settlements/generate", response_model=List[SettlementResponse])
 async def generate_settlements(
     data: SettlementGenerateRequest,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("payments.manage")),
     db=Depends(get_database),
 ):
     """Backfills (or refreshes pending) settlements for any month, e.g. 2026-09."""
@@ -161,9 +208,15 @@ async def generate_settlements(
 async def settle(
     settlement_id: str,
     data: SettleRequest,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("payments.manage")),
     db=Depends(get_database),
 ):
+    row = await db.settlements.find_one({"_id": oid(settlement_id)}, {"payout_method": 1, "transfers_failed": 1, "status": 1})
+    if row and row.get("payout_method") == "razorpay_route" and not row.get("transfers_failed") and row.get("status") != "settled":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Razorpay Route pays this restaurant automatically. Record a manual payout only for transfers that failed.",
+        )
     try:
         settled = await settle_settlement(db, settlement_id, data.utr, current_user)
     except DuplicateKeyError:
@@ -188,7 +241,7 @@ def _addon_view(doc: Dict[str, Any]) -> AddonResponse:
 
 
 @router.get("/admin/addons", response_model=List[AddonResponse])
-async def list_addons(current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def list_addons(current_user: StaffUserResponse = Depends(require_admin("catalog.view")), db=Depends(get_database)):
     rows = await db.addons.find({}).sort("created_at", -1).to_list(length=1000)
     return [_addon_view(r) for r in rows]
 
@@ -196,7 +249,7 @@ async def list_addons(current_user: StaffUserResponse = Depends(require_platform
 @router.post("/admin/addons", response_model=AddonResponse, status_code=status.HTTP_201_CREATED)
 async def create_addon(
     data: AddonCreate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("catalog.manage")),
     db=Depends(get_database),
 ):
     doc = {
@@ -216,7 +269,7 @@ async def create_addon(
 async def update_addon(
     addon_id: str,
     updates: AddonUpdate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("catalog.manage")),
     db=Depends(get_database),
 ):
     changes = updates.model_dump(exclude_unset=True)
@@ -237,7 +290,7 @@ async def update_addon(
 
 
 @router.delete("/admin/addons/{addon_id}")
-async def delete_addon(addon_id: str, current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def delete_addon(addon_id: str, current_user: StaffUserResponse = Depends(require_admin("catalog.manage")), db=Depends(get_database)):
     result = await db.addons.delete_one({"_id": oid(addon_id)})
     if not result.deleted_count:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Add-on not found")
@@ -253,7 +306,7 @@ DEFAULT_CATEGORIES = [
 
 
 @router.get("/admin/categories", response_model=List[PlatformCategoryResponse])
-async def list_categories(current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def list_categories(current_user: StaffUserResponse = Depends(require_admin("catalog.view")), db=Depends(get_database)):
     if not await db.platform_categories.count_documents({}):
         for name, icon in DEFAULT_CATEGORIES:
             try:
@@ -281,7 +334,7 @@ async def list_categories(current_user: StaffUserResponse = Depends(require_plat
 @router.post("/admin/categories", response_model=PlatformCategoryResponse, status_code=status.HTTP_201_CREATED)
 async def create_category(
     data: PlatformCategoryCreate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("catalog.manage")),
     db=Depends(get_database),
 ):
     name = data.name.strip()
@@ -294,7 +347,7 @@ async def create_category(
 
 
 @router.delete("/admin/categories/{category_id}")
-async def delete_category(category_id: str, current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def delete_category(category_id: str, current_user: StaffUserResponse = Depends(require_admin("catalog.manage")), db=Depends(get_database)):
     result = await db.platform_categories.delete_one({"_id": oid(category_id)})
     if not result.deleted_count:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
@@ -307,7 +360,7 @@ async def delete_category(category_id: str, current_user: StaffUserResponse = De
 async def list_ai_logs(
     cafe_id: Optional[str] = Query(None),
     limit: int = Query(100, ge=1, le=200),
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("ai.view")),
     db=Depends(get_database),
 ):
     query = {"cafe_id": cafe_id} if cafe_id else {}
@@ -331,7 +384,7 @@ async def list_ai_logs(
 @router.get("/admin/ai-logs/summary", response_model=AiSummaryResponse)
 async def ai_logs_summary(
     cafe_id: Optional[str] = Query(None),
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("ai.view")),
     db=Depends(get_database),
 ):
     match = {"cafe_id": cafe_id} if cafe_id else {}
@@ -425,7 +478,7 @@ async def list_foods(
     status_filter: Optional[str] = Query(None, alias="status", pattern="^(approved|rejected|pending_approval|draft|all)$"),
     q: Optional[str] = Query(None, max_length=60),
     limit: int = Query(200, ge=1, le=500),
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("catalog.view")),
     db=Depends(get_database),
 ):
     query: Dict[str, Any] = {}
@@ -442,7 +495,7 @@ async def list_foods(
 @router.post("/admin/foods", status_code=status.HTTP_201_CREATED)
 async def create_food(
     data: AdminFoodCreate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("catalog.manage")),
     db=Depends(get_database),
 ):
     if not await CafeRepository(db).get_by_id(data.cafe_id):
@@ -469,7 +522,7 @@ async def _load_food(db, food_id: str) -> Dict[str, Any]:
 async def update_food(
     food_id: str,
     updates: AdminFoodUpdate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("catalog.manage")),
     db=Depends(get_database),
 ):
     doc = await _load_food(db, food_id)
@@ -503,17 +556,17 @@ async def _moderate_food(db, actor: StaffUserResponse, food_id: str, target: str
 
 
 @router.post("/admin/foods/{food_id}/approve")
-async def approve_food(food_id: str, current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def approve_food(food_id: str, current_user: StaffUserResponse = Depends(require_admin("catalog.manage")), db=Depends(get_database)):
     return await _moderate_food(db, current_user, food_id, "approved")
 
 
 @router.post("/admin/foods/{food_id}/reject")
-async def reject_food(food_id: str, current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def reject_food(food_id: str, current_user: StaffUserResponse = Depends(require_admin("catalog.manage")), db=Depends(get_database)):
     return await _moderate_food(db, current_user, food_id, "rejected")
 
 
 @router.delete("/admin/foods/{food_id}")
-async def delete_food(food_id: str, current_user: StaffUserResponse = Depends(require_platform_admin), db=Depends(get_database)):
+async def delete_food(food_id: str, current_user: StaffUserResponse = Depends(require_admin("catalog.manage")), db=Depends(get_database)):
     doc = await _load_food(db, food_id)
     await db.menu_items.delete_one({"_id": doc["_id"]})
     await CafeRepository(db).bump_cache_version(doc["cafe_id"])
@@ -529,7 +582,7 @@ async def list_audit_logs(
     actor: Optional[str] = Query(None, max_length=120, description="Actor email contains"),
     before: Optional[datetime] = Query(None, description="Cursor: only entries older than this timestamp"),
     limit: int = Query(50, ge=1, le=200),
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("audit.view")),
     db=Depends(get_database),
 ):
     """Newest-first record of sensitive admin and owner actions. Page with `before` = last row's created_at."""

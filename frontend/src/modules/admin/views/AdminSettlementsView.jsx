@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
 import {
   CreditCard,
@@ -105,7 +106,11 @@ export function AdminSettlementsView() {
             Cafe Payouts & Settlement Cycles
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Monthly reconciliation of collected food sales, platform commission, and bank transfers to partner restaurants.
+            Online diner payments that went through the platform (commission model): what was collected, the commission kept, and the
+            share Razorpay Route moved to each restaurant. Payments made straight to a restaurant never appear here.{' '}
+            <Link to="/admin/money-model" className="font-semibold text-zinc-700 underline-offset-2 hover:underline dark:text-zinc-300">
+              Change the money model
+            </Link>
           </p>
         </div>
 
@@ -132,7 +137,7 @@ export function AdminSettlementsView() {
         <div className="p-4 rounded-2xl bg-[#FEF9EE] dark:bg-amber-950/25 border border-[#FDE8C7] dark:border-amber-800/40 shadow-2xs">
           <span className="text-[11px] font-bold uppercase text-[#7C5317] dark:text-amber-400">Pending Cafe Payouts</span>
           <p className="text-xl sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-0.5">₹{(pendingAmount || 0).toLocaleString('en-IN')}</p>
-          <span className="text-[10px] text-amber-700/80 dark:text-amber-300 font-medium">Awaiting admin bank transfer</span>
+          <span className="text-[10px] text-amber-700/80 dark:text-amber-300 font-medium">Transfers Razorpay is still processing</span>
         </div>
         <div className="p-4 rounded-2xl bg-[#EEFBF4] dark:bg-emerald-950/25 border border-[#D2F4E3] dark:border-emerald-800/40 shadow-2xs">
           <span className="text-[11px] font-bold uppercase text-[#22563F] dark:text-emerald-400">Total Disbursed</span>
@@ -142,7 +147,7 @@ export function AdminSettlementsView() {
         <div className="p-4 rounded-2xl bg-[#F0F7FF] dark:bg-sky-950/25 border border-[#DCEAFC] dark:border-sky-800/40 shadow-2xs">
           <span className="text-[11px] font-bold uppercase text-[#1F5396] dark:text-sky-400">Settlement Cycle</span>
           <p className="text-xl sm:text-2xl font-extrabold text-zinc-900 dark:text-zinc-100 mt-0.5">Monthly</p>
-          <span className="text-[10px] text-zinc-500 font-medium">Collected orders, completed in the month</span>
+          <span className="text-[10px] text-zinc-500 font-medium">Split per payment by Razorpay Route</span>
         </div>
       </div>
 
@@ -162,18 +167,33 @@ export function AdminSettlementsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60">
+              {settlements.length === 0 && (
+                <tr>
+                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-zinc-500">
+                    No online payments through the platform yet. Payouts appear here once restaurants on the commission model take online
+                    payments.
+                  </td>
+                </tr>
+              )}
               {settlements.map((stl) => {
                 const isSettled = stl.status === 'settled';
+                const isRoute = stl.payout_method === 'razorpay_route';
+                const canPayByHand = !isSettled && (!isRoute || stl.transfers_failed > 0);
                 return (
                   <tr key={stl.id} className="hover:bg-zinc-50/70 dark:hover:bg-zinc-800/40">
                     <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-100">{stl.cafe_name}</td>
-                    <td className="px-4 py-3.5 text-zinc-500 font-medium">{stl.period}</td>
+                    <td className="px-4 py-3.5 text-zinc-500 font-medium">
+                      {stl.period}
+                      <span className="block text-[10px] text-zinc-400">{stl.orders_count} online payments</span>
+                    </td>
                     <td className="px-4 py-3.5 font-bold text-zinc-800 dark:text-zinc-200">
                       ₹{((stl.gross_gmv) || 0).toLocaleString('en-IN')}
                     </td>
                     <td className="px-4 py-3.5 text-zinc-500">
                       -₹{((stl.commission_paise) || 0).toFixed(2)}
-                      <span className="block text-[10px] text-zinc-400">{stl.commission_rate}%</span>
+                      <span className="block text-[10px] text-zinc-400">
+                        {stl.commission_rate}%{stl.gateway_fee ? ` · Razorpay fee ₹${stl.gateway_fee.toFixed(2)}` : ''}
+                      </span>
                     </td>
                     <td className="px-4 py-3.5 font-bold text-emerald-600 dark:text-emerald-400">
                       ₹{((stl.net_payable) || 0).toLocaleString('en-IN')}
@@ -185,17 +205,28 @@ export function AdminSettlementsView() {
                             <CheckCircle2 className="w-3 h-3" />
                             SETTLED
                           </span>
-                          {stl.utr && <p className="font-mono text-[9px] text-zinc-400 mt-0.5">{stl.utr}</p>}
+                          {stl.utr ? (
+                            <p className="font-mono text-[9px] text-zinc-400 mt-0.5">{stl.utr}</p>
+                          ) : (
+                            isRoute && <p className="text-[9px] text-zinc-400 mt-0.5">Paid by Razorpay Route</p>
+                          )}
                         </div>
                       ) : (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                          <Clock className="w-3 h-3" />
-                          PENDING PAYOUT
-                        </span>
+                        <div>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                            <Clock className="w-3 h-3" />
+                            {isRoute ? 'TRANSFERRING' : 'PENDING PAYOUT'}
+                          </span>
+                          {isRoute && (
+                            <p className={`text-[9px] mt-0.5 ${stl.transfers_failed ? 'text-rose-600 font-bold' : 'text-zinc-400'}`}>
+                              {stl.transfers_processed}/{stl.orders_count} transferred{stl.transfers_failed ? ` · ${stl.transfers_failed} failed` : ''}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-3.5 text-right">
-                      {!isSettled ? (
+                      {canPayByHand ? (
                         <button
                           onClick={() => {
                             setSelectedSettlement(stl);
@@ -204,8 +235,10 @@ export function AdminSettlementsView() {
                           }}
                           className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
                         >
-                          Transfer Payout
+                          {isRoute ? 'Record manual payout' : 'Transfer Payout'}
                         </button>
+                      ) : !isSettled ? (
+                        <span className="text-[11px] text-zinc-400">Automatic</span>
                       ) : (
                         <span className="text-[11px] text-zinc-400">{stl.payout_date}</span>
                       )}

@@ -1,9 +1,9 @@
 @echo off
-title FoodGo - FastAPI Realtime Backend Server (:8000)
+title HelloTable - FastAPI Realtime Backend Server (:8000)
 cd /d "%~dp0"
 set DEBUG=False
 echo =======================================================
-echo   FoodGo Realtime Backend Server (Port 8000)
+echo   HelloTable Realtime Backend Server (Port 8000)
 echo   Connecting to MongoDB Atlas (Waiter DB)...
 echo =======================================================
 if exist "venv\Scripts\python.exe" (

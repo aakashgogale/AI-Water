@@ -57,6 +57,7 @@ export const initialAdminSettings = {
   ai_waiter_enabled: true,
   ai_upsell_enabled: true,
   emergency_pause_orders: false,
+  require_admin_2fa: false,
 };
 
 const cache = {
@@ -112,7 +113,7 @@ const validId = (id) => Boolean(id) && id !== 'undefined';
 const ORDER_STATUS_VIEW = { completed: 'served', awaiting_payment: 'new', expired: 'cancelled' };
 const ORDER_STATUS_API = { served: 'served', new: 'new', preparing: 'preparing', ready: 'ready', cancelled: 'cancelled' };
 const PAYMENT_VIEW = { paid: 'paid', verified: 'paid', submitted: 'submitted' };
-const PAYMENT_LABELS = { manual_upi: 'UPI', cash: 'Cash', card: 'Card' };
+const PAYMENT_LABELS = { manual_upi: 'UPI', cash: 'Cash', card: 'Card', online: 'Online (Razorpay)' };
 
 function mapRestaurant(c) {
   return {
@@ -296,7 +297,7 @@ export const adminService = {
         bank_name: cafeData.bank_name,
         opening_time: cafeData.opening_time,
         closing_time: cafeData.closing_time,
-        tables_count: Number(cafeData.tables_count) || 8,
+        tables_count: Number(cafeData.tables_count) || 0,
         plan: cafeData.plan || 'free',
         commission_rate: cafeData.commission_rate,
       }),

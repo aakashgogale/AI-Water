@@ -1,0 +1,245 @@
+"""
+The money model, chosen by platform admins for the whole platform with a per-restaurant override:
+
+  subscription  Diners pay the restaurant directly (its own UPI, cash, card). The platform never holds diner
+                money and earns only the monthly plan fee. No commission, no payouts.
+  commission    Diners pay online through the platform's Razorpay account. Razorpay Route splits each payment
+                as it is captured: the commission stays with the platform and the rest is transferred to the
+                restaurant's Route linked account, which Razorpay pays out to its bank. No monthly plan fee.
+                Cash or card at the counter still goes straight to the restaurant and carries no commission.
+
+Every online diner payment is a row in `gateway_payments`: the ledger that settlements, commission reports
+and the dashboard read, so their numbers are the money that actually moved.
+"""
+from typing import Any, Dict, List, Optional
+from bson import ObjectId
+from app.logging import logger
+from app.modules.billing.razorpay import BillingProviderError, get_provider
+from app.modules.platform.service import get_platform_settings
+from app.timeutil import IST, utcnow
+
+MODELS = ("subscription", "commission")
+
+
+def oid(value: str):
+    return ObjectId(value) if ObjectId.is_valid(str(value)) else value
+
+
+def effective_model(cafe: Dict[str, Any], platform: Dict[str, Any]) -> str:
+    override = cafe.get("money_model")
+    if override in MODELS:
+        return override
+    return platform.get("money_model") if platform.get("money_model") in MODELS else "subscription"
+
+
+def route_ready(cafe: Dict[str, Any]) -> bool:
+    route = cafe.get("route") or {}
+    return bool(route.get("account_id")) and route.get("status") == "activated"
+
+
+def online_payments_ready(cafe: Dict[str, Any], platform: Dict[str, Any]) -> bool:
+    """Diners can pay this restaurant through the platform (and commission is taken) only when all is set up."""
+    return effective_model(cafe, platform) == "commission" and route_ready(cafe) and get_provider() is not None
+
+
+async def model_for(db, cafe: Dict[str, Any]) -> str:
+    return effective_model(cafe, await get_platform_settings(db))
+
+
+def money_view(cafe: Dict[str, Any], platform: Dict[str, Any]) -> Dict[str, Any]:
+    route = cafe.get("route") or {}
+    model = effective_model(cafe, platform)
+    problem = None
+    if model == "commission":
+        if get_provider() is None:
+            problem = "Razorpay keys are not set on the server."
+        elif not route.get("account_id"):
+            problem = "No Razorpay Route linked account yet."
+        elif route.get("status") != "activated":
+            problem = f"The linked account is {route.get('status') or 'not verified'}."
+    return {
+        "model": model,
+        "override": cafe.get("money_model") if cafe.get("money_model") in MODELS else None,
+        "commission_rate": float(cafe.get("commission_rate") or 0) if model == "commission" else 0.0,
+        "online_ready": model == "commission" and problem is None,
+        "problem": problem,
+        "route": {
+            "account_id": route.get("account_id"),
+            "status": route.get("status"),
+            "name": route.get("name"),
+            "checked_at": route.get("checked_at"),
+        },
+    }
+
+
+def split(total_paise: int, rate: float) -> Dict[str, int]:
+    commission = int(round(total_paise * rate / 100))
+    commission = min(max(commission, 0), total_paise)
+    return {"commission_paise": commission, "transfer_paise": total_paise - commission}
+
+
+def period_of(when) -> str:
+    local = when.astimezone(IST)
+    return f"{local.year:04d}-{local.month:02d}"
+
+
+# --------------------------------------------------------------------------- paying an order online
+
+async def gateway_checkout(db, order: Dict[str, Any], cafe: Dict[str, Any]) -> Dict[str, Any]:
+    """The Razorpay order the diner pays: made once per order (and again only if the amount changed)."""
+    provider = get_provider()
+    platform = await get_platform_settings(db)
+    if not online_payments_ready(cafe, platform) or provider is None:
+        raise ValueError("Online payment is not available at this restaurant. Please pay at the counter.")
+    order_id = str(order["_id"])
+    total = int(order["total_paise"])
+    existing = await db.gateway_payments.find_one({"order_id": order_id, "status": "created", "amount_paise": total})
+    if not existing:
+        rate = float(cafe.get("commission_rate") or 0)
+        parts = split(total, rate)
+        account = cafe["route"]["account_id"]
+        try:
+            rp_order = await provider.create_order(
+                total,
+                receipt=order.get("order_no") or order_id,
+                notes={"kind": "diner_order", "cafe_id": str(cafe["_id"]), "order_id": order_id},
+                transfers=[{
+                    "account": account,
+                    "amount": parts["transfer_paise"],
+                    "currency": "INR",
+                    "notes": {"order_no": order.get("order_no") or order_id, "restaurant": (cafe.get("name") or "")[:60]},
+                    "on_hold": 0,
+                }],
+            )
+        except BillingProviderError as exc:
+            raise ValueError(str(exc))
+        existing = {
+            "_id": rp_order["id"],
+            "cafe_id": str(cafe["_id"]),
+            "cafe_name": cafe.get("name"),
+            "order_id": order_id,
+            "order_no": order.get("order_no"),
+            "amount_paise": total,
+            "commission_rate": rate,
+            **parts,
+            "account_id": account,
+            "status": "created",
+            "created_at": utcnow(),
+        }
+        await db.gateway_payments.insert_one(dict(existing))
+    return {
+        "key_id": provider.key_id,
+        "razorpay_order_id": existing["_id"],
+        "amount_paise": total,
+        "currency": "INR",
+        "name": cafe.get("name") or "Restaurant",
+        "description": f"Order {order.get('order_no') or ''} · Table {order.get('table_number') or ''}".strip(),
+    }
+
+
+async def record_capture(db, payment: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    A diner's payment was captured: mark the order paid (no staff check needed, Razorpay confirmed it) and
+    book the split in the ledger. Safe to call more than once for the same payment.
+    """
+    rp_order_id = payment.get("order_id")
+    ledger = await db.gateway_payments.find_one({"_id": rp_order_id}) if rp_order_id else None
+    if not ledger:
+        return None
+    if payment.get("status") != "captured":
+        if payment.get("status") == "failed":
+            await db.gateway_payments.update_one({"_id": rp_order_id, "status": "created"}, {
+                "$set": {"last_error": payment.get("error_description") or "Payment failed", "updated_at": utcnow()}})
+        return None
+
+    now = utcnow()
+    captured_at = now
+    if payment.get("created_at"):
+        from datetime import datetime, timezone
+
+        captured_at = datetime.fromtimestamp(int(payment["created_at"]), tz=timezone.utc)
+    await db.gateway_payments.update_one({"_id": rp_order_id, "status": {"$ne": "captured"}}, {"$set": {
+        "status": "captured",
+        "payment_id": payment["id"],
+        "method": payment.get("method"),
+        "fee_paise": int(payment.get("fee") or 0),
+        "fee_tax_paise": int(payment.get("tax") or 0),
+        "captured_at": captured_at,
+        "period": period_of(captured_at),
+        "transfer_status": "pending",
+        "updated_at": now,
+    }})
+
+    order_oid = oid(ledger["order_id"])
+    history = {
+        "status": "payment:paid", "actor_type": "system", "actor_id": "razorpay", "timestamp": now,
+        "notes": f"Paid online ({payment.get('method') or 'Razorpay'}) · {payment['id']}",
+    }
+    attempt = {
+        "attempt_id": payment["id"][-8:], "method": "online", "amount_paise": int(payment.get("amount") or ledger["amount_paise"]),
+        "utr": None, "gateway_payment_id": payment["id"], "submitted_at": now, "verified_by": "razorpay", "verified_at": now,
+    }
+    updated = await db.orders.find_one_and_update(
+        {"_id": order_oid, "payment_status": {"$nin": ["paid", "verified"]}},
+        {"$set": {"payment_status": "paid", "payment_method": "online", "updated_at": now},
+         "$push": {"payments": attempt, "status_history": history}},
+        return_document=True,
+    )
+    if updated:
+        if updated.get("order_status") == "awaiting_payment":
+            await db.orders.update_one({"_id": order_oid, "order_status": "awaiting_payment"}, {"$set": {"order_status": "new"}})
+        from app.modules.realtime.event_bus import EventBus
+
+        await EventBus(db).publish(
+            cafe_id=updated["cafe_id"],
+            event_type="payment.approved",
+            data={"order_id": ledger["order_id"], "session_id": updated.get("session_id"), "order_status": updated.get("order_status"),
+                  "payment_status": "paid", "method": "online"},
+        )
+    return await db.orders.find_one({"_id": order_oid})
+
+
+async def record_transfer(db, transfer: Dict[str, Any]) -> None:
+    """Razorpay moved (or failed to move) the restaurant's share to its linked account."""
+    payment_id = transfer.get("source")
+    if not payment_id:
+        return
+    await db.gateway_payments.update_one({"payment_id": payment_id}, {"$set": {
+        "transfer_id": transfer.get("id"),
+        "transfer_status": transfer.get("status"),
+        "transfer_error": (transfer.get("error") or {}).get("description") if isinstance(transfer.get("error"), dict) else None,
+        "recipient_settlement_id": transfer.get("recipient_settlement_id"),
+        "transfer_updated_at": utcnow(),
+    }})
+
+
+async def verify_route_account(db, cafe_id: str, account_id: str) -> Dict[str, Any]:
+    """Checks a Razorpay Route linked account and stores its status on the restaurant."""
+    provider = get_provider()
+    route: Dict[str, Any] = {"account_id": account_id, "checked_at": utcnow()}
+    if provider is None:
+        route.update({"status": "unverified", "name": None})
+    else:
+        try:
+            acc = await provider.fetch_linked_account(account_id)
+            route.update({"status": acc.get("status") or "unknown", "name": acc.get("legal_business_name") or acc.get("business_name")})
+        except BillingProviderError as exc:
+            logger.warning(f"Route account {account_id} check failed: {exc}")
+            route.update({"status": "not_found", "name": None, "error": str(exc)})
+    await db.cafes.update_one({"_id": oid(cafe_id)}, {"$set": {"route": route}})
+    return route
+
+
+# --------------------------------------------------------------------------- the numbers
+
+async def ledger_totals(db, match: Optional[Dict[str, Any]] = None) -> Dict[str, int]:
+    rows: List[Dict[str, Any]] = await db.gateway_payments.aggregate([
+        {"$match": {"status": "captured", **(match or {})}},
+        {"$group": {"_id": None, "gross": {"$sum": "$amount_paise"}, "commission": {"$sum": "$commission_paise"},
+                    "transfer": {"$sum": "$transfer_paise"}, "fees": {"$sum": "$fee_paise"}, "n": {"$sum": 1}}},
+    ]).to_list(length=1)
+    r = rows[0] if rows else {}
+    return {
+        "gross_paise": int(r.get("gross") or 0), "commission_paise": int(r.get("commission") or 0),
+        "transfer_paise": int(r.get("transfer") or 0), "fees_paise": int(r.get("fees") or 0), "payments": int(r.get("n") or 0),
+    }

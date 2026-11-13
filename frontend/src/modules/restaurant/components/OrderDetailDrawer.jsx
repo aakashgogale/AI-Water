@@ -16,6 +16,7 @@ import {
   latestPayment,
   needsVerification,
   orderNo,
+  orderPlace,
 } from '../lib/order-flow';
 import { Button, Drawer, IconButton, OrderStatusBadge, PaymentStatusBadge, Skeleton, TextField } from './ui';
 
@@ -29,7 +30,7 @@ export function OrderDetailDrawer({ orderId, onClose }) {
       title={
         order ? (
           <span className="flex flex-wrap items-center gap-2">
-            Table {order.table_number}
+            {orderPlace(order)}
             <span className="font-mono text-xs font-normal text-text-subtle">{order.order_no || orderNo(order.id)}</span>
             <OrderStatusBadge status={order.order_status} />
           </span>

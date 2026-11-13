@@ -1,4 +1,5 @@
 import React, { lazy, useEffect, useLayoutEffect } from 'react';
+import { PrivacyPage } from '../pages/PrivacyPage';
 import { Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useLenis } from '@/core/providers/SmoothScrollProvider';
 import { SessionEndedNotice } from '../components/SessionEndedNotice';
@@ -62,6 +63,7 @@ export const userRoutes = (
     <Route path="menu" element={<MenuCategoriesPage />} />
     <Route path="cart" element={<CartPage />} />
     <Route path="orders" element={<OrdersPage />} />
+    <Route path="privacy" element={<PrivacyPage />} />
     <Route path="ai-waiter" element={<AiWaiterPage />} />
     <Route path="profile" element={<ProfilePage />} />
     {/* Loaded only inside the restaurant panel's Storefront preview iframe. */}

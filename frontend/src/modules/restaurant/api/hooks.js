@@ -29,6 +29,14 @@ export const panelKeys = {
   dishInsights: (days) => ['panel', 'dish-insights', days],
   brief: (date) => ['panel', 'brief', date ?? 'today'],
   briefHistory: (days) => ['panel', 'brief-history', days],
+  dayCloseAll: ['panel', 'day-close'],
+  dayClose: (day) => ['panel', 'day-close', 'day', day ?? 'today'],
+  dayCloseHistory: ['panel', 'day-close', 'history'],
+  menuHealth: ['panel', 'menu-health'],
+  stock: ['panel', 'stock'],
+  tableBill: (number) => ['panel', 'table-bill', String(number)],
+  pushConfig: ['panel', 'push', 'config'],
+  pushDevices: ['panel', 'push', 'devices'],
 };
 
 const enabled = () => Boolean(usePanelAuth.getState().session);
@@ -54,7 +62,8 @@ export function registerOwnerRequest(input) {
 // ------------------------------------------------------------------ Queries
 
 export function useCafe() {
-  return useQuery({ queryKey: panelKeys.cafe, queryFn: () => panelFetch('/v1/cafes/me'), enabled: enabled() });
+  // Refreshed every minute: whether the diner menu is open follows the clock (opening hours).
+  return useQuery({ queryKey: panelKeys.cafe, queryFn: () => panelFetch('/v1/cafes/me'), enabled: enabled(), refetchInterval: 60_000 });
 }
 
 export function useBoard() {
@@ -134,7 +143,7 @@ export function useReport(from, to) {
   });
 }
 
-/** Sales and growth since the restaurant started FoodGo (refreshes every minute while open). */
+/** Sales and growth since the restaurant started HelloTable (refreshes every minute while open). */
 export function useGrowth() {
   return useQuery({
     queryKey: panelKeys.growth,
@@ -196,6 +205,168 @@ export function useDailyBrief(date) {
   });
 }
 
+/** One day's recorded collections, unpaid orders and saved close. Live via realtime events, plus a 60s safety poll. */
+export function useDayClose(day) {
+  return useQuery({
+    queryKey: panelKeys.dayClose(day),
+    queryFn: () => panelFetch('/v1/day-close', { query: { day: day || undefined } }),
+    enabled: enabled(),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDayCloseHistory() {
+  return useQuery({
+    queryKey: panelKeys.dayCloseHistory,
+    queryFn: () => panelFetch('/v1/day-close/history', { query: { limit: 30 } }),
+    enabled: enabled(),
+  });
+}
+
+export function useCloseDay() {
+  return usePanelMutation((body) => panelFetch('/v1/day-close', { method: 'POST', body }), {
+    invalidate: [panelKeys.dayCloseAll],
+    success: 'Day closed',
+  });
+}
+
+// ------------------------------------------------------------------ Menu health
+
+/** Open menu problems with a 0-100 score; refreshed whenever the screen opens so edits elsewhere show up. */
+export function useMenuHealth() {
+  return useQuery({
+    queryKey: panelKeys.menuHealth,
+    queryFn: () => panelFetch('/v1/menu-health'),
+    enabled: enabled(),
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+}
+
+/** Mutations that answer with the refreshed report: show it at once and refresh the menu screens. */
+function useHealthMutation(fn, success) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (report) => {
+      if (report?.issues) qc.setQueryData(panelKeys.menuHealth, report);
+      qc.invalidateQueries({ queryKey: panelKeys.menu });
+      if (success) toast(success, 'success', 2200);
+    },
+    onError: (err) => toast(errorMessage(err), 'danger', 7000),
+  });
+}
+
+export function useMenuHealthFix() {
+  return useHealthMutation((body) => panelFetch('/v1/menu-health/fix', { method: 'POST', body }), 'Fixed');
+}
+
+export function useMenuHealthAiReview() {
+  return useHealthMutation(() => panelFetch('/v1/menu-health/ai-review', { method: 'POST' }), 'AI check finished');
+}
+
+export function useMenuHealthDismiss() {
+  return useHealthMutation((body) => panelFetch('/v1/menu-health/dismiss', { method: 'POST', body }));
+}
+
+export function useMenuHealthRestore() {
+  return useHealthMutation(() => panelFetch('/v1/menu-health/dismissed/clear', { method: 'POST' }));
+}
+
+/** AI description drafts for up to 20 dishes ({ drafts: { itemId: text } }); nothing is saved. */
+export function draftDescriptionsRequest(itemIds) {
+  return panelFetch('/v1/menu-health/descriptions', { method: 'POST', body: { item_ids: itemIds } });
+}
+
+/** Draws and saves an AI photo for one dish; slow (10-30 s). */
+export function createDishPhotoRequest(itemId) {
+  return panelFetch(`/v1/menu-health/photo/${itemId}`, { method: 'POST' });
+}
+
+// ------------------------------------------------------------------ Phone alerts (Web Push)
+
+export function usePushConfig() {
+  return useQuery({ queryKey: panelKeys.pushConfig, queryFn: () => panelFetch('/v1/push/config'), enabled: enabled(), staleTime: Infinity });
+}
+
+export function usePushDevices() {
+  return useQuery({ queryKey: panelKeys.pushDevices, queryFn: () => panelFetch('/v1/push/devices'), enabled: enabled() });
+}
+
+export function savePushSubscription(body) {
+  return panelFetch('/v1/push/subscribe', { method: 'POST', body });
+}
+
+export function removePushSubscription(endpoint) {
+  return panelFetch('/v1/push/unsubscribe', { method: 'POST', body: { endpoint } });
+}
+
+export function sendTestPush(endpoint) {
+  return panelFetch('/v1/push/test', { method: 'POST', body: { endpoint } });
+}
+
+// ------------------------------------------------------------------ Floor (tables)
+
+/** Everything open at one table as a single bill, with each dish's exact share (for splitting). */
+export function useTableBill(number, { enabled: on = true } = {}) {
+  return useQuery({
+    queryKey: panelKeys.tableBill(number),
+    queryFn: () => panelFetch(`/v1/floor/tables/${encodeURIComponent(number)}/bill`),
+    enabled: enabled() && on && number != null,
+  });
+}
+
+const FLOOR_GROUPS = [panelKeys.tablesLive, panelKeys.board, panelKeys.overview, ['panel', 'orders'], ['panel', 'order'], ['panel', 'table-bill'], panelKeys.dayCloseAll];
+
+/** { from_table, to_table, merge }: into a free table it moves, into a seated table it merges (merge: true). */
+export function useMoveTable() {
+  return usePanelMutation((body) => panelFetch('/v1/floor/move', { method: 'POST', body }), {
+    invalidate: FLOOR_GROUPS,
+    success: (r) => (r.merged ? `Table ${r.from_table} merged into Table ${r.to_table}` : `Moved to Table ${r.to_table}`),
+  });
+}
+
+/** { number, payments: [{ method, amount_paise, utr?, label? }] } adding up to exactly what is due. */
+export function useSettleTable() {
+  return usePanelMutation((v) => panelFetch(`/v1/floor/tables/${encodeURIComponent(v.number)}/settle`, { method: 'POST', body: { payments: v.payments } }), {
+    invalidate: FLOOR_GROUPS,
+    success: (_, v) => `Table ${v.number} paid`,
+  });
+}
+
+export function useClearTable() {
+  return usePanelMutation((number) => panelFetch(`/v1/floor/tables/${encodeURIComponent(number)}/clear`, { method: 'POST' }), {
+    invalidate: FLOOR_GROUPS,
+    success: (_, number) => `Table ${number} is free`,
+  });
+}
+
+// ------------------------------------------------------------------ Stock
+
+/** Every dish with its count: sold out first, then low, then the rest, then dishes not counted. */
+export function useStock() {
+  return useQuery({ queryKey: panelKeys.stock, queryFn: () => panelFetch('/v1/stock'), enabled: enabled(), refetchInterval: 60_000 });
+}
+
+/** { itemId, set } for an exact count or { itemId, add } for +/-; turns counting on for that dish. */
+export function useChangeStock() {
+  return usePanelMutation((v) => panelFetch(`/v1/stock/${v.itemId}`, { method: 'POST', body: v.set != null ? { set: v.set } : { add: v.add } }), {
+    invalidate: [panelKeys.stock, panelKeys.menu],
+  });
+}
+
+// ------------------------------------------------------------------ POS (staff-entered orders)
+
+/** Live price of a ticket being built (lines, deal, GST, service charge, total). Nothing is saved. */
+export function posQuoteRequest(body) {
+  return panelFetch('/v1/pos/quote', { method: 'POST', body });
+}
+
+export function useCreateStaffOrder() {
+  return usePanelMutation((body) => panelFetch('/v1/pos/orders', { method: 'POST', body }), { invalidate: ORDER_GROUPS });
+}
+
 export function useBriefHistory(days = 14) {
   return useQuery({
     queryKey: panelKeys.briefHistory(days),
@@ -230,11 +401,20 @@ function usePanelMutation(fn, opts) {
       opts.invalidate.forEach((queryKey) => qc.invalidateQueries({ queryKey }));
       if (opts.success) toast(typeof opts.success === 'string' ? opts.success : opts.success(result, vars), 'success', 2500);
     },
-    onError: (err) => toast(errorMessage(err), 'danger', 6000),
+    // A plan limit (402) opens the upgrade dialog instead of an error toast.
+    onError: (err) => err?.status !== 402 && toast(errorMessage(err), 'danger', 6000),
   });
 }
 
-const ORDER_GROUPS = [panelKeys.board, panelKeys.overview, panelKeys.tablesLive, ['panel', 'orders'], ['panel', 'order']];
+// Day close is included so collecting a payment from any screen updates its unpaid list and totals.
+const ORDER_GROUPS = [
+  panelKeys.board,
+  panelKeys.overview,
+  panelKeys.tablesLive,
+  ['panel', 'orders'],
+  ['panel', 'order'],
+  panelKeys.dayCloseAll,
+];
 
 export function useTransitionOrder() {
   return usePanelMutation(
@@ -271,7 +451,7 @@ export function useUpdateCall() {
   );
 }
 
-/** The owner's monthly sales and orders from before FoodGo, which Growth compares against. */
+/** The owner's monthly sales and orders from before HelloTable, which Growth compares against. */
 export function useSaveBaseline() {
   return usePanelMutation((b) => panelFetch('/v1/growth/baseline', { method: 'PUT', body: b }), {
     invalidate: [panelKeys.growth],
@@ -319,6 +499,123 @@ export function useCreateTable() {
     (v) =>
       panelFetch('/v1/tables', { method: 'POST', body: { ...v, is_active: true } }),
     { invalidate: [panelKeys.tables, panelKeys.tablesLive], success: (t) => `Table ${t.number} added` }
+  );
+}
+
+// ----------------------------------------------------------------------------- announcements from the platform
+
+const ANNOUNCE_KEY = ['panel', 'announcements'];
+
+export function useAnnouncements() {
+  return useQuery({ queryKey: ANNOUNCE_KEY, queryFn: () => panelFetch('/v1/announcements'), enabled: enabled(), refetchInterval: 5 * 60_000 });
+}
+
+export function useMarkAnnouncement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }) => panelFetch(`/v1/announcements/${id}/${action}`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ANNOUNCE_KEY }),
+  });
+}
+
+// ----------------------------------------------------------------------------- help & support
+
+const SUPPORT_KEY = ['panel', 'support'];
+
+export function useSupportTickets() {
+  return useQuery({ queryKey: [...SUPPORT_KEY, 'list'], queryFn: () => panelFetch('/v1/support/tickets'), enabled: enabled() });
+}
+
+export function useSupportTicket(id) {
+  return useQuery({
+    queryKey: [...SUPPORT_KEY, 'ticket', id],
+    queryFn: () => panelFetch(`/v1/support/tickets/${id}`),
+    enabled: enabled() && Boolean(id),
+    refetchInterval: 30_000,
+  });
+}
+
+export function useSupportUnread() {
+  return useQuery({ queryKey: [...SUPPORT_KEY, 'unread'], queryFn: () => panelFetch('/v1/support/unread'), enabled: enabled(), refetchInterval: 60_000 });
+}
+
+export function useViewAsLog(isOwner) {
+  return useQuery({ queryKey: [...SUPPORT_KEY, 'view-as'], queryFn: () => panelFetch('/v1/support/view-as-log'), enabled: enabled() && isOwner });
+}
+
+export function useCreateTicket() {
+  return usePanelMutation((v) => panelFetch('/v1/support/tickets', { method: 'POST', body: v }), {
+    invalidate: [SUPPORT_KEY],
+    success: (t) => `Request ${t.number} sent. HelloTable support will reply here.`,
+  });
+}
+
+export function useReplyTicket() {
+  return usePanelMutation((v) => panelFetch(`/v1/support/tickets/${v.id}/messages`, { method: 'POST', body: { body: v.body } }), {
+    invalidate: [SUPPORT_KEY],
+  });
+}
+
+export function useCloseTicket() {
+  return usePanelMutation((id) => panelFetch(`/v1/support/tickets/${id}/close`, { method: 'POST' }), {
+    invalidate: [SUPPORT_KEY],
+    success: 'Marked as solved',
+  });
+}
+
+// ----------------------------------------------------------------------------- plan & billing (owner)
+
+const BILLING_KEY = ['panel', 'billing'];
+const BILLING_GROUPS = [BILLING_KEY, panelKeys.cafe];
+
+export function useBilling() {
+  return useQuery({ queryKey: BILLING_KEY, queryFn: () => panelFetch('/v1/billing/me'), enabled: enabled() });
+}
+
+export function useSaveBillingDetails() {
+  return usePanelMutation((v) => panelFetch('/v1/billing/details', { method: 'PUT', body: v }), {
+    invalidate: BILLING_GROUPS,
+    success: 'Billing details saved',
+  });
+}
+
+export function useStartTrial() {
+  return usePanelMutation((planKey) => panelFetch('/v1/billing/trial', { method: 'POST', body: { plan_key: planKey } }), {
+    invalidate: BILLING_GROUPS,
+    success: 'Your free trial has started',
+  });
+}
+
+export function useCancelSubscription() {
+  return usePanelMutation(() => panelFetch('/v1/billing/cancel', { method: 'POST' }), {
+    invalidate: BILLING_GROUPS,
+    success: 'Subscription cancelled. No further charges.',
+  });
+}
+
+/** Monthly payouts of online payments (commission model): what Razorpay Route moved to the restaurant. */
+export function useMyPayouts(enabledFlag = true) {
+  return useQuery({
+    queryKey: ['panel', 'payouts'],
+    queryFn: () => panelFetch('/v1/admin/settlements', { query: { status: 'all' } }),
+    enabled: enabled() && enabledFlag,
+  });
+}
+
+export const billingCheckout = (planKey) => panelFetch('/v1/billing/checkout', { method: 'POST', body: { plan_key: planKey } });
+export const billingVerify = (body) => panelFetch('/v1/billing/verify', { method: 'POST', body });
+
+/** Adds `count` tables (numbered on from the highest in use), each with its own QR code. */
+export function useCreateTablesBulk() {
+  return usePanelMutation(
+    (v) => panelFetch('/v1/tables/bulk', { method: 'POST', body: v }),
+    {
+      invalidate: [panelKeys.tables, panelKeys.tablesLive, panelKeys.cafe],
+      success: (list) =>
+        list.length === 1
+          ? `Table ${list[0].number} added`
+          : `${list.length} tables added (${list[0].number}–${list[list.length - 1].number}). Their QR codes are ready to print.`,
+    }
   );
 }
 

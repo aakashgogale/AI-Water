@@ -28,10 +28,14 @@ import {
   Copy,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { RestaurantNotes, ViewAsButton } from '../components/SupportTools';
+import { useAdminPermission } from '../services/adminSecurity';
+import { Link } from 'react-router-dom';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminRestaurantsView() {
+  const canSeeSupport = useAdminPermission('support.view');
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -67,7 +71,7 @@ export function AdminRestaurantsView() {
     bank_name: '',
     opening_time: '10:00 AM',
     closing_time: '11:00 PM',
-    tables_count: 8,
+    tables_count: '',
     plan: 'free',
   });
 
@@ -145,7 +149,7 @@ export function AdminRestaurantsView() {
     bank_name: '',
     opening_time: '10:00 AM',
     closing_time: '11:00 PM',
-    tables_count: 8,
+    tables_count: '',
     plan: 'free',
   };
 
@@ -161,7 +165,7 @@ export function AdminRestaurantsView() {
       const created = await adminService.createRestaurant({
         ...newCafe,
         password: newCafe.password || undefined,
-        tables_count: parseInt(newCafe.tables_count, 10) || 8,
+        tables_count: parseInt(newCafe.tables_count, 10) || 0,
       });
       setRestaurants((prev) => [created, ...prev]);
       setShowRegisterModal(false);
@@ -536,7 +540,7 @@ export function AdminRestaurantsView() {
                   Register New Restaurant
                 </h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Onboard a new cafe tenant to the Cafe AI Dine-in & AI Waiter platform.
+                  Onboard a new cafe tenant to the HelloTable Dine-in & AI Waiter platform.
                 </p>
               </div>
               <button
@@ -695,12 +699,13 @@ export function AdminRestaurantsView() {
 
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                    Tables Count
+                    Tables (optional)
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
                     max="200"
+                    placeholder="Restaurant sets this in its panel"
                     value={newCafe.tables_count}
                     onChange={(e) => setNewCafe({ ...newCafe, tables_count: e.target.value })}
                     className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:border-zinc-400"
@@ -837,10 +842,34 @@ export function AdminRestaurantsView() {
               >
                 Staff Directory
               </button>
+              {canSeeSupport && (
+                <button
+                  onClick={() => setActiveTab('support')}
+                  className={`py-3 border-b-2 transition-colors cursor-pointer ${
+                    activeTab === 'support'
+                      ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-700'
+                  }`}
+                >
+                  Support & notes
+                </button>
+              )}
             </div>
 
             {/* Tab Contents */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {activeTab === 'support' && canSeeSupport && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
+                    <p className="text-xs text-zinc-500">See their panel exactly as they do, read-only. The visit is recorded.</p>
+                    <ViewAsButton cafeId={selectedCafe.id} cafeName={selectedCafe.name} />
+                  </div>
+                  <Link to={`/admin/support?q=${encodeURIComponent(selectedCafe.name || '')}`} className="block text-xs font-semibold text-zinc-700 hover:underline dark:text-zinc-200">
+                    Their support tickets →
+                  </Link>
+                  <RestaurantNotes cafeId={selectedCafe.id} />
+                </div>
+              )}
               {activeTab === 'tables' && (
                 <div className="space-y-4">
                   {/* Universal Standee Callout */}

@@ -3,6 +3,16 @@ import { Route, Navigate, Outlet } from 'react-router-dom';
 
 import { AdminShell } from '../components/AdminShell';
 import { AdminGate } from '../components/AdminGate';
+import { PermissionGuard } from '../components/PermissionGuard';
+import { AdminAdminsView } from '../views/AdminAdminsView';
+import { AdminSecurityView } from '../views/AdminSecurityView';
+import { AdminBillingView } from '../views/AdminBillingView';
+import { AdminMoneyModelView } from '../views/AdminMoneyModelView';
+import { AdminHealthView } from '../views/AdminHealthView';
+import { AdminRestaurantHealthView } from '../views/AdminRestaurantHealthView';
+import { AdminSupportView } from '../views/AdminSupportView';
+import { AdminAnnouncementsView } from '../views/AdminAnnouncementsView';
+import { AdminPrivacyView } from '../views/AdminPrivacyView';
 import { AdminDashboardView } from '../views/AdminDashboardView';
 import { AdminOrdersView } from '../views/AdminOrdersView';
 import { AdminCallsView } from '../views/AdminCallsView';
@@ -27,7 +37,9 @@ function AdminPanelLayout() {
   return (
     <AdminGate>
       <AdminShell>
-        <Outlet />
+        <PermissionGuard>
+          <Outlet />
+        </PermissionGuard>
       </AdminShell>
     </AdminGate>
   );
@@ -46,9 +58,15 @@ export const adminRoutes = (
 
     {/* Restaurant Tenants & Universal QR Hub */}
     <Route path="restaurants" element={<AdminRestaurantsView />} />
+    <Route path="restaurant-health" element={<AdminRestaurantHealthView />} />
+    <Route path="support" element={<AdminSupportView />} />
+    <Route path="announcements" element={<AdminAnnouncementsView />} />
+    <Route path="privacy" element={<AdminPrivacyView />} />
     <Route path="tables" element={<AdminTablesView />} />
     <Route path="plans" element={<AdminPlansView />} />
     <Route path="settlements" element={<AdminSettlementsView />} />
+    <Route path="billing" element={<AdminBillingView />} />
+    <Route path="money-model" element={<AdminMoneyModelView />} />
 
     {/* Orders & Audit */}
     <Route path="orders" element={<AdminOrdersView />} />
@@ -65,6 +83,11 @@ export const adminRoutes = (
     <Route path="reports" element={<AdminReportsView />} />
     <Route path="settings" element={<AdminSettingsView />} />
     <Route path="audit-logs" element={<AdminAuditLogsView />} />
+    <Route path="health" element={<AdminHealthView />} />
+
+    {/* Access & Security */}
+    <Route path="admins" element={<AdminAdminsView />} />
+    <Route path="security" element={<AdminSecurityView />} />
 
     {/* Redirects for removed menu catalog */}
     <Route path="foods" element={<Navigate to="/admin/restaurants" replace />} />

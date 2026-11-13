@@ -140,7 +140,7 @@ export function MenuImportUploadView() {
 
       {unavailable && (
         <Callout tone="amber" icon={<AlertTriangle />} title="Photo import isn't switched on yet" className="mb-4">
-          Reading menus from photos needs the AI service, which isn't set up on this server. Ask your FoodGo administrator to
+          Reading menus from photos needs the AI service, which isn't set up on this server. Ask your HelloTable administrator to
           enable it. Meanwhile you can add dishes by hand from the Menu page.
         </Callout>
       )}

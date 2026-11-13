@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     ADMIN_SEED_PASSWORD: Optional[str] = None
     ADMIN_SEED_NAME: str = "Platform Super Admin"
 
+    # Error tracking with Sentry (optional; errors are also grouped on the admin Platform Health page).
+    SENTRY_DSN: Optional[str] = None
+
+    # Subscription billing (Razorpay Subscriptions). Empty keys = online billing switched off.
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
+
+    # Staff phone alerts (Web Push). Leave the key empty and one is made and stored on first use.
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:alerts@example.com"
+
     # Public diner app base URL used when generating table QR links
     PUBLIC_APP_URL: str = "http://localhost:3000"
 
@@ -111,7 +123,21 @@ class Settings(BaseSettings):
     WHATSAPP_BRIEF_TEMPLATE: str = "daily_brief"
     WHATSAPP_TEMPLATE_LANG: str = "en"
     WHATSAPP_API_VERSION: str = "v21.0"
+    # Announcements to restaurants: an approved template with two text values ({{1}} title, {{2}} message).
+    WHATSAPP_ANNOUNCE_TEMPLATE: str = "platform_announcement"
     DAILY_BRIEF_SCHEDULER_ENABLED: bool = True
+
+    # Email (any SMTP service: Gmail/Workspace, Zoho, Amazon SES, Brevo, Mailgun...). Empty host = email off.
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM: Optional[str] = None  # e.g. "HelloTable <hello@yourdomain.com>"
+    SMTP_SSL: bool = False  # True for port 465 (SSL); otherwise STARTTLS is used
+
+    @property
+    def email_configured(self) -> bool:
+        return bool((self.SMTP_HOST or "").strip() and (self.SMTP_FROM or self.SMTP_USER or "").strip())
 
     @property
     def whatsapp_configured(self) -> bool:

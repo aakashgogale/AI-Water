@@ -10,14 +10,17 @@ import {
   Sparkles,
   Bot,
   QrCode,
+  ShieldCheck,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
+import { useAdminPermission } from '../services/adminSecurity';
 import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminSettingsView() {
   const [settings, setSettings] = useState(() => adminService.getSettingsSync());
   const [actionNotice, setActionNotice] = useState('');
   const [saving, setSaving] = useState(false);
+  const canManage = useAdminPermission('settings.manage');
 
   useEffect(() => {
     let active = true;
@@ -51,6 +54,7 @@ export function AdminSettingsView() {
         ai_waiter_enabled: settings.ai_waiter_enabled,
         ai_upsell_enabled: settings.ai_upsell_enabled,
         emergency_pause_orders: settings.emergency_pause_orders,
+        require_admin_2fa: settings.require_admin_2fa === true,
       });
       setSettings(saved);
       showNotice('Platform settings saved.');
@@ -233,14 +237,38 @@ export function AdminSettingsView() {
                 <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-rose-600"></div>
               </label>
             </div>
+
+            <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-800/60">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold text-xs text-emerald-900 dark:text-emerald-200">Require 2FA for every admin</p>
+                  <p className="text-[11px] text-emerald-800/80 dark:text-emerald-400">
+                    Admins must set up an authenticator app before they can use the console. Strongly recommended: one admin
+                    login controls every restaurant.
+                  </p>
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={settings.require_admin_2fa === true}
+                  onChange={(e) => handleChange('require_admin_2fa', e.target.checked)}
+                  className="sr-only peer"
+                  aria-label="Require 2FA for every admin"
+                />
+                <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              </label>
+            </div>
           </div>
         </div>
 
         {/* Submit */}
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {!canManage && <p className="text-xs text-zinc-500">Your role can view these settings but not change them.</p>}
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !canManage}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs transition-colors cursor-pointer"
           >
             <Save className="w-4 h-4" />

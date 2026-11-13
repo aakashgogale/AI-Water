@@ -3,6 +3,8 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, EmailStr, Field
 
+from app.modules.cafes.hours import TimeSlot
+
 
 class CafeStatus(str, Enum):
     PENDING = "pending"
@@ -30,7 +32,7 @@ class AdminCafeCreate(BaseModel):
     address: Optional[str] = Field(default=None, max_length=300, description="Cafe physical address")
     city: Optional[str] = Field(default=None, max_length=80, description="City")
     plan: str = Field(default="free", description="Subscription plan key: free, pro, enterprise")
-    tables_count: int = Field(default=8, ge=1, le=200, description="Initial default tables to generate")
+    tables_count: int = Field(default=0, ge=0, le=200, description="Tables to create now; 0 lets the restaurant set them up in its panel")
     commission_rate: Optional[float] = Field(default=None, ge=0.0, le=100.0, description="Platform commission percentage; defaults from the plan")
     fssai_no: Optional[str] = Field(default=None, max_length=20, description="FSSAI food license number")
     gstin: Optional[str] = Field(default=None, max_length=20, description="GSTIN tax number")
@@ -91,6 +93,10 @@ class AdminOrderSummary(BaseModel):
     cafe_id: str
     cafe_name: Optional[str] = None
     table_number: str
+    order_type: Optional[str] = None
+    token_no: Optional[int] = None
+    pickup_time: Optional[str] = None
+    source: Optional[str] = None
     order_status: str
     payment_status: str
     payment_method: Optional[str] = None
@@ -176,6 +182,7 @@ class AdminCategoryUpdate(BaseModel):
     sort_order: Optional[int] = None
     is_active: Optional[bool] = None
     image_url: Optional[str] = Field(default=None, max_length=500)
+    time_slot: Optional[TimeSlot] = None  # send null to serve the section all day
 
 
 class AdminCustomerUpdate(BaseModel):

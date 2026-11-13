@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
 import { useTransitionOrder } from '../api/hooks';
-import { AGE_LATE_MIN, AGE_WARN_MIN, latestPayment, needsVerification, orderNo } from '../lib/order-flow';
+import { AGE_LATE_MIN, AGE_WARN_MIN, ORDER_TYPE_META, isCounterOrder, latestPayment, needsVerification, orderNo, orderPlace } from '../lib/order-flow';
 import { Button, PaymentStatusBadge } from './ui';
 
 /** Re-renders every 30s so ticket ages stay current without refetching. */
@@ -60,14 +60,22 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
         type="button"
         onClick={() => onOpen(order.id)}
         className={cn('block w-full text-left', kitchen ? 'p-4' : 'p-3.5')}
-        aria-label={`Open order for table ${order.table_number}`}
+        aria-label={`Open order for ${orderPlace(order)}`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className={cn('font-semibold tracking-[-0.01em] text-text', kitchen ? 'text-lg leading-6' : 'text-[15px] leading-5')}>
-              Table {order.table_number}
+              {orderPlace(order)}
             </p>
-            <p className="mt-0.5 truncate text-xs text-text-muted">{order.customer_name || 'Guest'}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-text-muted">
+              {isCounterOrder(order) && (
+                <span className="shrink-0 rounded-full bg-tone-violet-soft px-1.5 py-px text-[10.5px] font-semibold text-tone-violet-fg">
+                  {ORDER_TYPE_META[order.order_type].short}
+                </span>
+              )}
+              <span className="truncate">{order.customer_name || 'Guest'}</span>
+            </p>
+            {order.pickup_time && <p className="mt-0.5 text-[11px] font-medium text-tone-amber-fg">Pickup {order.pickup_time}</p>}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             <span className="font-mono text-[10.5px] tracking-wide text-text-subtle">{order.order_no || orderNo(order.id)}</span>
@@ -157,7 +165,7 @@ function quickAction(order, kitchen) {
     case 'preparing':
       return { kind: 'move', label: 'Mark ready', to: 'ready' };
     case 'ready':
-      return { kind: 'move', label: 'Mark served', to: 'served' };
+      return { kind: 'move', label: isCounterOrder(order) ? 'Mark handed over' : 'Mark served', to: 'served' };
     case 'served':
       if (kitchen) return null;
       if (order.payment_status !== 'paid' && order.payment_status !== 'verified') {

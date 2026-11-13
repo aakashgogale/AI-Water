@@ -1,13 +1,15 @@
 import time
 from typing import Dict, Optional, Tuple
 from bson import ObjectId
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.database import get_database
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
 from app.modules.auth_tenancy.security import decode_access_token, decode_customer_session_token
 from app.modules.auth_tenancy.sessions import active_session_expiry
 from app.logging import cafe_id_ctx, session_id_ctx
+from app.timeutil import utcnow
+from app.modules.admin_security.permissions import has_permission, normalize_role
 
 security_bearer = HTTPBearer(auto_error=False)
 
@@ -18,7 +20,7 @@ _BLOCKED_CAFE_STATES = {"pending", "pending_approval", "rejected", "suspended", 
 # without a database round trip on every request.
 _ACCOUNT_TTL_SECONDS = 15.0
 _ACCOUNT_CACHE_MAX = 5000
-_account_cache: Dict[str, Tuple[float, bool]] = {}
+_account_cache: Dict[str, Tuple[float, Optional[Dict]]] = {}
 
 
 def invalidate_account_cache(user_id: Optional[str] = None) -> None:
@@ -32,14 +34,15 @@ def _oid(value: str):
     return ObjectId(value) if ObjectId.is_valid(value) else value
 
 
-async def _account_is_active(db, user_id: str, cafe_id: str, role: str) -> bool:
+async def _active_account(db, user_id: str, cafe_id: str, role: str) -> Optional[Dict]:
+    """The account's live state ({admin_role, token_version}) when it may still act, else None."""
     now = time.monotonic()
     cached = _account_cache.get(user_id)
     if cached and cached[0] > now:
         return cached[1]
 
     user = await db.staff_users.find_one(
-        {"_id": _oid(user_id)}, {"is_active": 1, "role": 1, "cafe_id": 1}
+        {"_id": _oid(user_id)}, {"is_active": 1, "role": 1, "cafe_id": 1, "admin_role": 1, "token_version": 1}
     )
     ok = bool(
         user
@@ -57,13 +60,66 @@ async def _account_is_active(db, user_id: str, cafe_id: str, role: str) -> bool:
             state = str(cafe.get("platform_status") or cafe.get("status") or "approved").lower()
             ok = bool(cafe.get("platform_is_active", True)) and state not in _BLOCKED_CAFE_STATES
 
+    info = (
+        {"admin_role": user.get("admin_role"), "token_version": int(user.get("token_version") or 0)}
+        if ok else None
+    )
     if len(_account_cache) >= _ACCOUNT_CACHE_MAX:
         _account_cache.clear()
-    _account_cache[user_id] = (now + _ACCOUNT_TTL_SECONDS, ok)
-    return ok
+    _account_cache[user_id] = (now + _ACCOUNT_TTL_SECONDS, info)
+    return info
+
+
+# What a read-only support view may still send: its live-updates ticket, and ending itself.
+_VIEW_AS_WRITES = {"/v1/ws-ticket", "/v1/support/view-as/end"}
+
+
+async def _view_as_user(db, payload: Dict, request: Optional[Request]) -> StaffUserResponse:
+    """
+    A platform admin looking at a restaurant's panel ("View as restaurant"). It acts as the owner for reading,
+    is refused every change, ends with its support session, and each request is counted on that session.
+    """
+    view = payload.get("view_as") or {}
+    admin_id, session_id, cafe_id = payload.get("sub"), view.get("session"), payload.get("cafe_id")
+    ended = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="This support view has ended. Open it again from the admin console.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    account = await _active_account(db, admin_id, PLATFORM_TENANT_ID, UserRole.PLATFORM_ADMIN.value)
+    if not account or int(payload.get("tv") or 0) != account["token_version"]:
+        raise ended
+    if not has_permission(account.get("admin_role"), "support.impersonate"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Your admin role cannot view restaurants as they see them.")
+    session = await db.support_view_sessions.find_one({"_id": session_id, "cafe_id": cafe_id, "admin_id": admin_id})
+    if not session or session.get("ended_at"):
+        raise ended
+    path = request.url.path if request else ""
+    if request is not None and request.method not in ("GET", "HEAD", "OPTIONS") and path not in _VIEW_AS_WRITES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Read-only support view: nothing can be changed here. Ask the restaurant to make the change, or use the admin console.",
+        )
+    if request is not None:
+        await db.support_view_sessions.update_one(
+            {"_id": session_id}, {"$inc": {"requests": 1}, "$set": {"last_path": path[:200], "last_seen_at": utcnow()}}
+        )
+    cafe_id_ctx.set(cafe_id)
+    return StaffUserResponse(
+        id=admin_id,
+        email=payload.get("email"),
+        name=payload.get("name", ""),
+        role=UserRole.OWNER,
+        cafe_id=cafe_id,
+        is_active=True,
+        read_only=True,
+        view_as_session=session_id,
+        admin_role=normalize_role(account.get("admin_role")).value,
+    )
 
 
 async def get_current_user(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_bearer),
     db=Depends(get_database),
 ) -> StaffUserResponse:
@@ -82,6 +138,9 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if payload.get("view_as"):
+        return await _view_as_user(db, payload, request)
+
     cafe_id = payload.get("cafe_id")
     role = payload.get("role")
     user_id = payload.get("sub")
@@ -98,12 +157,23 @@ async def get_current_user(
     except ValueError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unknown role in token")
 
-    if not await _account_is_active(db, user_id, cafe_id, role):
+    account = await _active_account(db, user_id, cafe_id, role)
+    if not account:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="This account is no longer active. Please sign in again or contact support.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    admin_role = None
+    if user_role == UserRole.PLATFORM_ADMIN:
+        # A password change, a reset or "sign out everywhere" bumps the version and ends older admin logins.
+        if int(payload.get("tv") or 0) != account["token_version"]:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="You were signed out because your account security changed. Please sign in again.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        admin_role = normalize_role(account.get("admin_role")).value
 
     cafe_id_ctx.set(cafe_id)
 
@@ -114,12 +184,34 @@ async def get_current_user(
         role=user_role,
         cafe_id=cafe_id,
         is_active=True,
+        admin_role=admin_role,
     )
 
 
-def require_roles(*allowed_roles: UserRole):
-    def role_checker(user: StaffUserResponse = Depends(get_current_user)) -> StaffUserResponse:
-        if user.role not in allowed_roles and user.role != UserRole.PLATFORM_ADMIN:
+def _admin_denied(permission: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=f"Your admin role does not allow this (needs '{permission}'). Ask a super admin if you need it.",
+    )
+
+
+def check_admin_permission(user: StaffUserResponse, permission: str) -> None:
+    if user.role != UserRole.PLATFORM_ADMIN or not has_permission(user.admin_role, permission):
+        raise _admin_denied(permission)
+
+
+def require_roles(*allowed_roles: UserRole, admin_permission: Optional[str] = None):
+    """
+    Restaurant roles listed may call the endpoint. Platform admins may too, subject to their admin role:
+    `admin_permission` when given, otherwise reading needs tenant.view and changing needs tenant.operate.
+    """
+    def role_checker(request: Request, user: StaffUserResponse = Depends(get_current_user)) -> StaffUserResponse:
+        if user.role == UserRole.PLATFORM_ADMIN:
+            needed = admin_permission or ("tenant.view" if request.method in ("GET", "HEAD") else "tenant.operate")
+            if not has_permission(user.admin_role, needed):
+                raise _admin_denied(needed)
+            return user
+        if user.role not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Action requires one of roles: {[r.value for r in allowed_roles]}",
@@ -128,7 +220,16 @@ def require_roles(*allowed_roles: UserRole):
     return role_checker
 
 
+def require_admin(permission: str):
+    """Platform admins whose role grants `permission`."""
+    def checker(user: StaffUserResponse = Depends(get_current_user)) -> StaffUserResponse:
+        check_admin_permission(user, permission)
+        return user
+    return checker
+
+
 def require_platform_admin(user: StaffUserResponse = Depends(get_current_user)) -> StaffUserResponse:
+    """Any signed-in platform admin, whatever their role (their own account and security pages)."""
     if user.role != UserRole.PLATFORM_ADMIN:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Platform administrator access required")
     return user

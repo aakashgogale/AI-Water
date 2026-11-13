@@ -11,6 +11,8 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
+import time
+from app.modules.health.ai_usage import note_ai_call, usage_of
 
 from app.config import settings
 from app.logging import logger
@@ -177,6 +179,7 @@ async def extract_menu_from_images(images: List[Tuple[bytes, str]]) -> Tuple[Lis
     for base_url, api_key, model in providers:
         async with AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=EXTRACTION_TIMEOUT_SECONDS, max_retries=0) as client:
             for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
+                started = time.monotonic()
                 try:
                     response = await client.chat.completions.create(
                         model=model,
@@ -184,6 +187,7 @@ async def extract_menu_from_images(images: List[Tuple[bytes, str]]) -> Tuple[Lis
                         temperature=0,
                         response_format={"type": "json_object"},
                     )
+                    await note_ai_call(model, started=started, usage=usage_of(response))
                     raw = response.choices[0].message.content if response.choices else ""
                     data = _parse_json(raw)
                     items, notes = normalize_extraction(data)
@@ -207,6 +211,7 @@ async def extract_menu_from_images(images: List[Tuple[bytes, str]]) -> Tuple[Lis
                     raise
                 except Exception as exc:  # provider/network errors: retry if temporary, else try the next provider
                     last_error = exc
+                    await note_ai_call(model, started=started, error=exc)
                     logger.warning(f"Menu extraction attempt {attempt + 1} failed with model {model}: {exc}")
                     if not _is_temporary(exc) or attempt == len(RETRY_DELAYS_SECONDS):
                         break

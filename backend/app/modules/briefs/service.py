@@ -263,7 +263,7 @@ def whatsapp_text(b: Dict[str, Any]) -> str:
         lines.append("")
         icon = {"bad": "⚠️", "good": "✅", "info": "•"}
         lines.extend(f"{icon[h['tone']]} {h['text']}" for h in rest[:7])
-    lines += ["", "— FoodGo daily report"]
+    lines += ["", "— HelloTable daily report"]
     return "\n".join(lines)
 
 

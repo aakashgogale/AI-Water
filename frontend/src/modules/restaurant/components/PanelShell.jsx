@@ -5,6 +5,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
+  BellRing,
+  Boxes,
   TrendingUp,
   ChefHat,
   ChevronRight,
@@ -14,27 +16,38 @@ import {
   Newspaper,
   Star,
   HandPlatter,
+  HeartPulse,
   History,
   LayoutGrid,
   LogOut,
   Menu as MenuIcon,
   Palette,
+  Plus,
+  ReceiptText,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
+  Eye,
+  Gem,
+  LifeBuoy,
+  Lock,
+  Megaphone,
+  FileLock2,
   Tag,
   UserCog,
   Users,
   UtensilsCrossed,
   Volume2,
+  Wallet,
   VolumeX,
   WifiOff,
   X,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { errorMessage, usePanelAuth } from '../api/client';
-import { useBoard, useCafe, useOpenComplaints, useStaffCalls, useUpdateCafe } from '../api/hooks';
+import { HelloTableLogo, PRODUCT_NAME } from '@/shared/brand';
+import { errorMessage, panelFetch, usePanelAuth } from '../api/client';
+import { useAnnouncements, useBoard, useCafe, useMarkAnnouncement, useOpenComplaints, useStaffCalls, useSupportUnread, useTables, useUpdateCafe } from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
 import {
   isSoundEnabled,
@@ -46,13 +59,16 @@ import {
 } from '../lib/alerts';
 import { CommandPalette } from './CommandPalette';
 import { OrderDetailDrawer } from './OrderDetailDrawer';
+import { PhoneAlertsDrawer, usePushResync } from './PhoneAlerts';
 import { Button, ButtonLink, Callout, Dot, IconButton, Kbd, ThemeButton, Toggle, usePanelScope } from './ui';
+import { UpgradeDialog, usePlan } from './PlanGate';
 
 const NAV = [
   {
     section: 'Service',
     items: [
       { href: '/restaurant/orders', label: 'Live orders', icon: ClipboardList, count: 'orders', tone: 'blue' },
+      { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText },
       { href: '/restaurant/payments', label: 'Payments', icon: CreditCard, count: 'payments', tone: 'amber' },
       { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber' },
       { href: '/restaurant/reviews', label: 'Guest reviews', icon: Star, count: 'complaints', tone: 'red' },
@@ -64,21 +80,28 @@ const NAV = [
     section: 'Menu',
     items: [
       { href: '/restaurant/menu', label: 'Menu', icon: UtensilsCrossed },
-      { href: '/restaurant/dish-insights', label: 'Dish insights', icon: Microscope, ownerOnly: true },
-      { href: '/restaurant/deals', label: 'Deals', icon: Tag },
-      { href: '/restaurant/web-design', label: 'Storefront', icon: Palette },
+      { href: '/restaurant/menu-health', label: 'Menu health', icon: HeartPulse },
+      { href: '/restaurant/stock', label: 'Stock', icon: Boxes },
+      { href: '/restaurant/dish-insights', label: 'Dish insights', icon: Microscope, ownerOnly: true, feature: 'advanced_analytics' },
+      { href: '/restaurant/deals', label: 'Deals', icon: Tag, feature: 'deals' },
+      { href: '/restaurant/web-design', label: 'Storefront', icon: Palette, feature: 'storefront_design' },
     ],
   },
   {
     section: 'Business',
     items: [
       { href: '/restaurant/daily-report', label: 'Daily report', icon: Newspaper, ownerOnly: true },
+      { href: '/restaurant/day-close', label: 'Day close', icon: Wallet },
       { href: '/restaurant/history', label: 'Order history', icon: History },
-      { href: '/restaurant/growth', label: 'Growth', icon: TrendingUp, ownerOnly: true },
+      { href: '/restaurant/growth', label: 'Growth', icon: TrendingUp, ownerOnly: true, feature: 'advanced_analytics' },
       { href: '/restaurant/reports', label: 'Reports', icon: BarChart3, ownerOnly: true },
-      { href: '/restaurant/customers', label: 'Guests', icon: Users, ownerOnly: true },
+      { href: '/restaurant/customers', label: 'Guests', icon: Users, ownerOnly: true, feature: 'guest_crm' },
       { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
+      { href: '/restaurant/privacy', label: 'Guest privacy', icon: FileLock2, ownerOnly: true },
+      { href: '/restaurant/billing', label: 'Plan & payouts', icon: Gem, ownerOnly: true },
       { href: '/restaurant/settings', label: 'Settings', icon: Settings, ownerOnly: true },
+      { href: '/restaurant/updates', label: 'Updates', icon: Megaphone, count: 'updates', tone: 'blue' },
+      { href: '/restaurant/support', label: 'Help & support', icon: LifeBuoy, count: 'support', tone: 'blue' },
     ],
   },
 ];
@@ -115,8 +138,12 @@ function useNavCounts() {
   const { data: board } = useBoard();
   const { data: calls } = useStaffCalls();
   const { data: complaints } = useOpenComplaints();
+  const { data: support } = useSupportUnread();
+  const { data: announcements } = useAnnouncements();
   const orders = board?.orders ?? [];
   return {
+    support: support?.unread ?? 0,
+    updates: announcements?.unread ?? 0,
     complaints: (complaints ?? []).filter((c) => c.status === 'open').length,
     orders: orders.filter((o) => o.order_status === 'new').length,
     payments: orders.filter((o) => o.payment_status === 'submitted').length,
@@ -150,6 +177,7 @@ export function PanelShell({ children }) {
   const [paletteOrderId, setPaletteOrderId] = React.useState(null);
 
   usePanelScope();
+  usePushResync();
 
   React.useEffect(() => {
     try {
@@ -174,7 +202,8 @@ export function PanelShell({ children }) {
 
   // Ring on every panel page while any order is waiting to be accepted; accepting (or cancelling)
   // the last one, here or on another device, stops it via the live board.
-  const ordersWaiting = counts.orders > 0;
+  const viewAs = usePanelAuth((st) => st.session?.view_as);
+  const ordersWaiting = counts.orders > 0 && !viewAs; // a support view never rings
   React.useEffect(() => {
     setOrderRinging(ordersWaiting);
   }, [ordersWaiting]);
@@ -182,7 +211,7 @@ export function PanelShell({ children }) {
 
   React.useEffect(() => {
     const pending = counts.orders + counts.payments + counts.calls + counts.complaints;
-    document.title = `${pending ? `(${pending}) ` : ''}${cafe?.name ?? 'Restaurant'} · Panel`;
+    document.title = `${pending ? `(${pending}) ` : ''}${cafe?.name ?? 'Restaurant'} · ${PRODUCT_NAME}`;
   }, [counts.orders, counts.payments, counts.calls, counts.complaints, cafe?.name]);
 
   const toggleCollapsed = () =>
@@ -238,6 +267,8 @@ export function PanelShell({ children }) {
       />
 
       <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        {viewAs && <ViewAsBanner viewAs={viewAs} cafeName={cafe?.name} />}
+        <AnnouncementBanners readOnly={Boolean(viewAs)} />
         {cafeQuery.isError && !cafe && (
           <Callout
             tone="red"
@@ -253,12 +284,15 @@ export function PanelShell({ children }) {
             {errorMessage(cafeQuery.error)} Orders and actions on this page won't update until the connection is back.
           </Callout>
         )}
+        {!pathname.startsWith('/restaurant/billing') && <BillingBanner />}
+        {!pathname.startsWith('/restaurant/tables') && <TablesSetupNudge />}
         {/* Keyed on the path so each page settles in with a short fade, like a macOS window change. */}
         <div key={pathname} className="animate-page-in">
           {children}
         </div>
       </main>
 
+      <UpgradeDialog />
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -270,7 +304,145 @@ export function PanelShell({ children }) {
   );
 }
 
+const BANNER_TONE = { info: 'blue', warning: 'amber', critical: 'red' };
+
+/** Platform notices marked "show as banner", on every page until someone at the restaurant dismisses them. */
+function AnnouncementBanners({ readOnly }) {
+  const { data } = useAnnouncements();
+  const mark = useMarkAnnouncement();
+  const banners = data?.banners ?? [];
+  if (!banners.length) return null;
+  return (
+    <div className="mb-6 space-y-2">
+      {banners.slice(0, 3).map((b) => (
+        <Callout
+          key={b.id}
+          tone={BANNER_TONE[b.severity] || 'blue'}
+          icon={<Megaphone />}
+          title={`${b.kind_label}: ${b.title}`}
+          actions={
+            <>
+              <ButtonLink to={`/restaurant/updates?open=${b.id}`} size="sm">Read</ButtonLink>
+              {!readOnly && (
+                <Button size="sm" variant="ghost" onClick={() => mark.mutate({ id: b.id, action: 'dismiss' })}>Dismiss</Button>
+              )}
+            </>
+          }
+        >
+          <span className="line-clamp-2">{b.body}</span>
+        </Callout>
+      ))}
+    </div>
+  );
+}
+
+/** Shown on every page while a platform admin looks at this panel through a read-only support session. */
+function ViewAsBanner({ viewAs, cafeName }) {
+  const logout = usePanelAuth((st) => st.logout);
+  const [left, setLeft] = React.useState('');
+  React.useEffect(() => {
+    const tick = () => {
+      const ms = new Date(viewAs.expires_at).getTime() - Date.now();
+      setLeft(ms > 0 ? `${Math.ceil(ms / 60000)} min left` : 'ended');
+    };
+    tick();
+    const t = setInterval(tick, 30_000);
+    return () => clearInterval(t);
+  }, [viewAs.expires_at]);
+  const exit = async () => {
+    try {
+      await panelFetch('/v1/support/view-as/end', { method: 'POST', noMock: true });
+    } catch {
+      // already ended or expired
+    }
+    logout();
+    window.close();
+    window.location.href = '/admin/support';
+  };
+  return (
+    <div className="sticky top-2 z-30 mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-violet-300 bg-violet-600 px-4 py-2.5 text-sm text-white shadow-lg">
+      <Eye className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        <strong>Support view of {cafeName || 'this restaurant'}</strong> · read-only · {viewAs.admin} · {left}
+        <span className="block text-xs text-violet-100">Reason: {viewAs.reason}. Nothing can be changed, and this visit is recorded.</span>
+      </p>
+      <button type="button" onClick={exit} className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold hover:bg-white/25">
+        Exit support view
+      </button>
+    </div>
+  );
+}
+
+/** A new restaurant has no tables until it says how many it has; until then, diners have no QR code to scan. */
+function TablesSetupNudge() {
+  const { data: tables, isSuccess } = useTables();
+  if (!isSuccess || (Array.isArray(tables) && tables.length > 0)) return null;
+  return (
+    <Callout
+      tone="blue"
+      icon={<LayoutGrid />}
+      title="How many tables does your restaurant have?"
+      className="mb-6"
+      actions={
+        <ButtonLink to="/restaurant/tables" size="sm" variant="primary">
+          Set up tables
+        </ButtonLink>
+      }
+    >
+      Tell us once and each table gets its own QR code to print. Guests can't scan and order until then.
+    </Callout>
+  );
+}
+
+const shortDate = (ts) =>
+  ts ? new Date(ts).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' }) : '';
+
+/** Subscription problems (and a trial about to end) on every panel page; only the owner gets the button. */
+function BillingBanner() {
+  const { data: cafe } = useCafe();
+  const isOwner = usePanelAuth((s) => s.session?.role) === 'owner';
+  const b = cafe?.billing;
+  if (!b) return null;
+  const action = isOwner ? (
+    <ButtonLink to="/restaurant/billing" size="sm" variant="primary">
+      {b.status === 'trialing' ? 'Choose a plan' : 'Fix payment'}
+    </ButtonLink>
+  ) : null;
+
+  if (b.status === 'unpaid') {
+    return (
+      <Callout
+        tone={b.ordering_paused ? 'red' : 'amber'}
+        icon={<CreditCard />}
+        title={b.ordering_paused ? 'Online ordering is paused: the subscription is unpaid' : 'Moved to the free plan: the subscription is unpaid'}
+        className="mb-6"
+        actions={action}
+      >
+        {isOwner ? 'Pay from Plan & billing and everything comes back at once.' : 'Ask the owner to settle the subscription payment.'}
+      </Callout>
+    );
+  }
+  if (b.status === 'past_due') {
+    return (
+      <Callout tone="amber" icon={<CreditCard />} title="The subscription payment failed" className="mb-6" actions={action}>
+        Razorpay is retrying. {b.grace_ends_at ? `If it is not paid by ${shortDate(b.grace_ends_at)}, the restaurant's plan is affected.` : ''}
+      </Callout>
+    );
+  }
+  if (b.status === 'trialing' && !b.mandate && isOwner && b.trial_ends_at) {
+    const days = Math.max(0, Math.ceil((new Date(b.trial_ends_at).getTime() - Date.now()) / 86_400_000));
+    if (days > 5) return null;
+    return (
+      <Callout tone="blue" icon={<CreditCard />} title={`Your free trial ends ${days <= 1 ? 'tomorrow' : `in ${days} days`}`} className="mb-6" actions={action}>
+        Set up payment to keep your plan. Nothing is charged before {shortDate(b.trial_ends_at)}.
+      </Callout>
+    );
+  }
+  return null;
+}
+
 function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
+  const plan = usePlan();
   return (
     <>
       <div className={cn('flex h-14 shrink-0 items-center gap-2.5 px-3', collapsed && 'justify-center px-0')}>
@@ -319,6 +491,9 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
                         )}
                       />
                       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+                      {!collapsed && item.feature && !plan.has(item.feature) && (
+                        <Lock className="size-3.5 shrink-0 text-text-subtle" aria-label="Not in your plan" />
+                      )}
                       {count > 0 &&
                         (collapsed ? (
                           <span
@@ -341,6 +516,11 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
         ))}
       </nav>
 
+      {!collapsed && (
+        <div className="px-5 pb-2.5 pt-1 text-text-subtle">
+          <HelloTableLogo className="block h-[11px]" />
+        </div>
+      )}
       <UserFooter collapsed={collapsed} onExpand={collapsed ? onToggleCollapse : undefined} />
     </>
   );
@@ -380,23 +560,37 @@ function OrderingSwitch() {
   const { data: cafe } = useCafe();
   const updateCafe = useUpdateCafe();
   const accepting = cafe?.is_accepting_orders !== false;
+  // Opening hours can close the diner menu even while the switch is on.
+  const closedByHours = accepting && cafe?.ordering_state?.reason === 'closed';
+  const opensAt = cafe?.ordering_state?.next_open
+    ? new Date(cafe.ordering_state.next_open).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    : null;
+  const live = accepting && !closedByHours;
 
   return (
     <div className="mx-3 mb-1 mt-1 rounded-xl border border-border/60 bg-surface px-3 py-3 shadow-apple dark:border-border dark:bg-surface-alt">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold leading-5 text-text">
-            {cafe && <Dot tone={accepting ? 'green' : 'amber'} pulse={accepting} />}
+            {cafe && <Dot tone={live ? 'green' : 'amber'} pulse={live} />}
             Accepting orders
           </p>
           <p
             className={cn(
               'mt-1 truncate text-xs leading-4',
-              cafe && !accepting ? 'text-tone-amber-fg' : 'text-text-muted',
+              cafe && !live ? 'text-tone-amber-fg' : 'text-text-muted',
               cafe && 'pl-3'
             )}
           >
-            {!cafe ? '—' : accepting ? (cafe.payment_mode === 'pay_after' ? 'Pay after the meal' : 'Pay first by UPI') : 'Paused for new diners'}
+            {!cafe
+              ? '—'
+              : closedByHours
+                ? `Closed (opening hours)${opensAt ? ` · opens ${opensAt}` : ''}`
+                : accepting
+                  ? cafe.payment_mode === 'pay_after'
+                    ? 'Pay after the meal'
+                    : 'Pay first by UPI'
+                  : 'Paused for new diners'}
           </p>
         </div>
         <Toggle
@@ -425,6 +619,7 @@ function UserFooter({ collapsed, onExpand }) {
   const session = usePanelAuth((s) => s.session);
   const logout = useLogout();
   const [sound, setSound] = React.useState(true);
+  const [alertsOpen, setAlertsOpen] = React.useState(false);
   React.useEffect(() => setSound(isSoundEnabled()), []);
 
   const toggleSound = () => {
@@ -448,9 +643,15 @@ function UserFooter({ collapsed, onExpand }) {
     .toUpperCase();
 
   const soundButton = (
-    <IconButton label={sound ? 'Mute new-order sound' : 'Turn on new-order sound'} size="icon-sm" onClick={toggleSound}>
-      {sound ? <Volume2 /> : <VolumeX />}
-    </IconButton>
+    <>
+      <IconButton label="Phone alerts" size="icon-sm" onClick={() => setAlertsOpen(true)}>
+        <BellRing />
+      </IconButton>
+      <IconButton label={sound ? 'Mute new-order sound' : 'Turn on new-order sound'} size="icon-sm" onClick={toggleSound}>
+        {sound ? <Volume2 /> : <VolumeX />}
+      </IconButton>
+      {alertsOpen && <PhoneAlertsDrawer open onClose={() => setAlertsOpen(false)} />}
+    </>
   );
 
   if (collapsed) {
@@ -547,7 +748,11 @@ function TopBar({ section, cafeName, onMenu, onSearch }) {
         </IconButton>
         <Clock />
         <ThemeButton />
-        <ButtonLink to="/restaurant/kitchen" size="md" className="hidden sm:inline-flex">
+        <ButtonLink to="/restaurant/new-order" size="md" variant="primary" className="hidden sm:inline-flex">
+          <Plus />
+          New order
+        </ButtonLink>
+        <ButtonLink to="/restaurant/kitchen" size="md" className="hidden lg:inline-flex">
           <ChefHat />
           Kitchen display
         </ButtonLink>

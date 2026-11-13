@@ -31,8 +31,13 @@ function formFromCafe(cafe) {
     address: cafe.address ?? "",
     city: cafe.city ?? "",
     pincode: cafe.pincode ?? "",
-    opening_time: cafe.opening_time ?? "",
-    closing_time: cafe.closing_time ?? "",
+    ordering_hours: {
+      enabled: cafe.ordering_hours?.enabled ?? false,
+      // Before hours were enforced they were free text ("10:00 AM"); start from that when nothing is set yet.
+      open: cafe.ordering_hours?.open ?? toHHMM(cafe.opening_time) ?? "10:00",
+      close: cafe.ordering_hours?.close ?? toHHMM(cafe.closing_time) ?? "23:00",
+      closed_days: cafe.ordering_hours?.closed_days ?? [],
+    },
     upi_id: cafe.upi_id,
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
@@ -46,7 +51,24 @@ function formFromCafe(cafe) {
   };
 }
 
-const OPTIONAL_TEXT = ["tagline", "cuisine", "phone", "address", "city", "pincode", "opening_time", "closing_time"];
+const OPTIONAL_TEXT = ["tagline", "cuisine", "phone", "address", "city", "pincode"];
+
+const WEEK = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]; // index = API day (0 = Monday)
+
+/** "10:00 AM" / "11 pm" -> "10:00" / "23:00"; null when it can't be read. */
+function toHHMM(text) {
+  const m = String(text ?? "").trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m?\.?$/i);
+  if (!m) return null;
+  let h = Number(m[1]) % 12;
+  if (m[3].toLowerCase() === "p") h += 12;
+  return `${String(h).padStart(2, "0")}:${m[2] ?? "00"}`;
+}
+
+/** "23:00" -> "11:00 pm". */
+function clock12(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`;
+}
 
 /** Trimmed values as the API expects them: empty optional text becomes null. */
 function normalise(form) {
@@ -103,7 +125,17 @@ function SettingsForm({ cafe }) {
   const setTax = (patch) => setForm((f) => ({ ...f, tax_config: { ...f.tax_config, ...patch } }));
   const setFeedback = (patch) => setForm((f) => ({ ...f, feedback_settings: { ...f.feedback_settings, ...patch } }));
   const reviewUrl = form.feedback_settings.google_review_url.trim();
-  const reviewUrlValid = !reviewUrl || /^https://S+$/i.test(reviewUrl);
+  const reviewUrlValid = !reviewUrl || /^https:\/\/\S+$/i.test(reviewUrl);
+  const hours = form.ordering_hours;
+  const setHours = (patch) => setForm((f) => ({ ...f, ordering_hours: { ...f.ordering_hours, ...patch } }));
+  const hoursError = !hours.open || !hours.close
+    ? "Set both times."
+    : hours.open === hours.close
+      ? "Opening and closing time can't be the same."
+      : hours.closed_days.length === 7
+        ? "Keep at least one day open."
+        : "";
+  const hoursValid = !hoursError;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   const upiValid = /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
@@ -111,7 +143,7 @@ function SettingsForm({ cafe }) {
 
   const handleSave = (e) => {
     e.preventDefault();
-    if (!upiValid || !nameValid || !reviewUrlValid) return;
+    if (!upiValid || !nameValid || !reviewUrlValid || !hoursValid) return;
     const patch = changedFields(form, baseline);
     if (!Object.keys(patch).length) return;
     update.mutate(
@@ -209,11 +241,53 @@ function SettingsForm({ cafe }) {
                 />
               </div>
             </FormSection>
-            <FormSection title="Opening hours" description="Shown to diners on the menu.">
+            <FormSection
+              title="Opening hours"
+              description="Shown to diners. Turn on automatic closing and the diner menu stops taking orders outside these hours; your staff can still enter orders from New order."
+            >
               <div className="grid gap-4 sm:grid-cols-2">
-                <TextField label="Opens at" optional maxLength={20} value={form.opening_time} onChange={(e) => set("opening_time", e.target.value)} placeholder="10:00 AM" />
-                <TextField label="Closes at" optional maxLength={20} value={form.closing_time} onChange={(e) => set("closing_time", e.target.value)} placeholder="11:00 PM" />
+                <TextField label="Opens at" type="time" value={hours.open} onChange={(e) => setHours({ open: e.target.value })} />
+                <TextField
+                  label="Closes at"
+                  type="time"
+                  value={hours.close}
+                  onChange={(e) => setHours({ close: e.target.value })}
+                  hint={hours.open && hours.close && hours.close < hours.open ? `Closes after midnight (next day, ${clock12(hours.close)}).` : undefined}
+                />
               </div>
+              <div>
+                <p className="mb-1.5 text-[13px] font-medium text-text">Weekly off</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEK.map((day, i) => {
+                    const off = hours.closed_days.includes(i);
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        aria-pressed={off}
+                        onClick={() => setHours({ closed_days: off ? hours.closed_days.filter((d) => d !== i) : [...hours.closed_days, i].sort() })}
+                        className={cn(
+                          "h-8 min-w-[52px] rounded-full border px-3 text-[13px] font-medium transition-colors",
+                          off ? "border-transparent bg-tone-red-soft text-tone-red-fg" : "border-border bg-surface text-text-muted hover:text-text"
+                        )}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-xs text-text-subtle">Tap the days the restaurant is closed.</p>
+              </div>
+              <ToggleRow
+                label="Close ordering automatically outside these hours"
+                checked={hours.enabled}
+                onChange={(v) => setHours({ enabled: v })}
+              />
+              {hoursError ? (
+                <p className="text-xs text-tone-red-fg">{hoursError}</p>
+              ) : (
+                <HoursStatus state={cafe.ordering_state} hours={hours} dirty={JSON.stringify(hours) !== JSON.stringify(baseline.ordering_hours)} />
+              )}
             </FormSection>
           </div>
         </Card>
@@ -357,7 +431,7 @@ function SettingsForm({ cafe }) {
               <Button onClick={() => setForm(baseline)} disabled={update.isPending}>
                 Discard
               </Button>
-              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !nameValid || !reviewUrlValid}>
+              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !nameValid || !reviewUrlValid || !hoursValid}>
                 Save changes
               </Button>
             </div>
@@ -365,6 +439,28 @@ function SettingsForm({ cafe }) {
         </div>
       )}
     </form>
+  );
+}
+
+/** The saved hours as diners experience them right now ("Open now · closes 11:00 pm"). */
+function HoursStatus({ state, hours, dirty }) {
+  if (dirty) return <p className="text-xs text-text-muted">Save to apply the new hours.</p>;
+  if (!hours.enabled || !state) {
+    return <p className="text-xs text-text-muted">Automatic closing is off: diners can order whenever “Accepting orders” is on.</p>;
+  }
+  const time = (iso) => new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", hour: "numeric", minute: "2-digit" });
+  if (state.open) {
+    return (
+      <p className="flex items-center gap-1.5 text-xs font-medium text-tone-green-fg">
+        <span className="size-1.5 rounded-full bg-tone-green" /> Open for orders now{state.closes_at ? ` · closes ${time(state.closes_at)}` : ""}
+      </p>
+    );
+  }
+  return (
+    <p className="flex items-center gap-1.5 text-xs font-medium text-tone-amber-fg">
+      <span className="size-1.5 rounded-full bg-tone-amber" />
+      {state.reason === "paused" ? "Paused with the Accepting orders switch" : `Closed now${state.next_open ? ` · opens ${time(state.next_open)}` : ""}`}
+    </p>
   );
 }
 

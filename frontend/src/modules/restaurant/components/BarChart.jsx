@@ -14,8 +14,8 @@ export function niceAxisMax(paise) {
 /**
  * Honest bar chart: one neutral colour, gridlines, and an exact value on hover or as a table.
  * data: [{ key, label, value (paise), sub, marker?, muted? }]
- *   marker - short text under that bar's label (e.g. "FoodGo"); muted - drawn lighter (e.g. before FoodGo).
- * reference: { value (paise), label } draws a dashed line across the plot (e.g. sales before FoodGo).
+ *   marker - short text under that bar's label (e.g. "HelloTable"); muted - drawn lighter (e.g. before HelloTable).
+ * reference: { value (paise), label } draws a dashed line across the plot (e.g. sales before HelloTable).
  * labelEvery: show every nth axis label (marked bars always keep theirs).
  */
 export function BarChart({ data, compact = false, reference = null, labelEvery, periodLabel = "Period" }) {

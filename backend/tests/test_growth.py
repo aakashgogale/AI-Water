@@ -25,7 +25,7 @@ async def growth(client, world):
 
 
 @pytest.mark.asyncio
-async def test_last_30_days_against_the_30_before_and_the_owners_figures_from_before_foodgo(client, world):
+async def test_last_30_days_against_the_30_before_and_the_owners_figures_from_before_hellotable(client, world):
     db, cafe = world["db"], world["cafe_a"]
     await add_order(db, cafe, 5, 200)
     await add_order(db, cafe, 6, 200)
@@ -59,7 +59,7 @@ async def test_only_the_owner_sees_growth_and_sets_the_baseline(client, world):
 
 
 @pytest.mark.asyncio
-async def test_what_foodgo_brought_in_and_who_came_back(client, world):
+async def test_what_hellotable_brought_in_and_who_came_back(client, world):
     db, cafe = world["db"], world["cafe_a"]
     await add_order(db, cafe, 2, 300, source="ai_waiter")
     await add_order(db, cafe, 2, 150, items=[

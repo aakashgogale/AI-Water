@@ -7,6 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from app.modules.privacy import service as privacy
+from app.modules.platform.service import get_platform_settings
+from app.modules.platform.entitlements import gate
 from app.database import get_database
 from app.modules.admin import analytics
 from app.modules.admin.models import (
@@ -22,7 +25,7 @@ from app.modules.admin.models import (
 )
 from app.modules.admin.repository import AdminCafeRepository
 from app.modules.admin.scope import ensure_same_tenant, resolve_scope
-from app.modules.auth_tenancy.dependencies import invalidate_account_cache, require_platform_admin, require_roles
+from app.modules.auth_tenancy.dependencies import invalidate_account_cache, require_admin, require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.auth_tenancy.security import hash_password
 from app.modules.bills.service import BillService, render_bill_html
@@ -147,6 +150,8 @@ async def _cafe_detail(db, cafe_id: str) -> AdminCafeResponse:
 
 async def _apply_cafe_state(db, cafe_id: str, target: CafeStatus) -> None:
     """Single place that flips a cafe's lifecycle state and keeps its staff logins in sync."""
+    from app.modules.billing.service import maybe_start_trial
+
     approved = target == CafeStatus.APPROVED
     await AdminCafeRepository(db).update_cafe(
         cafe_id,
@@ -162,6 +167,13 @@ async def _apply_cafe_state(db, cafe_id: str, target: CafeStatus) -> None:
         {"$set": {"is_active": approved, "status": target.value if not approved else "approved"}},
     )
     invalidate_account_cache()
+    if approved:
+        # When it first went live, for "live for N days without an order" on Restaurant health.
+        await db.cafes.update_one(
+            {"_id": ObjectId(cafe_id) if ObjectId.is_valid(cafe_id) else cafe_id, "approved_at": {"$exists": False}},
+            {"$set": {"approved_at": datetime.now(timezone.utc)}},
+        )
+        await maybe_start_trial(db, cafe_id)
     analytics.reset_overview_cache()
 
 
@@ -182,7 +194,7 @@ async def _transition_cafe(
     return await _cafe_detail(db, str(cafe["_id"]))
 
 
-def _summarize_order(o: Dict[str, Any], cafe_name: Optional[str]) -> AdminOrderSummary:
+def _summarize_order(o: Dict[str, Any], cafe_name: Optional[str], mask: bool = False) -> AdminOrderSummary:
     payments = o.get("payments") or []
     items = [
         {**i, "price": round(i.get("unit_price_paise", 0) / 100, 2)}
@@ -194,6 +206,10 @@ def _summarize_order(o: Dict[str, Any], cafe_name: Optional[str]) -> AdminOrderS
         cafe_id=o.get("cafe_id", ""),
         cafe_name=cafe_name or "Unknown Cafe",
         table_number=str(o.get("table_number", "")),
+        order_type=o.get("order_type"),
+        token_no=o.get("token_no"),
+        pickup_time=o.get("pickup_time"),
+        source=o.get("source"),
         order_status=str(o.get("order_status", "")),
         payment_status=str(o.get("payment_status", "")),
         payment_method=(payments[-1].get("method") if payments else None) or o.get("payment_method"),
@@ -208,7 +224,7 @@ def _summarize_order(o: Dict[str, Any], cafe_name: Optional[str]) -> AdminOrderS
         payments=payments,
         notes=o.get("special_instructions"),
         customer_name=o.get("customer_name"),
-        customer_phone=o.get("customer_phone"),
+        customer_phone=privacy.mask_phone(o.get("customer_phone")) if mask else o.get("customer_phone"),
         created_at=o.get("created_at", datetime.now(timezone.utc)),
         updated_at=o.get("updated_at"),
     )
@@ -233,7 +249,7 @@ async def _load_order(db, user: StaffUserResponse, order_id: str) -> Dict[str, A
 
 @router.get("/overview")
 async def get_dashboard_overview(
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, UserRole.STAFF, admin_permission="dashboard.view")),
     db=Depends(get_database),
 ):
     """Platform dashboard for admins; today's cafe numbers (IST business day) for owners and staff."""
@@ -252,7 +268,7 @@ async def list_cafes(
     q: Optional[str] = Query(None, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.view")),
     db=Depends(get_database),
 ):
     """Cafes enriched with owner contact info and metrics. Total match count is in X-Total-Count."""
@@ -282,7 +298,7 @@ async def list_cafes(
 @router.post("/cafes", response_model=AdminCafeResponse, status_code=status.HTTP_201_CREATED)
 async def create_cafe(
     data: AdminCafeCreate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.manage")),
     db=Depends(get_database),
 ):
     """Registers a cafe on behalf of an owner: approved immediately, with tables, starter menu and owner login."""
@@ -349,6 +365,9 @@ async def create_cafe(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="An account with this email already exists")
         raise
 
+    from app.modules.billing.service import maybe_start_trial
+
+    await maybe_start_trial(db, cafe_id)
     await audit(db, current_user, "cafe.create", "cafe", cafe_id, {"plan": plan_key})
     analytics.reset_overview_cache()
     detail = await _cafe_detail(db, cafe_id)
@@ -360,7 +379,7 @@ async def create_cafe(
 @router.get("/cafes/{cafe_id}", response_model=AdminCafeResponse)
 async def get_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.view")),
     db=Depends(get_database),
 ):
     return await _cafe_detail(db, cafe_id)
@@ -370,7 +389,7 @@ async def get_cafe(
 async def update_cafe(
     cafe_id: str,
     updates: AdminCafeUpdate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.manage")),
     db=Depends(get_database),
 ):
     """Change a cafe's plan, commission rate or lifecycle state."""
@@ -391,6 +410,9 @@ async def update_cafe(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown plan '{updates.plan}'")
     if update_dict:
         await admin_repo.update_cafe(str(cafe["_id"]), update_dict)
+        from app.modules.platform.entitlements import invalidate_entitlements
+
+        invalidate_entitlements(str(cafe["_id"]))
 
     if target_status is not None:
         await _apply_cafe_state(db, str(cafe["_id"]), CafeStatus(target_status))
@@ -405,7 +427,7 @@ async def update_cafe(
 @router.post("/cafes/{cafe_id}/approve", response_model=AdminCafeResponse)
 async def approve_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.manage")),
     db=Depends(get_database),
 ):
     """Approves onboarding (or re-activates a suspended/rejected cafe) and enables its owner and staff logins."""
@@ -418,7 +440,7 @@ async def approve_cafe(
 @router.post("/cafes/{cafe_id}/reject", response_model=AdminCafeResponse)
 async def reject_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.manage")),
     db=Depends(get_database),
 ):
     return await _transition_cafe(db, current_user, cafe_id, CafeStatus.REJECTED, PENDING_STATES, "reject")
@@ -427,7 +449,7 @@ async def reject_cafe(
 @router.post("/cafes/{cafe_id}/suspend", response_model=AdminCafeResponse)
 async def suspend_cafe(
     cafe_id: str,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("restaurants.manage")),
     db=Depends(get_database),
 ):
     return await _transition_cafe(db, current_user, cafe_id, CafeStatus.SUSPENDED, {"approved"}, "suspend")
@@ -447,7 +469,7 @@ async def list_admin_orders(
     date_to: Optional[str] = Query(None, description="YYYY-MM-DD (inclusive IST day) or ISO timestamp"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS, admin_permission="orders.view")),
     db=Depends(get_database),
 ):
     query: Dict[str, Any] = {}
@@ -489,17 +511,20 @@ async def list_admin_orders(
     cafe_ids = list({o["cafe_id"] for o in orders if o.get("cafe_id")})
     cafes = await db.cafes.find({"_id": {"$in": [oid(c) for c in cafe_ids]}}, {"name": 1}).to_list(length=len(cafe_ids))
     names = {str(c["_id"]): c.get("name", "Unknown") for c in cafes}
-    return AdminOrderList(orders=[_summarize_order(o, names.get(o.get("cafe_id"))) for o in orders], total=total)
+    mask = current_user.role == UserRole.PLATFORM_ADMIN and (await get_platform_settings(db)).get("privacy_mask_for_admins", True)
+    return AdminOrderList(orders=[_summarize_order(o, names.get(o.get("cafe_id")), mask) for o in orders], total=total)
 
 
 @router.get("/orders/{order_id}", response_model=OrderResponse)
 async def get_admin_order(
     order_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS, admin_permission="orders.view")),
     db=Depends(get_database),
 ):
     order = await _load_order(db, current_user, order_id)
     order["id"] = str(order["_id"])
+    if current_user.role == UserRole.PLATFORM_ADMIN and (await get_platform_settings(db)).get("privacy_mask_for_admins", True):
+        order["customer_phone"] = privacy.mask_phone(order.get("customer_phone"))
     return OrderResponse(**order)
 
 
@@ -507,7 +532,7 @@ async def get_admin_order(
 async def set_admin_order_status(
     order_id: str,
     data: AdminOrderStatusRequest,
-    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS, admin_permission="orders.manage")),
     db=Depends(get_database),
 ):
     """Moves an order through the kitchen state machine on behalf of any cafe (platform admin) or the user's own."""
@@ -547,7 +572,7 @@ async def set_admin_order_status(
 async def mark_order_paid(
     order_id: str,
     data: AdminMarkPaidRequest,
-    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS, admin_permission="payments.manage")),
     db=Depends(get_database),
 ):
     """Records a payment collected outside the verified UPI flow (cash, card, or confirmed UPI)."""
@@ -623,7 +648,7 @@ async def mark_order_paid(
 @router.get("/bills/{order_id}/print")
 async def get_admin_printable_bill(
     order_id: str,
-    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS)),
+    current_user: StaffUserResponse = Depends(require_roles(*ORDER_ACCESS, admin_permission="orders.view")),
     db=Depends(get_database),
 ):
     order = await _load_order(db, current_user, order_id)
@@ -642,7 +667,7 @@ async def get_reports_summary(
     date_from: Optional[str] = Query(None, description="YYYY-MM-DD (IST day) or ISO timestamp"),
     date_to: Optional[str] = Query(None, description="YYYY-MM-DD (inclusive IST day) or ISO timestamp"),
     cafe_id: Optional[str] = Query(None, description="Platform admins: narrow to one cafe"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, admin_permission="finance.view")),
     db=Depends(get_database),
 ):
     try:
@@ -660,10 +685,20 @@ async def list_customers(
     consent_only: bool = Query(False, description="Only customers who granted marketing consent"),
     cafe_id: Optional[str] = Query(None, description="Platform admins: narrow to one cafe"),
     limit: int = Query(100, ge=1, le=500),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, admin_permission="customers.view")),
     db=Depends(get_database),
 ):
+    await gate(db, current_user, "guest_crm", "The guest list")
     rows = await analytics.customer_directory(db, resolve_scope(current_user, cafe_id), q, consent_only, limit)
+    is_admin = current_user.role == UserRole.PLATFORM_ADMIN
+    if is_admin and (await get_platform_settings(db)).get("privacy_mask_for_admins", True):
+        # Platform admins see diners masked; the full number needs privacy.reveal and a reason.
+        for r in rows:
+            r["phone"] = privacy.mask_phone(r.get("phone"))
+            r["email"] = privacy.mask_email(r.get("email"))
+            r["masked"] = True
+    await privacy.log_access(db, current_user, "list", cafe_id=resolve_scope(current_user, cafe_id), count=len(rows),
+                             detail=f"search: {q}" if q else ("consenting only" if consent_only else None))
     return rows
 
 
@@ -671,7 +706,7 @@ async def list_customers(
 async def update_customer(
     customer_id: str,
     data: AdminCustomerUpdate,
-    current_user: StaffUserResponse = Depends(require_platform_admin),
+    current_user: StaffUserResponse = Depends(require_admin("customers.manage")),
     db=Depends(get_database),
 ):
     """Blocks (inactive) or re-enables a diner: blocked phone numbers cannot place new public orders."""

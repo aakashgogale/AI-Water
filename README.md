@@ -1,4 +1,4 @@
-# The Good Food House Workspace
+# HelloTable Workspace
 
 Production-ready table-ordering application with 3-module enterprise architecture:
 - `user/` (Fully implemented pixel-close to reference design)
@@ -17,4 +17,4 @@ npm run dev
 npm run build
 ```
 
-# AI-Water
+# HelloTable

@@ -51,6 +51,8 @@ class AIWaiterService:
             "order_id": None,
             "order_value_paise": 0,
         }
+        if hasattr(self.llm_client, "usage_meta"):
+            self.llm_client.usage_meta = {"db": self.db, "feature": "ai_waiter", "cafe_id": cafe_id}
         try:
             async for event in self._run(cafe_id, session_id, table_id, table_number, message, preferences, log):
                 yield event

@@ -32,6 +32,64 @@ export async function uploadPhoto(file) {
   return res.url;
 }
 
+// ------------------------------------------------------------------ stock count
+
+/** null when the dish is not counted (unlimited); otherwise portions left. */
+export const stockLeft = (item) => (item?.track_stock && item?.stock != null ? Number(item.stock) : null);
+export const isSoldOutByStock = (item) => stockLeft(item) !== null && stockLeft(item) <= 0;
+export const isLowStock = (item) => {
+  const left = stockLeft(item);
+  return left !== null && left > 0 && left <= (item.stock_low_at ?? 3);
+};
+
+/** "12 left" / "2 left" (amber) / "Sold out" (red) pill for tracked dishes. */
+export function StockPill({ item, className }) {
+  const left = stockLeft(item);
+  if (left === null) return null;
+  const tone = left <= 0 ? 'bg-tone-red-soft text-tone-red-fg' : isLowStock(item) ? 'bg-tone-amber-soft text-tone-amber-fg' : 'bg-tone-gray-soft text-tone-gray-fg';
+  return (
+    <span className={cn('inline-flex h-5 items-center rounded-full px-2 text-[11px] font-semibold tabular-nums', tone, className)}>
+      {left <= 0 ? 'Sold out' : `${left} left`}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------ section time slots (Indian time)
+
+const toMin = (hhmm) => {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return h * 60 + m;
+};
+const clock = (hhmm) => {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+};
+
+/** "7:00 am – 11:30 am", or null for an all-day section. */
+export function slotLabel(slot) {
+  return slot?.start && slot?.end ? `${clock(slot.start)} – ${clock(slot.end)}` : null;
+}
+
+/** Whether a section with this slot can be ordered now (same rule as the server, including past midnight). */
+export function slotOpenNow(slot, now = new Date()) {
+  if (!slot?.start || !slot?.end) return true;
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false })
+    .format(now)
+    .split(':')
+    .map(Number);
+  const t = (h % 24) * 60 + m;
+  const start = toMin(slot.start);
+  const end = toMin(slot.end);
+  return end > start ? t >= start && t < end : t >= start || t < end;
+}
+
+export const SLOT_PRESETS = [
+  { label: 'Breakfast', start: '07:00', end: '11:30' },
+  { label: 'Lunch', start: '12:00', end: '15:30' },
+  { label: 'Evening', start: '16:00', end: '19:00' },
+  { label: 'Dinner', start: '19:00', end: '23:00' },
+];
+
 /** Veg / Non-Veg / Egg, read from the item's dietary tags. */
 export function foodTypeOf(item) {
   const tags = item?.dietary_tags ?? [];

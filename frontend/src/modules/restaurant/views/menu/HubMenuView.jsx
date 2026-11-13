@@ -30,7 +30,7 @@ import {
   Toggle,
 } from '../../components/ui';
 import { CategoryDrawer } from './MenuCategoriesView';
-import { FoodTypeMark, PhotoThumb, foodTypeOf, menuCategories } from './menuShared';
+import { FoodTypeMark, PhotoThumb, StockPill, foodTypeOf, isSoldOutByStock, menuCategories } from './menuShared';
 
 // Sentinel for "every category"; cannot collide with a real category name.
 const ALL = '__all__';
@@ -38,7 +38,7 @@ const ALL = '__all__';
 const FILTERS = [
   { value: 'all', label: 'All', test: () => true },
   { value: 'recommended', label: 'Recommended', test: (i) => i.is_promoted },
-  { value: 'out', label: 'Out of stock', test: (i) => i.is_available === false },
+  { value: 'out', label: 'Out of stock', test: (i) => i.is_available === false || isSoldOutByStock(i) },
   { value: 'no-photo', label: 'No photo', test: (i) => !i.image_url },
   { value: 'not-live', label: 'Not live', test: (i) => i.status !== 'published' },
 ];
@@ -74,7 +74,7 @@ export function HubMenuView() {
       return ca - cb || a.name.localeCompare(b.name);
     });
 
-  const outCount = items.filter((i) => i.is_available === false).length;
+  const outCount = items.filter((i) => i.is_available === false || isSoldOutByStock(i)).length;
   const selectedCategory = categories.find((c) => c.name === category);
   const newItem = () => navigate('/restaurant/menu/item/new', { state: { category: category === ALL ? undefined : category } });
 
@@ -275,6 +275,7 @@ function DishRow({ item, showCategory, onOpen }) {
             <p className="flex items-center gap-1.5 font-medium text-text">
               <FoodTypeMark type={foodTypeOf(item)} />
               <span className="truncate">{item.name}</span>
+              <StockPill item={item} />
             </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               {item.description && <span className="max-w-[320px] truncate text-xs text-text-muted">{item.description}</span>}

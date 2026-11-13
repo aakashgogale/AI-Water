@@ -19,7 +19,16 @@ import { GrowthView } from '../views/GrowthView';
 import { ReviewsView } from '../views/ReviewsView';
 import { DishInsightsView } from '../views/DishInsightsView';
 import { DailyReportView } from '../views/DailyReportView';
+import { DayCloseView } from '../views/DayCloseView';
+import { MenuHealthView } from '../views/MenuHealthView';
+import { NewOrderView } from '../views/NewOrderView';
+import { StockView } from '../views/StockView';
 import { SettingsView } from '../views/SettingsView';
+import { BillingView } from '../views/BillingView';
+import { SupportView, ViewAsEntry } from '../views/SupportView';
+import { UpdatesView } from '../views/UpdatesView';
+import { GuestPrivacyView } from '../views/GuestPrivacyView';
+import { PlanGate } from '../components/PlanGate';
 import { DealsView } from '../views/DealsView';
 import { CustomersView } from '../views/CustomersView';
 import { StaffView } from '../views/StaffView';
@@ -48,19 +57,23 @@ export const restaurantRoutes = (
     {/* Unprotected Auth routes */}
     <Route path="login" element={<LoginView />} />
     <Route path="register" element={<RegisterView />} />
+    <Route path="view-as" element={<ViewAsEntry />} />
 
     {/* Protected Restaurant Back-office operations - Instant SPA tab switching */}
     <Route element={<RestaurantPanelLayout />}>
       <Route index element={<Navigate to="/restaurant/orders" replace />} />
       <Route path="orders" element={<LiveOrdersView />} />
+      <Route path="new-order" element={<NewOrderView />} />
       <Route path="kitchen" element={<KitchenView />} />
       <Route path="tables" element={<TablesView />} />
       <Route path="menu" element={<HubMenuView />} />
       <Route path="menu/item/:id" element={<ItemDetailsView />} />
       <Route path="menu/categories" element={<MenuCategoriesView />} />
-      <Route path="menu/import" element={<MenuImportUploadView />} />
+      <Route path="menu-health" element={<PlanGate feature="ai_menu_tools" mode="banner"><MenuHealthView /></PlanGate>} />
+      <Route path="stock" element={<StockView />} />
+      <Route path="menu/import" element={<PlanGate feature="ai_menu_tools"><MenuImportUploadView /></PlanGate>} />
       <Route path="menu/import/:id" element={<MenuImportReviewView />} />
-      <Route path="web-design" element={<StorefrontDesignerView />} />
+      <Route path="web-design" element={<PlanGate feature="storefront_design"><StorefrontDesignerView /></PlanGate>} />
       <Route path="designer" element={<Navigate to="/restaurant/web-design" replace />} />
       <Route path="storefront" element={<Navigate to="/restaurant/web-design" replace />} />
       <Route path="qr" element={<Navigate to="/restaurant/tables" replace />} />
@@ -68,13 +81,18 @@ export const restaurantRoutes = (
       <Route path="payments" element={<PaymentsView />} />
       <Route path="history" element={<HistoryView />} />
       <Route path="reports" element={<ReportsView />} />
-      <Route path="growth" element={<GrowthView />} />
+      <Route path="growth" element={<PlanGate feature="advanced_analytics"><GrowthView /></PlanGate>} />
       <Route path="reviews" element={<ReviewsView />} />
-      <Route path="dish-insights" element={<DishInsightsView />} />
-      <Route path="daily-report" element={<DailyReportView />} />
+      <Route path="dish-insights" element={<PlanGate feature="advanced_analytics"><DishInsightsView /></PlanGate>} />
+      <Route path="daily-report" element={<PlanGate feature="whatsapp_daily_report" mode="banner"><DailyReportView /></PlanGate>} />
+      <Route path="day-close" element={<DayCloseView />} />
       <Route path="settings" element={<SettingsView />} />
-      <Route path="deals" element={<DealsView />} />
-      <Route path="customers" element={<CustomersView />} />
+      <Route path="billing" element={<BillingView />} />
+      <Route path="support" element={<SupportView />} />
+      <Route path="updates" element={<UpdatesView />} />
+      <Route path="privacy" element={<GuestPrivacyView />} />
+      <Route path="deals" element={<PlanGate feature="deals" mode="banner"><DealsView /></PlanGate>} />
+      <Route path="customers" element={<PlanGate feature="guest_crm"><CustomersView /></PlanGate>} />
       <Route path="staff" element={<StaffView />} />
     </Route>
   </Route>

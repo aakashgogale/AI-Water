@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, todayIST } from '@/shared/lib/formatTime';
 import { useOrders } from '../api/hooks';
-import { ORDER_STATUS_META, PAYMENT_STATUS_META, itemCount, orderNo } from '../lib/order-flow';
+import { ORDER_STATUS_META, PAYMENT_STATUS_META, itemCount, orderNo, orderPlace } from '../lib/order-flow';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import {
   Button,
@@ -57,7 +57,7 @@ export function HistoryView() {
       ...orders.map((o) => [
         o.order_no || orderNo(o.id),
         formatDateTimeIST(o.created_at),
-        o.table_number,
+        orderPlace(o),
         o.customer_name ?? '',
         o.customer_phone ?? '',
         o.items.map((i) => `${i.quantity}x ${i.name}`).join('; '),
@@ -150,7 +150,7 @@ export function HistoryView() {
                   <TR key={o.id} onClick={() => setOpenId(o.id)}>
                     <TD className="font-mono text-xs text-text-muted">{o.order_no || orderNo(o.id)}</TD>
                     <TD className="whitespace-nowrap tabular-nums text-text-muted">{formatDateTimeIST(o.created_at)}</TD>
-                    <TD className="font-medium">Table {o.table_number}</TD>
+                    <TD className="font-medium">{orderPlace(o)}</TD>
                     <TD>{o.customer_name || o.customer_phone || <span className="text-text-subtle">—</span>}</TD>
                     <TD>
                       <span className="block max-w-[260px] truncate text-[13px]" title={o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}>

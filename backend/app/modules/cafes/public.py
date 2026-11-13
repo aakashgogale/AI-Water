@@ -3,6 +3,7 @@ from urllib.parse import quote
 from bson import ObjectId
 from fastapi import HTTPException, status
 from app.config import settings
+from app.modules.cafes.hours import ordering_state
 
 _BLOCKED_STATES = {"pending", "pending_approval", "rejected", "suspended", "inactive"}
 
@@ -13,10 +14,15 @@ def cafe_is_live(cafe: Dict[str, Any]) -> bool:
     return state not in _BLOCKED_STATES and bool(cafe.get("platform_is_active", True))
 
 
-def public_storefront(cafe: Dict[str, Any]) -> Dict[str, Any]:
-    """The restaurant's diner-page look, with defaults filled in for cafes that never customised it."""
+def public_storefront(cafe: Dict[str, Any], custom: bool = True) -> Dict[str, Any]:
+    """
+    The restaurant's diner-page look, with defaults filled in for cafes that never customised it. Without the
+    storefront-design feature (`custom` False) diners see the standard look; the saved design is kept for later.
+    """
     from app.modules.cafes.models import StorefrontConfig
 
+    if not custom:
+        return StorefrontConfig().model_dump()
     try:
         return StorefrontConfig(**(cafe.get("storefront") or {})).model_dump()
     except Exception:
@@ -63,9 +69,11 @@ async def resolve_public_cafe(
 
     if not cafe or not cafe_is_live(cafe):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found")
-    if for_orders and not cafe.get("is_accepting_orders", True):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This restaurant is not accepting orders right now",
-        )
+    if for_orders:
+        state = ordering_state(cafe)
+        if not state["open"]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=state["message"] if state["reason"] == "closed" else "This restaurant is not accepting orders right now",
+            )
     return cafe

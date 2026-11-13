@@ -45,7 +45,7 @@ const PRESETS = [
   { value: "custom", label: "Custom" },
 ];
 
-const METHOD_TONE = { manual_upi: "blue", cash: "gray", card: "violet" };
+const METHOD_TONE = { manual_upi: "blue", cash: "gray", card: "violet", online: "green" };
 const METHOD_BAR = { blue: "bg-tone-blue", gray: "bg-tone-gray", violet: "bg-tone-violet", amber: "bg-tone-amber" };
 
 export function ReportsView() {
@@ -227,7 +227,7 @@ export function ReportsView() {
                       <TBody>
                         {r.tables.map((t) => (
                           <TR key={t.table_number}>
-                            <TD>Table {t.table_number}</TD>
+                            <TD>{/^\d+$/.test(String(t.table_number)) ? `Table ${t.table_number}` : t.table_number}</TD>
                             <TD align="right" className="text-text-muted">{t.orders}</TD>
                             <TD align="right" className="font-medium">{formatCurrency(t.revenue_paise)}</TD>
                           </TR>
