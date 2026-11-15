@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import QRCode from 'qrcode';
-import { BarChart3, Home, Menu, MoreHorizontal, QrCode, ReceiptText, Sparkles, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, BellRing, ChevronRight, Minus, Plus, QrCode, Search, Sparkles } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { HelloTableLogo, PRODUCT_NAME, PRODUCT_TAGLINE, PRODUCT_URL } from '@/shared/brand';
 
@@ -73,8 +73,8 @@ function Showcase() {
       </svg>
 
       {/* Stacked (text over phone) up to xl; side by side from xl, where the column is wide enough. */}
-      <div className="relative mx-auto flex h-full max-w-[780px] flex-col justify-center gap-8 px-5 py-10 sm:px-10 lg:py-12 lg:pl-24 lg:pr-10 xl:flex-row xl:items-center xl:gap-4 xl:pr-8 2xl:gap-8">
-        <div className="xl:w-[230px] xl:shrink-0 2xl:w-[290px]">
+      <div className="relative mx-auto flex h-full max-w-[780px] flex-col justify-center gap-8 px-5 py-10 sm:px-10 lg:py-12 lg:pl-20 lg:pr-10 xl:flex-row xl:items-center xl:justify-center xl:gap-4 xl:pr-6 2xl:gap-8">
+        <div className="xl:w-[210px] xl:shrink-0 2xl:w-[250px]">
           <h2 style={{ animationDelay: '70ms' }} className="text-[26px] font-bold leading-tight tracking-tight text-black motion-safe:animate-fade-up sm:text-3xl 2xl:text-[34px]">
             Go Digital, <span className="whitespace-nowrap" style={{ color: ACCENT }}>Grow Faster</span>
             <br />
@@ -106,79 +106,194 @@ function Showcase() {
           </ul>
         </div>
 
-        {/* The standee sits just behind the phone's right edge, as on a café table. */}
-        <div className="relative mx-auto w-fit sm:pr-[104px] xl:mx-0 2xl:pr-28">
-          <Standee className="absolute bottom-6 right-0 hidden sm:block" />
-          <div className="relative z-10">
-            <PhoneMockup />
-          </div>
+        {/* The phone shows the diner menu; the QR card and a live order float around it. */}
+        <div className="relative mx-auto w-fit shrink-0 sm:px-16 sm:pb-10 xl:mx-0">
+          <div className="absolute -bottom-1 left-1/2 hidden h-10 w-[58%] -translate-x-1/2 rounded-[50%] bg-[#5A3A1A]/25 blur-2xl sm:block" aria-hidden="true" />
+          <PhoneMockup />
+          <FloatCard delay={420} className="absolute right-0 top-[84px] z-20 hidden sm:block">
+            <QrCard />
+          </FloatCard>
+          <FloatCard delay={560} drift="-3s" className="absolute bottom-0 left-0 z-20 hidden sm:block">
+            <OrderToast />
+          </FloatCard>
         </div>
       </div>
     </aside>
   );
 }
 
-const PHONE_ITEMS = [
-  { name: 'Tandoori Chaap', price: '₹249', img: '/assets/categories/chaap.jpg' },
-  { name: 'Classic Burger', price: '₹199', img: '/assets/categories/burger.jpg' },
-  { name: 'Bhel Puri', price: '₹149', img: '/assets/categories/bhelpuri.jpg' },
-];
-
-/** A drawn phone showing the diner QR menu (decorative). */
-function PhoneMockup() {
+/** Fades in once, then drifts gently (two wrappers, since an element takes a single animation). */
+function FloatCard({ children, className, delay, drift = '-1.5s' }) {
   return (
-    <div className="relative motion-safe:animate-float" aria-hidden="true">
-      <div className="relative w-[230px] rotate-[4deg] rounded-[40px] border-[9px] border-zinc-900 bg-white shadow-[0_30px_60px_-20px_rgba(40,25,10,0.55)] 2xl:w-[250px]">
-        <div className="absolute left-1/2 top-1.5 h-5 w-24 -translate-x-1/2 rounded-full bg-zinc-900" />
-        <div className="overflow-hidden rounded-[31px] px-3 pb-2 pt-8">
-          <div className="flex items-center justify-between">
-            <span className="text-black">
-              <HelloTableLogo className="h-3" />
-            </span>
-            <Menu className="size-4 text-black" />
-          </div>
-          <div className="relative mt-2.5 h-24 overflow-hidden rounded-xl">
-            <img src="/assets/restaurant_hero_banner.jpg" alt="" className="size-full object-cover" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/75 to-transparent" />
-            <div className="absolute bottom-2 left-2.5 text-white">
-              <p className="text-[15px] font-bold italic leading-none">Our Menu</p>
-              <p className="mt-1 text-[8px] opacity-90">Delicious food, just a tap away</p>
-            </div>
-          </div>
-          <div className="mt-2.5 flex gap-1">
-            {['All', 'Starters', 'Main', 'Drinks'].map((c, i) => (
-              <span key={c} className={cn('rounded-full px-2 py-1 text-[8px] font-semibold', i === 0 ? 'bg-black text-white' : 'bg-zinc-100 text-zinc-700')}>
-                {c}
-              </span>
-            ))}
-          </div>
-          <div className="mt-2 space-y-1.5">
-            {PHONE_ITEMS.map((item) => (
-              <div key={item.name} className="flex items-center gap-2 rounded-lg border border-zinc-100 p-1.5">
-                <img src={item.img} alt="" className="size-10 rounded-md object-cover" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[10px] font-semibold text-black">{item.name}</p>
-                  <p className="text-[9px] text-zinc-500">{item.price}</p>
-                </div>
-                <span className="flex size-5 items-center justify-center rounded-full bg-black text-[11px] font-bold leading-none text-white">+</span>
-              </div>
-            ))}
-          </div>
-          <div className="mt-2 flex justify-around border-t border-zinc-100 pt-2 text-zinc-500">
-            {[Home, UtensilsCrossed, ReceiptText, MoreHorizontal].map((Icon, i) => (
-              <Icon key={i} className={cn('size-3.5', i === 0 && 'text-black')} />
-            ))}
-          </div>
-        </div>
+    <div className={cn('motion-safe:animate-fade-up', className)} style={{ animationDelay: `${delay}ms` }} aria-hidden="true">
+      <div className="motion-safe:animate-float" style={{ animationDelay: drift }}>
+        {children}
       </div>
-      {/* Wooden stand */}
-      <div className="mx-auto -mt-3 h-5 w-44 rounded-xl bg-gradient-to-b from-[#C99A6A] to-[#8E6440] shadow-lg" />
     </div>
   );
 }
 
-/** The table standee diners scan; the QR opens HelloTable's diner page. */
-function Standee({ className }) {
+const PHONE_ITEMS = [
+  { name: 'Tandoori Chaap', note: 'Smoky, with mint chutney', price: 249, img: '/assets/categories/chaap.jpg', veg: true, qty: 1 },
+  { name: 'Classic Burger', note: 'Cheddar, house sauce', price: 199, img: '/assets/categories/burger.jpg', veg: false, qty: 1 },
+  { name: 'Bhel Puri', note: 'Tangy, crunchy, fresh', price: 149, img: '/assets/categories/bhelpuri.jpg', veg: true, qty: 0 },
+  { name: 'Chatpati Chaat', note: 'Sweet, spicy, tangy', price: 129, img: '/assets/categories/chatpati_chat.jpg', veg: true, qty: 0 },
+];
+
+function VegMark({ veg }) {
+  return (
+    <span className={cn('flex size-[9px] shrink-0 items-center justify-center rounded-[2px] border', veg ? 'border-emerald-600' : 'border-red-600')}>
+      <span className={cn('size-[4px] rounded-full', veg ? 'bg-emerald-600' : 'bg-red-600')} />
+    </span>
+  );
+}
+
+/** A drawn phone showing the diner QR menu with two dishes in the cart (decorative). */
+function PhoneMockup() {
+  const inCart = PHONE_ITEMS.filter((i) => i.qty);
+  const total = inCart.reduce((sum, i) => sum + i.price * i.qty, 0);
+  return (
+    <div className="relative motion-safe:animate-float" aria-hidden="true">
+      <div className="relative w-[228px] rounded-[44px] bg-gradient-to-b from-zinc-600 via-zinc-900 to-zinc-700 p-[5px] shadow-[0_40px_70px_-30px_rgba(70,40,10,0.65),0_14px_28px_-14px_rgba(70,40,10,0.4)] 2xl:w-[252px]">
+        {/* Side buttons */}
+        <span className="absolute -left-[2px] top-[92px] h-5 w-[3px] rounded-l-sm bg-zinc-700" />
+        <span className="absolute -left-[2px] top-[124px] h-9 w-[3px] rounded-l-sm bg-zinc-700" />
+        <span className="absolute -right-[2px] top-[112px] h-12 w-[3px] rounded-r-sm bg-zinc-700" />
+        <div className="rounded-[39px] bg-black p-[3px]">
+          <div className="relative aspect-[9/19.4] overflow-hidden rounded-[36px] bg-[#FAF8F5]">
+            {/* Status bar + Dynamic Island */}
+            <div className="absolute left-1/2 top-[7px] h-[18px] w-[62px] -translate-x-1/2 rounded-full bg-black" />
+            <div className="flex h-8 items-center justify-between px-5 pt-0.5 text-[9.5px] font-semibold text-black">
+              <span>9:41</span>
+              <StatusIcons />
+            </div>
+
+            <div className="flex items-center justify-between px-3.5 pt-1.5">
+              <div className="leading-tight">
+                <p className="flex items-center gap-1 text-[7.5px] font-medium text-zinc-500">
+                  <span className="size-1.5 rounded-full bg-emerald-500" />
+                  Table 4 · Dine-in
+                </p>
+                <p className="mt-0.5 text-[12.5px] font-bold tracking-tight text-black">The Brew House</p>
+              </div>
+              <span className="flex size-7 items-center justify-center rounded-full bg-white text-zinc-700 shadow-sm ring-1 ring-black/5">
+                <Search className="size-3.5" />
+              </span>
+            </div>
+
+            <div className="relative mx-3.5 mt-2.5 h-[78px] overflow-hidden rounded-2xl 2xl:h-[86px]">
+              <img src="/assets/restaurant_hero_banner.jpg" alt="" className="size-full object-cover" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+              <span className="absolute left-2 top-2 rounded-full bg-white/90 px-1.5 py-0.5 text-[6.5px] font-semibold text-black">Chef&apos;s special</span>
+              <div className="absolute bottom-2 left-2.5 text-white">
+                <p className="text-[13px] font-bold leading-none tracking-tight">Our Menu</p>
+                <p className="mt-0.5 text-[7.5px] opacity-85">Fresh off the tandoor</p>
+              </div>
+            </div>
+
+            <div className="mt-2.5 flex gap-1 px-3.5">
+              {['All', 'Starters', 'Mains', 'Drinks'].map((c, i) => (
+                <span
+                  key={c}
+                  className={cn('rounded-full px-2.5 py-[3px] text-[7.5px] font-semibold', i === 0 ? 'text-white' : 'bg-white text-zinc-600 ring-1 ring-black/5')}
+                  style={i === 0 ? { backgroundColor: ACCENT } : undefined}
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+
+            {/* AI waiter nudge */}
+            <div className="mx-3.5 mt-2 flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-50 to-amber-50 p-1.5 pr-2 ring-1 ring-emerald-700/10">
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-white shadow-sm" style={{ color: ACCENT }}>
+                <Sparkles className="size-3.5" />
+              </span>
+              <span className="min-w-0 leading-tight">
+                <span className="block text-[6.5px] font-bold uppercase tracking-wider" style={{ color: ACCENT }}>
+                  AI Waiter
+                </span>
+                <span className="block truncate text-[7.5px] text-zinc-700">Pair a Masala Lemonade with it</span>
+              </span>
+            </div>
+
+            <div className="mt-2 space-y-1.5 px-3.5">
+              {PHONE_ITEMS.map((item) => (
+                <div key={item.name} className="flex items-center gap-2 rounded-xl bg-white p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] ring-1 ring-black/[0.04]">
+                  <img src={item.img} alt="" className="size-10 rounded-lg object-cover" />
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <p className="flex items-center gap-1 truncate text-[9px] font-semibold text-black">
+                      <VegMark veg={item.veg} />
+                      {item.name}
+                    </p>
+                    <p className="mt-0.5 truncate text-[7px] text-zinc-500">{item.note}</p>
+                    <p className="mt-0.5 text-[8.5px] font-semibold text-black">₹{item.price}</p>
+                  </div>
+                  {item.qty ? (
+                    <span className="flex shrink-0 items-center gap-1 rounded-md px-1 py-1 text-[8px] font-bold text-white" style={{ backgroundColor: ACCENT }}>
+                      <Minus className="size-2" strokeWidth={3} />
+                      {item.qty}
+                      <Plus className="size-2" strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-md border border-emerald-600/40 bg-emerald-50 px-2 py-1 text-[7.5px] font-bold text-emerald-700">ADD</span>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* The list scrolls under the cart bar */}
+            <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#FAF8F5] via-[#FAF8F5]/90 to-transparent" />
+            <div
+              className="absolute inset-x-3 bottom-5 flex items-center justify-between rounded-2xl py-2 pl-3 pr-2.5 text-white shadow-[0_10px_20px_-8px_rgba(13,150,104,0.7)]"
+              style={{ backgroundColor: ACCENT }}
+            >
+              <span className="leading-tight">
+                <span className="block text-[7px] font-medium opacity-80">{inCart.length} items</span>
+                <span className="block text-[11px] font-bold">₹{total}</span>
+              </span>
+              <span className="flex items-center gap-0.5 text-[9px] font-semibold">
+                View cart
+                <ChevronRight className="size-3" strokeWidth={2.5} />
+              </span>
+            </div>
+            <div className="absolute bottom-1.5 left-1/2 h-1 w-20 -translate-x-1/2 rounded-full bg-black/80" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatusIcons() {
+  return (
+    <span className="flex items-center gap-1">
+      <svg viewBox="0 0 18 12" className="h-[7px]" fill="currentColor">
+        <rect x="0" y="8" width="3" height="4" rx="1" />
+        <rect x="5" y="5.5" width="3" height="6.5" rx="1" />
+        <rect x="10" y="3" width="3" height="9" rx="1" />
+        <rect x="15" y="0" width="3" height="12" rx="1" />
+      </svg>
+      <svg viewBox="0 0 16 12" className="h-[7px]" fill="currentColor">
+        <path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.3-1.3A10.3 10.3 0 0 0 8 .4 10.3 10.3 0 0 0 .7 3.3L2 4.6a8.5 8.5 0 0 1 6-2.4Zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.3-1.3A6.6 6.6 0 0 0 8 4a6.6 6.6 0 0 0-4.7 1.8l1.3 1.3c.9-.8 2.1-1.3 3.4-1.3Zm0 3.5c-.5 0-1 .2-1.3.5L8 11.6l1.3-1.8c-.3-.3-.8-.5-1.3-.5Z" />
+      </svg>
+      <svg viewBox="0 0 26 12" className="h-[8px]" fill="none">
+        <rect x=".5" y=".5" width="22" height="11" rx="3" stroke="currentColor" strokeOpacity=".4" />
+        <rect x="2" y="2" width="17" height="8" rx="1.8" fill="currentColor" />
+        <path d="M24 4v4c.8-.3 1.3-1.1 1.3-2S24.8 4.3 24 4Z" fill="currentColor" fillOpacity=".5" />
+      </svg>
+    </span>
+  );
+}
+
+const QR_CORNERS = [
+  'left-0 top-0 rounded-tl-xl border-l-2 border-t-2',
+  'right-0 top-0 rounded-tr-xl border-r-2 border-t-2',
+  'bottom-0 left-0 rounded-bl-xl border-b-2 border-l-2',
+  'bottom-0 right-0 rounded-br-xl border-b-2 border-r-2',
+];
+
+/** The table QR diners scan; it opens HelloTable's diner page. */
+function QrCard() {
   const [qr, setQr] = React.useState('');
   React.useEffect(() => {
     const target = typeof window !== 'undefined' ? `${window.location.origin}/user/welcome` : PRODUCT_URL;
@@ -187,20 +302,34 @@ function Standee({ className }) {
       .catch(() => setQr(''));
   }, []);
   return (
-    <div
-      className={cn('mb-1 w-[120px] rounded-2xl bg-white p-3 text-center shadow-[0_20px_40px_-18px_rgba(40,25,10,0.5)] motion-safe:animate-fade-up 2xl:w-[150px]', className)}
-      style={{ animationDelay: '420ms' }}
-      aria-hidden="true"
-    >
-      <p className="text-[13px] font-semibold leading-tight text-black">
-        Scan for
-        <br />
-        Our Menu
-      </p>
-      <div className="mx-auto mt-2.5 aspect-square w-full max-w-[104px]">{qr && <img src={qr} alt="" className="size-full" />}</div>
-      <div className="mt-2.5 flex justify-center">
-        <BrandMark compact />
+    <div className="w-[112px] rotate-[4deg] rounded-[22px] bg-white p-2.5 text-center shadow-[0_24px_44px_-18px_rgba(70,40,10,0.55)] ring-1 ring-black/5 2xl:w-[124px]">
+      <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Scan to order</p>
+      <div className="relative mt-2 p-1.5">
+        <div className="aspect-square w-full">{qr && <img src={qr} alt="" className="size-full" />}</div>
+        {QR_CORNERS.map((c) => (
+          <span key={c} className={cn('absolute size-3.5', c)} style={{ borderColor: ACCENT }} />
+        ))}
       </div>
+      <div className="mt-2 flex justify-center text-black">
+        <HelloTableLogo className="h-[11px]" />
+      </div>
+      <p className="mt-0.5 text-[8px] font-medium text-zinc-500">Table 4</p>
+    </div>
+  );
+}
+
+/** What the restaurant sees the moment a diner orders. */
+function OrderToast() {
+  return (
+    <div className="flex w-[190px] items-center gap-2.5 rounded-2xl bg-white/95 p-2.5 shadow-[0_22px_40px_-18px_rgba(70,40,10,0.55)] ring-1 ring-black/5 backdrop-blur 2xl:w-[204px]">
+      <span className="relative flex size-9 shrink-0 items-center justify-center rounded-xl text-white" style={{ backgroundColor: ACCENT }}>
+        <BellRing className="size-4" />
+        <span className="absolute -right-1 -top-1 size-3 rounded-full border-2 border-white bg-amber-400" />
+      </span>
+      <span className="min-w-0 leading-tight">
+        <span className="block text-[12px] font-semibold text-black">New order · Table 4</span>
+        <span className="mt-0.5 block text-[10.5px] text-zinc-500">2 items · ₹448 · just now</span>
+      </span>
     </div>
   );
 }
