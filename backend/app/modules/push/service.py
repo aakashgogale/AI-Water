@@ -109,7 +109,8 @@ def message_for(event_type: str, data: Dict[str, Any]) -> Optional[Tuple[str, Di
         waiting = data.get("order_status") == "awaiting_payment"
         return "orders", {
             "title": f"New order · {place}",
-            "body": f"{_money(data.get('total_paise'))}{' · waiting for payment' if waiting else ' · tap to accept'}",
+            "body": f"{_money(data.get('total_paise'))}{' · waiting for payment' if waiting else ' · tap to accept'}"
+                    + (f"\nNote: {data['note']}" if data.get("note") else ""),
             "url": "/restaurant/orders", "tag": f"order-{data.get('order_id')}", "urgent": not waiting,
         }
     if event_type == "payment.submitted":

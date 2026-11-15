@@ -1,13 +1,51 @@
 'use client';
 
 import * as React from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, MessageSquareText, Printer } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
-import { useTransitionOrder } from '../api/hooks';
+import { useToast } from '@/shared/ui/toast';
+import { useCafe, useTransitionOrder } from '../api/hooks';
+import { isKotAutoPrint, printKot } from '../lib/kot';
 import { AGE_LATE_MIN, AGE_WARN_MIN, ORDER_TYPE_META, isCounterOrder, latestPayment, needsVerification, orderNo, orderPlace } from '../lib/order-flow';
-import { Button, PaymentStatusBadge } from './ui';
+import { Button, IconButton, PaymentStatusBadge } from './ui';
+
+/** The guest's note for the whole order, in a box the kitchen can't miss. */
+export function OrderNote({ note, large = false, className }) {
+  if (!note) return null;
+  return (
+    <div
+      className={cn(
+        'flex items-start gap-2 rounded-lg border border-tone-amber-line bg-tone-amber-soft text-tone-amber-fg',
+        large ? 'px-3 py-2.5 text-[15px]' : 'px-2.5 py-2 text-[13px]',
+        className
+      )}
+    >
+      <MessageSquareText className={cn('mt-0.5 shrink-0', large ? 'size-[18px]' : 'size-4')} aria-hidden="true" />
+      <p className="min-w-0 whitespace-pre-wrap break-words">
+        <span className="font-semibold">Note: </span>
+        <span className="font-medium">{note}</span>
+      </p>
+    </div>
+  );
+}
+
+/** Print an order's KOT, reporting a blocked pop-up instead of failing silently. */
+export function usePrintKot() {
+  const { toast } = useToast();
+  const { data: cafe } = useCafe();
+  return React.useCallback(
+    (order) => {
+      try {
+        printKot(order, { cafeName: cafe?.name });
+      } catch (err) {
+        toast(err.message, 'danger');
+      }
+    },
+    [cafe?.name, toast]
+  );
+}
 
 /** Re-renders every 30s so ticket ages stay current without refetching. */
 export function useNow(intervalMs = 30_000) {
@@ -48,6 +86,14 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
   const ageTone = running && age >= AGE_LATE_MIN ? 'late' : running && age >= AGE_WARN_MIN ? 'warn' : 'ok';
   const isFresh = order?.order_status === 'new' && stageAge(order, now) < 2;
   const action = quickAction(order, kitchen);
+  const kot = usePrintKot();
+
+  const runAction = () => {
+    if (action.kind === 'open') return onOpen(order.id);
+    // Accepting sends the ticket to the kitchen: with auto-print on, its KOT prints in the same tap.
+    if (action.to === 'preparing' && isKotAutoPrint()) kot(order);
+    return transition.mutate({ orderId: order.id, to: action.to });
+  };
 
   return (
     <article
@@ -96,6 +142,8 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
           </div>
         </div>
 
+        <OrderNote note={order.special_instructions} large={kitchen} className="mt-3" />
+
         <ul className={cn('mt-3 space-y-1.5 border-t border-border/70 pt-3', kitchen ? 'text-[15px]' : 'text-[13px]')}>
           {(order.items ?? []).map((item, i) => {
             const addOns = item.selected_add_ons ?? item.add_ons ?? [];
@@ -110,18 +158,14 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
                   <p className="pl-7 text-xs text-text-subtle">{addOns.map((a) => `+ ${a.name || a}`).join('  ')}</p>
                 )}
                 {note && (
-                  <p className="ml-7 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 text-xs text-tone-amber-fg">{note}</p>
+                  <p className={cn('ml-7 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 font-medium text-tone-amber-fg', kitchen ? 'text-[13px]' : 'text-xs')}>
+                    » {note}
+                  </p>
                 )}
               </li>
             );
           })}
         </ul>
-
-        {order.special_instructions && (
-          <p className="mt-2.5 rounded-md bg-tone-amber-soft px-2 py-1.5 text-xs text-tone-amber-fg">
-            <span className="font-medium">Note</span> · {order.special_instructions}
-          </p>
-        )}
 
         {!kitchen && (
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-3">
@@ -138,17 +182,24 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
         )}
       </button>
 
-      {action && (
-        <div className={cn(kitchen ? 'px-4 pb-4' : 'px-3.5 pb-3.5')}>
-          <Button
-            variant={action.kind === 'move' ? 'primary' : 'secondary'}
-            size={kitchen ? 'xl' : 'md'}
-            fullWidth
-            loading={transition.isPending}
-            onClick={() => (action.kind === 'open' ? onOpen(order.id) : transition.mutate({ orderId: order.id, to: action.to }))}
-          >
-            {action.label}
-          </Button>
+      {(action || kitchen) && (
+        <div className={cn('flex items-center gap-2', kitchen ? 'px-4 pb-4' : 'px-3.5 pb-3.5')}>
+          {action && (
+            <Button
+              variant={action.kind === 'move' ? 'primary' : 'secondary'}
+              size={kitchen ? 'xl' : 'md'}
+              fullWidth
+              loading={transition.isPending}
+              onClick={runAction}
+            >
+              {action.label}
+            </Button>
+          )}
+          {kitchen && (
+            <IconButton label={`Print KOT for ${orderPlace(order)}`} variant="secondary" className="size-11 shrink-0 rounded-xl" onClick={() => kot(order)}>
+              <Printer />
+            </IconButton>
+          )}
         </div>
       )}
     </article>

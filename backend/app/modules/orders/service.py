@@ -37,6 +37,20 @@ def make_order_no(order_id: Any) -> str:
     return f"ORD-{str(order_id)[-6:].upper()}"
 
 
+def note_preview(order: Dict[str, Any], limit: int = 80) -> Optional[str]:
+    """
+    The guest's note for alerts and push notifications ("Less spicy, no onion"), shortened; when only dishes
+    carry notes, how many. None when there is nothing to tell the kitchen.
+    """
+    note = " ".join(str(order.get("special_instructions") or "").split())
+    if note:
+        return note if len(note) <= limit else note[: limit - 1].rstrip() + "…"
+    with_notes = sum(1 for i in order.get("items") or [] if str(i.get("special_instructions") or "").strip())
+    if with_notes:
+        return f"Notes on {with_notes} dish{'es' if with_notes > 1 else ''}"
+    return None
+
+
 def normalize_utr(utr: Optional[str]) -> Optional[str]:
     if utr is None or not utr.strip():
         return None

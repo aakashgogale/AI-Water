@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { ChefHat, Maximize2, Minimize2, Volume2, VolumeX } from 'lucide-react';
+import { ChefHat, Maximize2, Minimize2, Printer, Volume2, VolumeX } from 'lucide-react';
+import { isKotAutoPrint, setKotAutoPrint } from '../lib/kot';
 import { cn } from '@/shared/lib/cn';
 import { useBoard } from '../api/hooks';
 import { OrderCard, useNow } from '../components/OrderCard';
@@ -48,6 +49,13 @@ export function KitchenView() {
     }
   };
 
+  // Per device, like the sound: usually only the kitchen's own screen is next to the KOT printer.
+  const [autoKot, setAutoKot] = React.useState(() => isKotAutoPrint());
+  const toggleAutoKot = () => {
+    setKotAutoPrint(!autoKot);
+    setAutoKot(!autoKot);
+  };
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
     else document.exitFullscreen?.().catch(() => {});
@@ -83,6 +91,15 @@ export function KitchenView() {
             <Button onClick={toggleSound} aria-label={sound ? 'Mute new-ticket sound' : 'Turn on new-ticket sound'}>
               {sound ? <Volume2 /> : <VolumeX />}
               {sound ? 'Sound on' : 'Muted'}
+            </Button>
+            <Button
+              onClick={toggleAutoKot}
+              aria-pressed={autoKot}
+              title="Print the KOT automatically when an order is accepted on this device"
+              className={cn(autoKot && 'border-tone-green-line bg-tone-green-soft text-tone-green-fg')}
+            >
+              <Printer />
+              {autoKot ? 'Auto KOT on' : 'Auto KOT off'}
             </Button>
             <Button variant="primary" onClick={toggleFullscreen}>
               {isFullscreen ? <Minimize2 /> : <Maximize2 />}

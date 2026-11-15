@@ -39,6 +39,7 @@ from app.modules.orders.service import (
     OrderingUnavailableError,
     compute_totals,
     make_order_no,
+    note_preview,
     normalize_utr,
 )
 from app.modules.realtime.event_bus import EventBus
@@ -239,6 +240,7 @@ async def create_order(
             "order_status": order["order_status"],
             "payment_status": order["payment_status"],
             "session_id": session.session_id,
+            "note": note_preview(order),
         },
     )
 
@@ -615,6 +617,7 @@ async def create_public_table_order(
         "payment_status": payment_status,
         "customer_name": guest,
         "session_id": order_doc["session_id"],
+        "note": note_preview(order_doc),  # the guest's note rings with the order, so nobody misses it
     }
     bus = EventBus(db)
     await bus.publish(cafe_id=cafe_id, event_type="order.created", data=event_data)

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt, User as UserIcon, Phone } from 'lucide-react';
+import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt, User as UserIcon, Phone, MessageSquareText } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
 import { MealSuggestions } from '../components/MealSuggestions';
@@ -20,6 +20,79 @@ import { userApiService, buildDietNote, estimateDealDiscount, estimateBill } fro
 // The bill shows paise, unlike the rounded prices elsewhere.
 const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
 const percent = (value) => `${Number(value.toFixed(2))}%`;
+
+// The guest's note for the restaurant: kept while they browse, sent with the order (the server allows 300
+// characters, and the diet note from their preferences rides along with it).
+const NOTE_KEY = 'ht.orderNote';
+const NOTE_MAX = 200;
+const NOTE_CHIPS = ['Less spicy', 'Extra spicy', 'No onion', 'No garlic', 'Less oil', 'Jain', 'Serve all together'];
+
+function readNoteDraft() {
+  try {
+    return sessionStorage.getItem(NOTE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveNoteDraft(value) {
+  try {
+    if (value) sessionStorage.setItem(NOTE_KEY, value);
+    else sessionStorage.removeItem(NOTE_KEY);
+  } catch {
+    // private mode: the note just isn't kept across pages
+  }
+}
+
+/** "Less spicy" + "No onion" -> "Less spicy, No onion"; tapping a chip twice doesn't repeat it. */
+function addChip(note, chip) {
+  const current = note.trim();
+  if (current.toLowerCase().includes(chip.toLowerCase())) return note;
+  const next = current ? `${current.replace(/[,.\s]+$/, '')}, ${chip}` : chip;
+  return next.slice(0, NOTE_MAX);
+}
+
+function OrderNoteBox({ value, onChange }) {
+  return (
+    <section aria-labelledby="order-note-title" className="rounded-2xl border border-zinc-200 p-3.5 space-y-2.5">
+      <label htmlFor="order-note" id="order-note-title" className="flex items-center gap-2 text-xs font-bold text-zinc-800">
+        <MessageSquareText className="w-3.5 h-3.5" />
+        <span>Note for the restaurant</span>
+        <span className="font-medium text-zinc-400">Optional</span>
+      </label>
+      <textarea
+        id="order-note"
+        value={value}
+        maxLength={NOTE_MAX}
+        rows={2}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="e.g. Less spicy, no onion in the burger, bring the dessert later"
+        className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-zinc-900"
+      />
+      <div className="flex flex-wrap items-center gap-1.5">
+        {NOTE_CHIPS.map((chip) => {
+          const added = value.toLowerCase().includes(chip.toLowerCase());
+          return (
+            <button
+              key={chip}
+              type="button"
+              aria-pressed={added}
+              onClick={() => onChange(addChip(value, chip))}
+              className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                added ? 'border-zinc-900 bg-zinc-900 text-white' : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50'
+              }`}
+            >
+              {chip}
+            </button>
+          );
+        })}
+        <span className="ml-auto text-[10px] tabular-nums text-zinc-400">
+          {value.length}/{NOTE_MAX}
+        </span>
+      </div>
+    </section>
+  );
+}
 
 function BillRow({ label, value, className = 'text-zinc-600' }) {
   return (
@@ -95,6 +168,11 @@ export function CartPage() {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('upi'); // 'upi' | 'card' | 'counter'
   const [payFirst, setPayFirst] = useState(false); // restaurant takes payment before the kitchen starts
+  const [orderNote, setOrderNote] = useState(readNoteDraft);
+  const changeOrderNote = (value) => {
+    setOrderNote(value);
+    saveNoteDraft(value);
+  };
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [orderError, setOrderError] = useState('');
@@ -212,11 +290,15 @@ export function CartPage() {
         items,
         paymentMethod: method,
         cafeSlug: session.cafeId,
-        specialInstructions: buildDietNote(session.dietaryPreferences),
+        // The guest's own note first (it is what the kitchen must act on), then their diet preferences.
+        specialInstructions:
+          [orderNote.trim().replace(/\s+/g, ' '), buildDietNote(session.dietaryPreferences)].filter(Boolean).join(' · ').slice(0, 300) ||
+          undefined,
         marketingConsent: hasValidPhone ? marketingConsent : undefined,
         dealCode: dealCodeToSend,
       });
       resetAfterOrder();
+      changeOrderNote(''); // sent with this order; the next one starts blank
       setUpiSent(false);
       setPaidOnline(false);
       setPaymentModalOpen(false);
@@ -301,6 +383,8 @@ export function CartPage() {
                 </div>
                 <ChevronRight className="w-4 h-4 text-zinc-400" />
               </button>
+
+              <OrderNoteBox value={orderNote} onChange={changeOrderNote} />
 
               {/* Promo code: only shown when the restaurant has live deals */}
               {deals && deals.length > 0 && (

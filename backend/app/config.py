@@ -183,7 +183,9 @@ class Settings(BaseSettings):
                 origins.append(origin)
         if origins and "*" not in origins:
             app_origin = _origin(self.PUBLIC_APP_URL)
-            if app_origin and app_origin not in origins:
+            # A production server never opens itself to localhost (PUBLIC_APP_URL's built-in default).
+            local = urlsplit(app_origin).hostname in ("localhost", "127.0.0.1") if app_origin else True
+            if app_origin and app_origin not in origins and not (local and self.is_production):
                 origins.append(app_origin)
         return origins
 

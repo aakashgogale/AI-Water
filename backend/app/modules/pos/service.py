@@ -23,7 +23,7 @@ from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.menu.stock import StockError, give_back, reserve_stock
 from app.modules.orders.place import place_label
 from app.modules.orders.repository import OrderRepository
-from app.modules.orders.service import OrderService, make_order_no, normalize_utr
+from app.modules.orders.service import OrderService, make_order_no, normalize_utr, note_preview
 from app.modules.orders.totals import compute_totals
 from app.timeutil import IST
 
@@ -249,5 +249,6 @@ def event_data(doc: Dict[str, Any]) -> Dict[str, Any]:
         "payment_status": doc.get("payment_status"),
         "customer_name": doc.get("customer_name"),
         "session_id": doc.get("session_id"),
+        "note": note_preview(doc),
         "source": "staff",
     }

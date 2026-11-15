@@ -124,7 +124,8 @@ export function PanelRealtimeProvider({ children }) {
         toast(`${table} sent to the kitchen · ${formatCurrency(data?.total_paise)}`, 'default', 4000);
       } else if (type === 'order.created') {
         const awaiting = data?.order_status === 'awaiting_payment';
-        alert('order', 'New order', `${table} · ${formatCurrency(data?.total_paise)}${awaiting ? ' · awaiting payment' : ''}`, 'info');
+        const note = data?.note ? ` · Note: ${data.note}` : '';
+        alert('order', 'New order', `${table} · ${formatCurrency(data?.total_paise)}${awaiting ? ' · awaiting payment' : ''}${note}`, 'info');
       } else if (type === 'payment.submitted') {
         alert('payment', 'Payment to verify', `${table} · UTR ${data?.utr ?? 'not given'}`, 'warning');
       } else if (type === 'staff.called') {

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Banknote, Check, Copy, CreditCard, ExternalLink, Printer, Smartphone } from 'lucide-react';
+import { Banknote, Check, ChefHat, Copy, CreditCard, ExternalLink, Printer, Smartphone } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { useToast } from '@/shared/ui/toast';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
@@ -9,6 +9,8 @@ import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
 import { errorMessage } from '../api/client';
 import { printBill, useMarkPaid, useOrder, useTransitionOrder, useVerifyPayment } from '../api/hooks';
 import { WhatsAppBillButton } from './WhatsAppBillButton';
+import { OrderNote, usePrintKot } from './OrderCard';
+import { isKotAutoPrint } from '../lib/kot';
 import {
   CANCELLABLE,
   NEXT_STEP,
@@ -159,6 +161,7 @@ function OrderBody({ order }) {
       )}
 
       <Section title="Items" aside={<span className="text-xs tabular-nums text-text-subtle">{itemCount} item{itemCount === 1 ? '' : 's'}</span>}>
+        <OrderNote note={order.special_instructions} className="mb-2.5" />
         <ul className="divide-y divide-border rounded-lg border border-border">
           {(order.items ?? []).map((item, i) => {
             const addOns = item.selected_add_ons ?? item.add_ons ?? [];
@@ -172,18 +175,13 @@ function OrderBody({ order }) {
                     {item.name}
                   </p>
                   {addOns.length > 0 && <p className="mt-0.5 pl-6 text-xs text-text-subtle">+ {addOns.map((a) => a.name || a).join(', ')}</p>}
-                  {note && <p className="ml-6 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 text-xs text-tone-amber-fg">{note}</p>}
+                  {note && <p className="ml-6 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 text-xs font-medium text-tone-amber-fg">» {note}</p>}
                 </div>
                 <span className="shrink-0 text-[13px] tabular-nums text-text">{formatCurrency(lineTotal)}</span>
               </li>
             );
           })}
         </ul>
-        {order.special_instructions && (
-          <p className="mt-2 rounded-md bg-tone-amber-soft px-3 py-2 text-xs text-tone-amber-fg">
-            <span className="font-medium">Order note</span> · {order.special_instructions}
-          </p>
-        )}
       </Section>
 
       <section className="space-y-1.5 rounded-lg bg-surface-alt/60 px-3 py-3 text-[13px]">
@@ -269,6 +267,8 @@ function OrderActions({ order, onDone }) {
   const next = NEXT_STEP[order.order_status];
   const canCollect = !isPaid(order) && !['cancelled', 'expired'].includes(order.order_status);
   const canPrint = !['awaiting_payment', 'cancelled', 'expired'].includes(order.order_status);
+  const inKitchen = ['new', 'preparing', 'ready'].includes(order.order_status);
+  const kot = usePrintKot();
   const collect = (method) => markPaid.mutate({ orderId: order.id, method });
 
   if (confirmCancel) {
@@ -326,7 +326,12 @@ function OrderActions({ order, onDone }) {
             Cancel order
           </Button>
         )}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
+          {inKitchen && (
+            <Button onClick={() => kot(order)}>
+              <ChefHat /> Print KOT
+            </Button>
+          )}
           {canPrint && <WhatsAppBillButton orderId={order.id} size="md" />}
           {canPrint && (
             <Button onClick={() => printBill(order.id).catch((e) => toast(errorMessage(e), 'danger'))}>
@@ -334,7 +339,15 @@ function OrderActions({ order, onDone }) {
             </Button>
           )}
           {next && (
-            <Button variant="primary" loading={transition.isPending} onClick={() => transition.mutate({ orderId: order.id, to: next.to })}>
+            <Button
+              variant="primary"
+              loading={transition.isPending}
+              onClick={() => {
+                // Accepting sends it to the kitchen: with auto-print on, the KOT prints in the same tap.
+                if (next.to === 'preparing' && isKotAutoPrint()) kot(order);
+                transition.mutate({ orderId: order.id, to: next.to });
+              }}
+            >
               {next.label}
             </Button>
           )}
