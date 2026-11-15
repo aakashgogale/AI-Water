@@ -37,6 +37,8 @@ export const panelKeys = {
   tableBill: (number) => ['panel', 'table-bill', String(number)],
   pushConfig: ['panel', 'push', 'config'],
   pushDevices: ['panel', 'push', 'devices'],
+  printing: ['panel', 'printing'],
+  printJobs: (orderId) => ['panel', 'printing', 'jobs', orderId ?? 'all'],
 };
 
 const enabled = () => Boolean(usePanelAuth.getState().session);
@@ -304,6 +306,140 @@ export function removePushSubscription(endpoint) {
 
 export function sendTestPush(endpoint) {
   return panelFetch('/v1/push/test', { method: 'POST', body: { endpoint } });
+}
+
+// ------------------------------------------------------------------ KOT printing
+
+export function usePrinting({ poll = true } = {}) {
+  return useQuery({
+    queryKey: panelKeys.printing,
+    queryFn: () => panelFetch('/v1/printing/overview', { noMock: true }),
+    enabled: enabled(),
+    refetchInterval: poll ? 15000 : false, // device online/offline and printer status
+    staleTime: poll ? 0 : 60000,
+  });
+}
+
+/** Whether KOTs go through the print device (a printer is set up) and print by themselves on the server. */
+export function useKotPrinting() {
+  const { data } = usePrinting({ poll: false });
+  return {
+    ready: (data?.printers ?? []).some((p) => p.enabled),
+    autoPrint: Boolean(data?.settings?.auto_print),
+  };
+}
+
+/** The printer bills go to: the one chosen in Printers, or the only printer there is. Null when bills use the browser. */
+export function useBillPrinter() {
+  const { data } = usePrinting({ poll: false });
+  const printers = (data?.printers ?? []).filter((p) => p.enabled);
+  return printers.find((p) => p.id === data?.settings?.bill_printer_id) ?? (printers.length === 1 ? printers[0] : null);
+}
+
+export function usePrintOrderBill() {
+  return usePanelMutation((orderId) => panelFetch(`/v1/printing/orders/${orderId}/bill`, { method: 'POST' }), {
+    invalidate: [['panel', 'printing', 'jobs']],
+    success: (job) => `Bill sent to ${job?.printer_name ?? 'the printer'}`,
+  });
+}
+
+export function usePrintTableBill() {
+  return usePanelMutation((number) => panelFetch(`/v1/printing/tables/${encodeURIComponent(number)}/bill`, { method: 'POST' }), {
+    invalidate: [['panel', 'printing', 'jobs']],
+    success: (job) => `Bill sent to ${job?.printer_name ?? 'the printer'}`,
+  });
+}
+
+export function usePrintJobs(orderId, { enabled: on = true } = {}) {
+  return useQuery({
+    queryKey: panelKeys.printJobs(orderId),
+    queryFn: () => panelFetch('/v1/printing/jobs', { query: { order_id: orderId, limit: orderId ? 20 : 100 }, noMock: true }),
+    enabled: enabled() && on,
+    refetchInterval: orderId ? false : 10000,
+  });
+}
+
+/** PNG of a ticket (previews need the login header, so they're fetched rather than linked). */
+export function printPreviewBlob(path) {
+  return panelFetch(path, { asBlob: true, noMock: true });
+}
+
+const PRINT_GROUPS = [panelKeys.printing];
+
+export function useSavePrintSettings() {
+  return usePanelMutation((patch) => panelFetch('/v1/printing/settings', { method: 'PATCH', body: patch }), {
+    invalidate: PRINT_GROUPS,
+    success: 'Printing settings saved',
+  });
+}
+
+export function useSavePrinter() {
+  return usePanelMutation(
+    ({ id, ...body }) => panelFetch(id ? `/v1/printing/printers/${id}` : '/v1/printing/printers', { method: id ? 'PUT' : 'POST', body }),
+    { invalidate: PRINT_GROUPS, success: (_, v) => (v.id ? 'Printer saved' : 'Printer added. Press Test print to check it.') }
+  );
+}
+
+export function useDeletePrinter() {
+  return usePanelMutation((id) => panelFetch(`/v1/printing/printers/${id}`, { method: 'DELETE' }), {
+    invalidate: PRINT_GROUPS,
+    success: 'Printer removed',
+  });
+}
+
+export function useTestPrint() {
+  return usePanelMutation((id) => panelFetch(`/v1/printing/printers/${id}/test`, { method: 'POST' }), {
+    invalidate: [['panel', 'printing', 'jobs']],
+    success: 'Test print sent',
+  });
+}
+
+export function useSaveStation() {
+  return usePanelMutation(
+    ({ id, ...body }) => panelFetch(id ? `/v1/printing/stations/${id}` : '/v1/printing/stations', { method: id ? 'PUT' : 'POST', body }),
+    { invalidate: PRINT_GROUPS, success: 'Station saved' }
+  );
+}
+
+export function useDeleteStation() {
+  return usePanelMutation((id) => panelFetch(`/v1/printing/stations/${id}`, { method: 'DELETE' }), {
+    invalidate: PRINT_GROUPS,
+    success: 'Station removed',
+  });
+}
+
+export function createPairingCode() {
+  return panelFetch('/v1/printing/pairing-code', { method: 'POST' });
+}
+
+export function useRevokeAgent() {
+  return usePanelMutation((id) => panelFetch(`/v1/printing/agents/${id}`, { method: 'DELETE' }), {
+    invalidate: PRINT_GROUPS,
+    success: 'Device removed. It can no longer print.',
+  });
+}
+
+export function useRetryPrint() {
+  return usePanelMutation((id) => panelFetch(`/v1/printing/jobs/${id}/retry`, { method: 'POST' }), {
+    invalidate: [['panel', 'printing', 'jobs']],
+    success: 'Sent to the printer again',
+  });
+}
+
+export function useReprintKot() {
+  return usePanelMutation((orderId) => panelFetch(`/v1/printing/orders/${orderId}/reprint`, { method: 'POST' }), {
+    invalidate: [['panel', 'printing', 'jobs']],
+    success: 'KOT sent to the printer',
+  });
+}
+
+export function usePrintNodePrinters(on) {
+  return useQuery({
+    queryKey: ['panel', 'printing', 'printnode'],
+    queryFn: () => panelFetch('/v1/printing/printnode/printers', { noMock: true }),
+    enabled: enabled() && on,
+    staleTime: 60000,
+  });
 }
 
 // ------------------------------------------------------------------ Floor (tables)

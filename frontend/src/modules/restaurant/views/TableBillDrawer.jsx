@@ -7,6 +7,7 @@ import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { useClearTable, useSettleTable, useTableBill } from '../api/hooks';
 import { Badge, Button, Callout, Drawer, Input, OrderStatusBadge, Segmented, Skeleton } from '../components/ui';
 import { WhatsAppBillButton } from '../components/WhatsAppBillButton';
+import { PrintTableBillButton } from '../components/PrintBillButton';
 
 const METHODS = [
   { value: 'cash', label: 'Cash', icon: Banknote },
@@ -99,6 +100,7 @@ export function TableBillDrawer({ number, onClose }) {
       footer={
         paidUp ? (
           <>
+            <PrintTableBillButton number={number} className="mr-auto" />
             <Button onClick={onClose}>Close</Button>
             <Button variant="primary" loading={clear.isPending} disabled={bill.not_served > 0} onClick={() => clear.mutate(number, { onSuccess: onClose })}>
               <CheckCircle2 /> Guests left · free the table
@@ -106,6 +108,7 @@ export function TableBillDrawer({ number, onClose }) {
           </>
         ) : due > 0 ? (
           <>
+            <PrintTableBillButton number={number} />
             <span className={cn('mr-auto text-[13px]', problem ? 'text-tone-amber-fg' : 'text-text-muted')}>{problem || 'Adds up to the bill'}</span>
             <WhatsAppBillButton tableNumber={number} size="md" />
             <Button variant="primary" loading={settle.isPending} disabled={Boolean(problem) || bill?.waiting_verification?.length > 0} onClick={record}>

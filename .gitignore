@@ -4,6 +4,8 @@ dist
 frontend/dist
 .DS_Store
 *.log
+.env
+.env.local
 __pycache__/
 *.pyc
 venv/
@@ -13,3 +15,5 @@ backend/uploads/
 
 
 config.bat
+tools/out/*
+!tools/out/.gitkeep

@@ -33,6 +33,8 @@ from app.modules.feedback.router import router as feedback_router
 from app.modules.dayclose.router import router as dayclose_router
 from app.modules.menu_health.router import router as menu_health_router
 from app.modules.pos.router import router as pos_router
+from app.modules.printing import service as printing_service
+from app.modules.printing.router import agent_router as print_agent_router, router as printing_router
 from app.modules.menu.stock_router import router as stock_router
 from app.modules.floor.router import router as floor_router
 from app.modules.push.router import router as push_router
@@ -46,6 +48,7 @@ from app.modules.menu_import.router import router as menu_import_router
 from app.modules.orders.router import router as orders_router
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
+from app.modules.realtime.event_bus import EventBus
 from app.modules.realtime.router import get_ws_hub, router as realtime_router
 from app.modules.staff_calls.router import public_router as public_staff_calls_router
 from app.modules.staff_calls.router import router as staff_calls_router
@@ -73,7 +76,10 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_monitor(db), name="health-monitor"),
         asyncio.create_task(run_announcement_scheduler(db), name="announcement-scheduler"),
         asyncio.create_task(run_retention_daily(db), name="privacy-retention"),
+        asyncio.create_task(printing_service.run_print_sweeper(db), name="kot-print-sweeper"),
     ]
+    # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
+    EventBus(db).subscribe(printing_service.on_domain_event)
     for task in background:
         register_task(task.get_name(), task)  # the health page alerts if one of these stops
     try:
@@ -184,5 +190,7 @@ app.include_router(pos_router)
 app.include_router(stock_router)
 app.include_router(floor_router)
 app.include_router(push_router)
+app.include_router(printing_router)
+app.include_router(print_agent_router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
