@@ -70,10 +70,15 @@ def _payment_options(cafe, platform):
     (the split pays the restaurant), so their own UPI ID is not offered; otherwise diners pay the restaurant
     directly by UPI when it has a UPI ID.
     """
-    from app.modules.money.service import online_payments_ready
+    from app.modules.money.service import online_payments_ready, pay_first_active
 
     online = online_payments_ready(cafe, platform)
-    return {"online": online, "upi": (not online) and bool((cafe.get("upi_id") or "").strip())}
+    return {
+        "online": online,
+        "upi": (not online) and bool((cafe.get("upi_id") or "").strip()),
+        # Pay first: the diner pays now and the kitchen starts once it is confirmed, so cash and card are not offered.
+        "pay_first": pay_first_active(cafe, platform),
+    }
 
 
 def public_ordering(state):
@@ -132,7 +137,9 @@ async def create_menu_item(
     db=Depends(get_database),
 ):
     menu_repo = MenuRepository(db)
-    item_id = await menu_repo.create_item(current_user.cafe_id, data.model_dump())
+    doc = data.model_dump()
+    doc["special_on"] = today_ist() if doc.pop("special_today", None) else None
+    item_id = await menu_repo.create_item(current_user.cafe_id, doc)
     await CafeRepository(db).bump_cache_version(current_user.cafe_id)
 
     item_doc = await menu_repo.get_item(current_user.cafe_id, item_id)
@@ -151,6 +158,10 @@ async def update_menu_item(
     upd_dict = updates.model_dump(exclude_unset=True)
     if not upd_dict:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No update fields specified")
+    if "special_today" in upd_dict:
+        upd_dict["special_on"] = today_ist() if upd_dict.pop("special_today") else None
+    if "special_note" in upd_dict:
+        upd_dict["special_note"] = (upd_dict["special_note"] or "").strip()
     if {"stock", "stock_daily", "track_stock"} & set(upd_dict):
         # A count typed today is today's count: the morning refill must not overwrite it until tomorrow.
         upd_dict["stock_reset_day"] = today_ist()

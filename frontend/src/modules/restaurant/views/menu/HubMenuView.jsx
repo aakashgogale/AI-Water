@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LayoutList, Pencil, Plus, ScanText, Search, Sparkles, UtensilsCrossed, X } from 'lucide-react';
+import { LayoutList, Pencil, Plus, ScanText, Search, Sparkles, Star, UtensilsCrossed, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../../api/client';
@@ -127,6 +127,7 @@ export function HubMenuView() {
         <Stat label="Dishes" value={items.length} sub={`${categories.length} categor${categories.length === 1 ? 'y' : 'ies'}`} />
         <Stat label="In stock" tone="green" value={items.length - outCount} sub="Orderable right now" />
         <Stat label="Out of stock" tone="amber" value={outCount} sub="Shown as sold out" />
+        <Stat label="Today's special" tone="amber" value={items.filter((i) => i.special_today).length} sub="Top of the diner menu, ends at midnight" />
         <Stat label="Recommended" tone="violet" value={items.filter((i) => i.is_promoted).length} sub="Bestsellers & AI waiter picks" />
         <Stat label="Without photo" value={items.filter((i) => !i.image_url).length} sub="Add photos to sell more" />
       </StatGroup>
@@ -279,6 +280,7 @@ function DishRow({ item, showCategory, onOpen }) {
             </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
               {item.description && <span className="max-w-[320px] truncate text-xs text-text-muted">{item.description}</span>}
+              {item.special_today && <Badge tone="amber">Today&apos;s special{item.special_note ? ` · ${item.special_note}` : ''}</Badge>}
               {item.is_promoted && <Badge tone="violet">Recommended</Badge>}
               {!live && <Badge>Not live</Badge>}
               {sizes.length > 0 && <Badge>{sizes.length} sizes</Badge>}
@@ -304,6 +306,14 @@ function DishRow({ item, showCategory, onOpen }) {
       </TD>
       <TD align="right" onClick={stop}>
         <div className="flex items-center justify-end gap-0.5">
+          <IconButton
+            label={item.special_today ? "Remove from today's special" : "Make today's special"}
+            size="icon-sm"
+            className={cn(item.special_today && 'text-tone-amber-fg [&_svg]:fill-current')}
+            onClick={() => save.mutate({ id: item.id, data: { special_today: !item.special_today } })}
+          >
+            <Star />
+          </IconButton>
           <IconButton
             label={item.is_promoted ? 'Remove from recommended' : 'Mark as recommended'}
             size="icon-sm"

@@ -94,6 +94,7 @@ export function CartPage() {
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('upi'); // 'upi' | 'card' | 'counter'
+  const [payFirst, setPayFirst] = useState(false); // restaurant takes payment before the kitchen starts
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [orderError, setOrderError] = useState('');
@@ -132,6 +133,7 @@ export function CartPage() {
         setCharges(menu.charges || { gstPercent: 0, serviceChargePercent: 0 });
         setUpiAvailable(menu.payments?.upi !== false);
         setOnlineAvailable(menu.payments?.online === true);
+        setPayFirst(menu.payments?.payFirst === true);
         if (menu.payments?.online === true) setPaymentMethod((m) => (m === 'upi' ? 'online' : m));
       })
       .catch(() => setDeals([]));
@@ -141,8 +143,16 @@ export function CartPage() {
   const estimatedDiscount = appliedDeal ? estimateDealDiscount(appliedDeal, cartTotal) : 0;
   const minShortfall = appliedDeal && estimatedDiscount === 0 ? Math.max(0, (appliedDeal.minOrder || 0) - cartTotal) : 0;
   const bill = estimateBill(cartTotal, estimatedDiscount, charges);
-  const method =
-    (paymentMethod === 'upi' && !upiAvailable) || (paymentMethod === 'online' && !onlineAvailable) ? 'counter' : paymentMethod;
+  // Pay first: only the pay-now options are offered (the server refuses cash and card for these restaurants).
+  const payNowMethod = onlineAvailable ? 'online' : 'upi';
+  const method = payFirst
+    ? paymentMethod === 'online' || paymentMethod === 'upi'
+      ? (paymentMethod === 'online' && onlineAvailable) || (paymentMethod === 'upi' && upiAvailable) ? paymentMethod : payNowMethod
+      : payNowMethod
+    : (paymentMethod === 'upi' && !upiAvailable) || (paymentMethod === 'online' && !onlineAvailable)
+      ? 'counter'
+      : paymentMethod;
+  const awaitingPayment = (orderSuccess?.upi && !upiSent) || (orderSuccess?.payOnline && !paidOnline);
   const noCharges = charges && !charges.gstPercent && !charges.serviceChargePercent;
   // Only send a code the server will accept; below the minimum it would be rejected.
   const dealCodeToSend = appliedDeal && estimatedDiscount > 0 ? appliedDeal.code : undefined;
@@ -518,6 +528,11 @@ export function CartPage() {
               />
             </PayGroup>
           )}
+          {payFirst ? (
+            <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs font-medium leading-relaxed text-amber-800">
+              This restaurant takes payment first. Your order goes to the kitchen as soon as it is paid.
+            </p>
+          ) : (
           <PayGroup title="Pay at the counter">
             <PayOption
               id="card"
@@ -537,6 +552,7 @@ export function CartPage() {
               hint="Pay at the billing counter"
             />
           </PayGroup>
+          )}
 
           {hasValidPhone && (
             <label className="flex items-start gap-2.5 text-xs leading-relaxed text-zinc-500 cursor-pointer">
@@ -620,8 +636,11 @@ export function CartPage() {
             </p>
           )}
 
+          {awaitingPayment && orderSuccess?.orderStatus === 'awaiting_payment' && (
+            <p className="text-center text-xs text-zinc-500">The kitchen starts on your order once the payment is confirmed.</p>
+          )}
           <Button
-            variant={(orderSuccess?.upi && !upiSent) || (orderSuccess?.payOnline && !paidOnline) ? 'secondary' : 'primary'}
+            variant={awaitingPayment ? 'secondary' : 'primary'}
             size="full"
             className="rounded-full"
             onClick={() => {
@@ -629,7 +648,7 @@ export function CartPage() {
               navigate('/user/orders');
             }}
           >
-            {(orderSuccess?.upi && !upiSent) || (orderSuccess?.payOnline && !paidOnline) ? 'Pay later from Your Orders' : 'Track your order'}
+            {awaitingPayment ? (orderSuccess?.orderStatus === 'awaiting_payment' ? 'Pay from Your Orders' : 'Pay later from Your Orders') : 'Track your order'}
           </Button>
         </div>
       </Modal>

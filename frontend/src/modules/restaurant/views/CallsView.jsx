@@ -8,6 +8,7 @@ import { formatTimeIST, minutesSince } from '@/shared/lib/formatTime';
 import { panelFetch } from '../api/client';
 import { panelKeys, useStaffCalls, useUpdateCall } from '../api/hooks';
 import { CALL_REASON_LABEL } from '../lib/order-flow';
+import { WhatsAppBillButton } from '../components/WhatsAppBillButton';
 import { useNow } from '../components/OrderCard';
 import {
   Badge,
@@ -112,6 +113,8 @@ export function CallsView() {
                       </Badge>
                     )}
                     <div className="flex items-center gap-1.5">
+                      {/* Asked for the bill: send it to the guest's WhatsApp in one tap. */}
+                      {c.reason === 'bill' && <WhatsAppBillButton tableNumber={c.table_number} />}
                       {waiting && (
                         <Button size="sm" disabled={update.isPending} onClick={() => update.mutate({ callId: c.id, action: 'acknowledge' })}>
                           On my way

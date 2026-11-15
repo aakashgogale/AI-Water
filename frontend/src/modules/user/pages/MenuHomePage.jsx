@@ -64,7 +64,10 @@ export function MenuHomePage() {
   const deals = menu?.deals ?? [];
   const announcement = storefront?.announcement || (deals.length > 0 ? describeDeal(deals[0]) : '');
   const visible = isVegMode ? items.filter((item) => foodTypeOf(item) === 'veg') : items;
-  const specials = showSpecials ? visible.filter((item) => item.isPopular) : [];
+  // Today's specials when the restaurant marked some for today; otherwise its recommended dishes.
+  const todaysSpecials = visible.filter((item) => item.isSpecialToday);
+  const hasTodaysSpecials = todaysSpecials.length > 0;
+  const specials = showSpecials ? (hasTodaysSpecials ? todaysSpecials : visible.filter((item) => item.isPopular)) : [];
   const specialIds = new Set(specials.map((i) => i.id));
   const fromMenu = visible.filter((item) => !specialIds.has(item.id)).slice(0, 8);
   // Only sections with something to show (in Veg Mode, a section of only non-veg dishes is left out).
@@ -155,9 +158,9 @@ export function MenuHomePage() {
             <>
               {specials.length > 0 && (
                 <section className="space-y-2.5">
-                  {sectionHeader("Today's Special", vegBadge)}
+                  {sectionHeader(hasTodaysSpecials ? "Today's Special" : 'Recommended', vegBadge)}
                   <div className="space-y-2.5">
-                    {specials.slice(0, 4).map((item) => (
+                    {specials.slice(0, hasTodaysSpecials ? 6 : 4).map((item) => (
                       <FoodCard key={item.id} item={item} />
                     ))}
                   </div>

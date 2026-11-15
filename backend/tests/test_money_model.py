@@ -71,14 +71,14 @@ def test_split_never_exceeds_the_payment():
 async def test_the_admin_toggle_and_per_restaurant_override(client, world, route):
     db, h = world["db"], bearer(world["admin"])
     menu = lambda: client.get("/v1/public/menu", params={"cafe_slug": "cafe-alpha"})  # noqa: E731
-    assert (await menu()).json()["payments"] == {"upi": True, "online": False}  # subscription: pay the restaurant directly
+    assert (await menu()).json()["payments"] == {"upi": True, "online": False, "pay_first": False}  # subscription: pay the restaurant directly
 
     assert (await client.put("/v1/admin/money-model", json={"model": "commission"}, headers=h)).status_code == 200
     view = (await client.get("/v1/admin/money-model", headers=h)).json()
     alpha = next(c for c in view["cafes"] if c["id"] == world["cafe_a"])
     assert view["platform_model"] == "commission" and alpha["model"] == "commission" and not alpha["online_ready"]
     assert "linked account" in alpha["problem"]
-    assert (await menu()).json()["payments"] == {"upi": True, "online": False}  # not set up yet: still direct UPI
+    assert (await menu()).json()["payments"] == {"upi": True, "online": False, "pay_first": False}  # not set up yet: still direct UPI
 
     bad = await client.put(f"/v1/admin/money-model/cafes/{world['cafe_a']}", json={"route_account_id": "12345"}, headers=h)
     assert bad.status_code == 400
@@ -86,7 +86,7 @@ async def test_the_admin_toggle_and_per_restaurant_override(client, world, route
     assert missing["route"]["status"] == "not_found" and not missing["online_ready"]
     ready = (await client.put(f"/v1/admin/money-model/cafes/{world['cafe_a']}", json={"route_account_id": ACCOUNT}, headers=h)).json()
     assert ready["online_ready"] and ready["route"]["name"] == "Alpha Foods Pvt Ltd"
-    assert (await menu()).json()["payments"] == {"upi": False, "online": True}  # UPI now goes through the platform
+    assert (await menu()).json()["payments"] == {"upi": False, "online": True, "pay_first": False}  # UPI now goes through the platform
 
     # One restaurant can stay on subscription while the platform default is commission.
     beta = (await client.put(f"/v1/admin/money-model/cafes/{world['cafe_b']}", json={"override": "subscription"}, headers=h)).json()

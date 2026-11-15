@@ -7,7 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 from app.modules.cafes.hours import unorderable_sections
-from app.modules.menu.stock import is_sold_out
+from app.modules.menu.stock import is_sold_out, today_ist
 from app.modules.menu.repository import MenuRepository
 from app.modules.menu.serializers import food_type
 
@@ -68,6 +68,9 @@ class MenuIndex:
             parts.append(", ".join(tags))
         if item.get("is_promoted"):
             parts.append("popular")
+        if item.get("special_on") and item.get("special_on") == today_ist():
+            note = " ".join(str(item.get("special_note") or "").split())
+            parts.append("TODAY'S SPECIAL" + (f" ({note})" if note else ""))
         description = " ".join(str(item.get("description") or "").split())
         if with_description and description:
             cut = description[:_DESCRIPTION_CHARS]

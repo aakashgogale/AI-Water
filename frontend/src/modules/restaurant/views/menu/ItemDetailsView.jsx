@@ -53,6 +53,8 @@ function formFrom(item, defaultCategory) {
     preparationTime: item?.preparation_time ?? '',
     imageUrl: item?.image_url ?? '',
     isRecommended: Boolean(item?.is_promoted),
+    specialToday: Boolean(item?.special_today),
+    specialNote: item?.special_note ?? '',
     inStock: item ? item.is_available !== false : true,
     trackStock: Boolean(item?.track_stock),
     stock: item?.stock != null ? String(item.stock) : '',
@@ -134,6 +136,8 @@ export function ItemDetailsView() {
       preparation_time: form.preparationTime || null,
       image_url: form.imageUrl || null,
       is_promoted: form.isRecommended,
+      special_today: form.specialToday,
+      special_note: form.specialToday ? form.specialNote.trim() : '',
       is_available: form.inStock,
       ...stockFields(form, item),
       status: form.live ? 'published' : 'draft',
@@ -336,8 +340,24 @@ export function ItemDetailsView() {
               <SwitchRow title="Available" description={form.inStock ? 'Diners can order it now.' : 'Switched off by hand: shown as sold out.'} checked={form.inStock} onChange={(v) => set({ inStock: v })} />
               <StockOption form={form} set={set} item={item} />
               <SwitchRow
+                title="Today's special"
+                description="Shown at the top of the diner menu and mentioned by the AI waiter. Ends at midnight on its own."
+                checked={form.specialToday}
+                onChange={(v) => set({ specialToday: v })}
+              />
+              {form.specialToday && (
+                <TextField
+                  label="Special note"
+                  value={form.specialNote}
+                  maxLength={60}
+                  onChange={(e) => set({ specialNote: e.target.value })}
+                  placeholder="e.g. Chef's pick, only till 4 pm"
+                  hint="Optional. Shown next to the dish."
+                />
+              )}
+              <SwitchRow
                 title="Recommended"
-                description="Shown among Today's Specials and suggested by the AI waiter."
+                description="Shown on the diner home when there is no special today, and suggested by the AI waiter."
                 checked={form.isRecommended}
                 onChange={(v) => set({ isRecommended: v })}
               />
@@ -556,6 +576,7 @@ function DinerCard({ form, category }) {
       <p className="mt-3 text-xs text-text-muted">
         {category ? `In ${category}` : 'No category yet'}
         {!form.live ? ' · hidden' : !form.inStock ? ' · sold out' : ''}
+        {form.specialToday ? " · today's special" : ''}
         {form.isRecommended ? ' · recommended' : ''}
       </p>
     </div>

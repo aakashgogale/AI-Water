@@ -192,6 +192,12 @@ export function FoodCard({ item }) {
             </h4>
           </div>
 
+          {item.isSpecialToday && (
+            <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+              <span aria-hidden="true">★</span>
+              <span className="truncate">Today&apos;s special{item.specialNote ? ` · ${item.specialNote}` : ''}</span>
+            </p>
+          )}
           <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
             {item.description}
           </p>

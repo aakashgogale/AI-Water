@@ -5,6 +5,8 @@ import { restaurantRoutes } from '@/modules/restaurant/routes/restaurantRoutes';
 import { adminRoutes } from '@/modules/admin/routes/adminRoutes';
 import { Spinner } from '@/shared/components/Spinner';
 
+const BillPage = React.lazy(() => import('@/modules/user/pages/BillPage'));
+
 function RouteLoader() {
   return (
     <div className="min-h-screen bg-zinc-100 flex flex-col items-center justify-center p-4">
@@ -27,6 +29,9 @@ export function AppRoutes() {
         <Route path="/" element={<Navigate to="/restaurant/login" replace />} />
 
         {/* 3 Isolated Architectural Modules */}
+        {/* The bill link a restaurant sends on WhatsApp: opens on any phone, no table session needed. */}
+        <Route path="/bill/:orderId" element={<BillPage />} />
+
         {userRoutes}
         {restaurantRoutes}
         {adminRoutes}

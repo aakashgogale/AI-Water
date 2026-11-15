@@ -5,6 +5,7 @@ import { TERMINAL_ORDER_STATUSES, userApiService } from '../services/userApiServ
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { BottomNav } from '../components/BottomNav';
 import { Button } from '@/shared/components/Button';
+import { WhatsAppIcon } from '@/shared/components/WhatsAppIcon';
 import { Badge } from '@/shared/components/Badge';
 import { Modal } from '@/shared/components/Modal';
 import { UpiPay } from '../components/UpiPay';
@@ -311,6 +312,15 @@ export function OrdersPage() {
             </p>
             <Button variant="primary" size="full" className="rounded-full" leftIcon={Printer} onClick={() => window.open(userApiService.billHtmlUrl(billOrder), '_blank', 'noopener')}>
               Print bill
+            </Button>
+            <Button
+              variant="secondary"
+              size="full"
+              className="rounded-full"
+              leftIcon={WhatsAppIcon}
+              onClick={() => window.open(userApiService.billWhatsAppUrl(bill, billOrder), '_blank', 'noopener')}
+            >
+              Share on WhatsApp
             </Button>
           </div>
         )}

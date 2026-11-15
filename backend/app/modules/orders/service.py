@@ -5,7 +5,6 @@ import secrets
 import uuid
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
-from app.modules.cafes.models import PaymentMode
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.models import Cart
 from app.modules.cart.pricing import orderable_problem, price_line
@@ -104,8 +103,10 @@ class OrderService:
         authoritative_subtotal = sum(s.line_total_paise for s in item_snapshots)
 
         # 4. Payment mode decides whether the kitchen waits for payment
-        payment_mode = cafe.get("payment_mode", PaymentMode.PAY_NOW.value) if cafe else PaymentMode.PAY_NOW.value
-        if payment_mode == PaymentMode.PAY_NOW.value:
+        from app.modules.money.service import pay_first_active
+        from app.modules.platform.service import get_platform_settings
+
+        if cafe and pay_first_active(cafe, await get_platform_settings(self.order_repo.db)):
             initial_order_status = OrderStatus.AWAITING_PAYMENT
             payment_method = PaymentMethod.MANUAL_UPI.value
         else:

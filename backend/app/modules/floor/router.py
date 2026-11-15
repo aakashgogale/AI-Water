@@ -1,11 +1,14 @@
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends
+from bson import ObjectId
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
+from app.modules.bills.share import build_bill_share
+from app.modules.cafes.repository import CafeRepository
 from app.modules.floor import service
 from app.modules.platform.service import audit
 from app.modules.realtime.event_bus import EventBus
@@ -22,6 +25,30 @@ def _actor(user: StaffUserResponse):
 async def get_table_bill(number: str, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     """Everything the table has ordered and not finished, as one bill, with each dish's share."""
     return await service.table_bill(db, current_user.cafe_id, number)
+
+
+@router.get("/tables/{number}/bill/share")
+async def share_table_bill(number: str, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """The table's open bill as a WhatsApp message (and the guest's number), for the WhatsApp button."""
+    table = await service.get_table(db, current_user.cafe_id, number)
+    orders = await service.open_orders(db, current_user.cafe_id, number)
+    if not orders:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Table {table['number']} has no open orders to bill.")
+    cafe = await CafeRepository(db).get_by_id(current_user.cafe_id)
+    return await build_bill_share(db, cafe or {}, orders, str(table["number"]))
+
+
+@router.get("/orders/{order_id}/bill/share")
+async def share_order_bill(order_id: str, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """One order's bill as a WhatsApp message (and the guest's number)."""
+    order = await db.orders.find_one({"_id": ObjectId(order_id), "cafe_id": current_user.cafe_id}) if ObjectId.is_valid(order_id) else None
+    if not order:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
+    if order.get("order_status") in ("cancelled", "expired"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No bill is available for a cancelled or expired order")
+    cafe = await CafeRepository(db).get_by_id(current_user.cafe_id)
+    at_table = order.get("order_type") not in ("takeaway", "phone")
+    return await build_bill_share(db, cafe or {}, [order], str(order.get("table_number") or "") if at_table else None)
 
 
 class MoveRequest(BaseModel):

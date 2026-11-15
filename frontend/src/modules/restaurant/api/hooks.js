@@ -789,6 +789,27 @@ export function useResetStaffPassword() {
 // ------------------------------------------------------------------ Bills
 
 /** Opens the printable bill. The window opens synchronously so popup blockers allow it. */
+/**
+ * Opens WhatsApp on the guest's number with the bill written out (items, total, UPI ID and a link to the full
+ * bill), ready to send. The server writes it: the link carries the order's private token. The tab opens first,
+ * inside the tap, so pop-up blockers let it through.
+ */
+export async function shareBillOnWhatsApp({ orderId, tableNumber }) {
+  const win = window.open('', '_blank');
+  try {
+    const share = await panelFetch(
+      orderId ? `/v1/floor/orders/${orderId}/bill/share` : `/v1/floor/tables/${encodeURIComponent(tableNumber)}/bill/share`
+    );
+    const url = `https://wa.me/${share.phone || ''}?text=${encodeURIComponent(share.text)}`;
+    if (win) win.location.href = url;
+    else window.location.href = url;
+    return share;
+  } catch (err) {
+    win?.close();
+    throw err;
+  }
+}
+
 export async function printBill(orderId) {
   const win = window.open('', '_blank', 'width=420,height=720');
   try {

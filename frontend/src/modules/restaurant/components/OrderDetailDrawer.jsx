@@ -8,6 +8,7 @@ import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
 import { errorMessage } from '../api/client';
 import { printBill, useMarkPaid, useOrder, useTransitionOrder, useVerifyPayment } from '../api/hooks';
+import { WhatsAppBillButton } from './WhatsAppBillButton';
 import {
   CANCELLABLE,
   NEXT_STEP,
@@ -326,6 +327,7 @@ function OrderActions({ order, onDone }) {
           </Button>
         )}
         <div className="ml-auto flex gap-2">
+          {canPrint && <WhatsAppBillButton orderId={order.id} size="md" />}
           {canPrint && (
             <Button onClick={() => printBill(order.id).catch((e) => toast(errorMessage(e), 'danger'))}>
               <Printer /> Print bill

@@ -42,6 +42,17 @@ def online_payments_ready(cafe: Dict[str, Any], platform: Dict[str, Any]) -> boo
     return effective_model(cafe, platform) == "commission" and route_ready(cafe) and get_provider() is not None
 
 
+def pay_first_active(cafe: Dict[str, Any], platform: Dict[str, Any]) -> bool:
+    """
+    Whether the kitchen waits for payment. "Pay first" (pay_now, the default) only holds while a diner has a way
+    to pay straight away: online through the platform, or the restaurant's own UPI ID. Without either, orders go
+    to the kitchen and are paid after the meal rather than waiting for a payment nobody can make.
+    """
+    if (cafe.get("payment_mode") or "pay_now") != "pay_now":
+        return False
+    return online_payments_ready(cafe, platform) or bool((cafe.get("upi_id") or "").strip())
+
+
 async def model_for(db, cafe: Dict[str, Any]) -> str:
     return effective_model(cafe, await get_platform_settings(db))
 

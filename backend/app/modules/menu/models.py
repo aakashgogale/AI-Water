@@ -70,10 +70,13 @@ class MenuItemBase(BaseModel):
     stock: Optional[int] = Field(default=None, ge=0, le=100_000)
     stock_low_at: int = Field(default=3, ge=0, le=10_000)
     stock_daily: Optional[int] = Field(default=None, ge=0, le=100_000)  # refill to this every morning
+    # Today's special: the IST day (YYYY-MM-DD) it is the special, set by the server, so it ends at midnight.
+    special_on: Optional[str] = Field(default=None, max_length=10)
+    special_note: str = Field(default="", max_length=60)  # e.g. "Chef's pick" or "Only till 4 pm"
 
 
 class MenuItemCreate(MenuItemBase):
-    pass
+    special_today: Optional[bool] = None  # the panel's switch; turned into special_on
 
 
 class MenuItemUpdate(BaseModel):
@@ -94,10 +97,13 @@ class MenuItemUpdate(BaseModel):
     stock: Optional[int] = Field(default=None, ge=0, le=100_000)
     stock_low_at: Optional[int] = Field(default=None, ge=0, le=10_000)
     stock_daily: Optional[int] = Field(default=None, ge=0, le=100_000)
+    special_today: Optional[bool] = None  # on: special for today (IST); off: not a special
+    special_note: Optional[str] = Field(default=None, max_length=60)
 
 
 class MenuItemResponse(MenuItemBase):
     id: str
+    special_today: bool = False
     cafe_id: str
     created_at: datetime
     updated_at: datetime

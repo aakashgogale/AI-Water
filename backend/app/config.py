@@ -1,4 +1,5 @@
 from typing import Any, List, Optional, Tuple
+from urllib.parse import urlsplit
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -169,7 +170,22 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> List[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        """
+        Browser origins allowed to call the API. Each entry is reduced to scheme://host[:port], because browsers
+        send exactly that: "https://app.example.com/" (trailing slash) would otherwise never match and every
+        request from the site would fail CORS. When origins are listed, the app's own origin (PUBLIC_APP_URL,
+        where the table QR codes point) is always included, so the live app can never be locked out of its API.
+        """
+        origins: List[str] = []
+        for raw in self.CORS_ORIGINS.split(","):
+            origin = _origin(raw)
+            if origin and origin not in origins:
+                origins.append(origin)
+        if origins and "*" not in origins:
+            app_origin = _origin(self.PUBLIC_APP_URL)
+            if app_origin and app_origin not in origins:
+                origins.append(app_origin)
+        return origins
 
     @model_validator(mode="after")
     def enforce_production_safety(self) -> "Settings":
@@ -185,6 +201,17 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError("Unsafe production configuration: " + "; ".join(problems))
         return self
+
+
+def _origin(value: Optional[str]) -> str:
+    """'https://App.Example.com/path/' -> 'https://app.example.com'; '*' stays '*'; blanks become ''."""
+    value = (value or "").strip()
+    if not value or value == "*":
+        return value
+    parts = urlsplit(value)
+    if parts.scheme and parts.netloc:
+        return f"{parts.scheme.lower()}://{parts.netloc.lower()}"
+    return value.rstrip("/")
 
 
 settings = Settings()

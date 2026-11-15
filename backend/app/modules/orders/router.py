@@ -47,7 +47,7 @@ from app.modules.menu.stock import StockError, give_back, reserve_stock
 from app.modules.admin.analytics import prep_minutes
 from app.timeutil import as_utc
 
-from app.modules.money.service import gateway_checkout, online_payments_ready  # noqa: E402
+from app.modules.money.service import gateway_checkout, online_payments_ready, pay_first_active  # noqa: E402
 from app.modules.platform.service import get_platform_settings  # noqa: E402
 
 router = APIRouter(prefix="/v1", tags=["Orders & Kanban"])
@@ -460,6 +460,14 @@ async def create_public_table_order(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Online payment is not available here. Please pay at the counter.")
     if method == "manual_upi" and online_payments_ready(cafe, platform):
         method = "online"  # this restaurant takes UPI through the platform, never to its own UPI ID
+    # Pay first: the order waits for payment before the kitchen sees it, so it must be paid by UPI or online now.
+    pay_first = pay_first_active(cafe, platform)
+    if pay_first and method in ("cash", "card"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This restaurant takes payment before preparing your order. Please pay by UPI.",
+        )
+    initial_status = "awaiting_payment" if pay_first else "new"
     try:
         utr = normalize_utr(data.utr)
     except ValueError as e:
@@ -542,7 +550,7 @@ async def create_public_table_order(
         "public_token": secrets.token_urlsafe(18),
         "source": "ai_waiter" if cart.ai_assisted else "public_qr",
         "visitor_id": data.visitor_id,
-        "order_status": "new",
+        "order_status": initial_status,
         "payment_status": payment_status,
         "payment_method": method,
         "items": snapshots,
@@ -558,11 +566,12 @@ async def create_public_table_order(
         "staff_called": False,
         "payments": payments,
         "status_history": [{
-            "status": "order:new",
+            "status": f"order:{initial_status}",
             "actor_type": "customer",
             "actor_name": guest,
             "timestamp": now,
-            "notes": f"Ordered from the table QR · pays by {METHOD_LABELS.get(method, method)}",
+            "notes": f"Ordered from the table QR · pays by {METHOD_LABELS.get(method, method)}"
+                     + (" · kitchen starts once paid" if pay_first else ""),
         }],
         "created_at": now,
         "updated_at": now,
@@ -602,7 +611,7 @@ async def create_public_table_order(
         "order_id": str(order_id),
         "table_number": order_doc["table_number"],
         "total_paise": order_doc["total_paise"],
-        "order_status": "new",
+        "order_status": initial_status,
         "payment_status": payment_status,
         "customer_name": guest,
         "session_id": order_doc["session_id"],
@@ -622,7 +631,7 @@ async def create_public_table_order(
         try:
             payload["gateway"] = await gateway_checkout(db, order_doc, cafe)
         except ValueError as e:
-            # The order is in the kitchen already; the diner can retry the payment or pay at the counter.
+            # The diner can retry the payment from Your Orders (or, on pay after, pay at the counter).
             payload["gatewayError"] = str(e)
     return payload
 

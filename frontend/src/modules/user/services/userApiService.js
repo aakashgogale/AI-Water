@@ -345,6 +345,9 @@ function mapItem(it) {
     foodType: it.foodType || (it.isVeg === false ? 'non-veg' : 'veg'),
     isVeg: it.foodType ? it.foodType === 'veg' : it.isVeg !== false,
     isPopular: Boolean(it.isPopular),
+    // Marked by the restaurant as today's special (it ends at midnight on its own), with an optional note.
+    isSpecialToday: Boolean(it.isSpecialToday),
+    specialNote: it.specialNote || '',
     isAvailable: it.is_available !== false,
     // Set only when the restaurant counts this dish and few are left ("Only 2 left").
     stockLeft: it.stock_left ?? null,
@@ -375,7 +378,7 @@ export function mapPublicMenu(data) {
     cafeName: data.cafe_name,
     tagline: data.tagline || '',
     storefront: mapStorefront(data.storefront),
-    payments: { upi: data.payments?.upi !== false, online: data.payments?.online === true },
+    payments: { upi: data.payments?.upi !== false, online: data.payments?.online === true, payFirst: data.payments?.pay_first === true },
     charges: {
       gstPercent: Number(data.charges?.gst_percent) || 0,
       serviceChargePercent: Number(data.charges?.service_charge_percent) || 0,
@@ -846,6 +849,31 @@ export const userApiService = {
     url.searchParams.set('token', order.trackingToken);
     url.searchParams.set('format', 'html');
     return url.toString();
+  },
+
+  /** This order's bill page on the diner app (/bill/<order>?token=…): opens on any phone, the token is the key. */
+  billShareUrl(order) {
+    const url = new URL(`/bill/${order.id}`, window.location.origin);
+    url.searchParams.set('token', order.trackingToken);
+    return url.toString();
+  },
+
+  /** WhatsApp with the bill written out and its link, for the guest to send on (to split it, or keep it). */
+  billWhatsAppUrl(bill, order) {
+    const rupees = (v) => `₹${Number(v || 0).toFixed(2).replace(/\.00$/, '')}`;
+    const lines = [
+      `*${bill.cafe_name}*${bill.table_number ? ` · Table ${bill.table_number}` : ''}`,
+      `Bill ${bill.bill_number}`,
+      '',
+      ...bill.items.map((i) => `${i.name} x${i.quantity}  ${rupees(i.line_total)}`),
+      '',
+      ...(bill.discount > 0 ? [`Discount  -${rupees(bill.discount)}`] : []),
+      ...(bill.tax > 0 ? [`Taxes  ${rupees(bill.tax)}`] : []),
+      `*Total  ${rupees(bill.total)}*`,
+      '',
+      `Full bill: ${this.billShareUrl(order)}`,
+    ];
+    return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
   },
 
   async callStaff({ cafeSlug, tableNumber, reason, notes } = {}) {

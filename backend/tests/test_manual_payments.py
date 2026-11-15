@@ -18,7 +18,8 @@ async def test_manual_upi_submission_and_staff_approval(async_db, cafe_a_id):
     order_repo = OrderRepository(async_db)
 
     # Pay-now cafe
-    await cafe_repo.create({"_id": cafe_a_id, "name": "UPI Cafe", "payment_mode": PaymentMode.PAY_NOW.value})
+    # Pay first needs a way to pay now (a UPI ID here); without one orders go straight to the kitchen.
+    await cafe_repo.create({"_id": cafe_a_id, "name": "UPI Cafe", "payment_mode": PaymentMode.PAY_NOW.value, "upi_id": "upicafe@okaxis"})
     item_id = await menu_repo.create_item(cafe_a_id, {"name": "Cappuccino", "price_paise": 20000, "is_available": True})
 
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)
@@ -68,7 +69,7 @@ async def test_manual_upi_staff_rejection_allows_retry(async_db, cafe_a_id):
     cart_repo = CartRepository(async_db)
     order_repo = OrderRepository(async_db)
 
-    await cafe_repo.create({"_id": cafe_a_id, "name": "UPI Cafe 2", "payment_mode": PaymentMode.PAY_NOW.value})
+    await cafe_repo.create({"_id": cafe_a_id, "name": "UPI Cafe 2", "payment_mode": PaymentMode.PAY_NOW.value, "upi_id": "upicafe@okaxis"})
     item_id = await menu_repo.create_item(cafe_a_id, {"name": "Latte", "price_paise": 22000, "is_available": True})
 
     cart_service = CartService(cart_repo, menu_repo, deal_repo, cafe_repo)

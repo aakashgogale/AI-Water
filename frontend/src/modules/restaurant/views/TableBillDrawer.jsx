@@ -6,6 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { useClearTable, useSettleTable, useTableBill } from '../api/hooks';
 import { Badge, Button, Callout, Drawer, Input, OrderStatusBadge, Segmented, Skeleton } from '../components/ui';
+import { WhatsAppBillButton } from '../components/WhatsAppBillButton';
 
 const METHODS = [
   { value: 'cash', label: 'Cash', icon: Banknote },
@@ -106,6 +107,7 @@ export function TableBillDrawer({ number, onClose }) {
         ) : due > 0 ? (
           <>
             <span className={cn('mr-auto text-[13px]', problem ? 'text-tone-amber-fg' : 'text-text-muted')}>{problem || 'Adds up to the bill'}</span>
+            <WhatsAppBillButton tableNumber={number} size="md" />
             <Button variant="primary" loading={settle.isPending} disabled={Boolean(problem) || bill?.waiting_verification?.length > 0} onClick={record}>
               Record {formatCurrency(sum)}
             </Button>

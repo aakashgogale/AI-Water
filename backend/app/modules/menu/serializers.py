@@ -1,6 +1,6 @@
 from typing import Any, Dict
 from app.modules.menu.models import AllergenInfo
-from app.modules.menu.stock import is_low, is_sold_out, stock_left
+from app.modules.menu.stock import is_low, is_sold_out, stock_left, today_ist
 
 
 def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
@@ -28,7 +28,14 @@ def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     item.setdefault("is_available", True)
     item.setdefault("is_promoted", False)
     item.setdefault("status", "published")
+    item["special_note"] = item.get("special_note") or ""
+    item["special_today"] = is_special_today(item)
     return item
+
+
+def is_special_today(item: Dict[str, Any]) -> bool:
+    """Marked as today's special for the current IST day (yesterday's mark has lapsed on its own)."""
+    return bool(item.get("special_on")) and item.get("special_on") == today_ist()
 
 
 NON_VEG_TAGS = {"non-veg", "non_veg", "nonveg", "non veg"}
@@ -54,6 +61,9 @@ def normalize_public_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     item["foodType"] = food_type(item)
     item["isVeg"] = item["foodType"] == "veg"
     item["isPopular"] = bool(item.get("is_promoted"))
+    item["isSpecialToday"] = item["special_today"]
+    item["specialNote"] = item["special_note"] if item["special_today"] else ""
+    item.pop("special_on", None)
     # Ran out: shown to guests exactly like a dish switched off. Low: "Only 2 left".
     if is_sold_out(item):
         item["is_available"] = False
