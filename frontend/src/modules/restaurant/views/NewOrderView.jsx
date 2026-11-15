@@ -10,7 +10,6 @@ import {
   Minus,
   Phone,
   Plus,
-  Printer,
   Search,
   ShoppingBag,
   Smartphone,
@@ -22,7 +21,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { posQuoteRequest, printBill, useCreateStaffOrder, useFullMenu, useTables } from '../api/hooks';
+import { posQuoteRequest, useCreateStaffOrder, useFullMenu, useTables } from '../api/hooks';
+import { PrintBillButton } from '../components/PrintBillButton';
 import { errorMessage } from '../api/client';
 import { orderNo, orderPlace } from '../lib/order-flow';
 import { useToast } from '@/shared/ui/toast';
@@ -642,9 +642,7 @@ function Placed({ placed, onNew, onBoard, toast }) {
           <Plus /> New order
         </Button>
         <div className="grid grid-cols-2 gap-2">
-          <Button onClick={() => printBill(order.id).catch((e) => toast(errorMessage(e), 'danger'))}>
-            <Printer /> Print bill
-          </Button>
+          <PrintBillButton orderId={order.id} />
           <Button onClick={onBoard}>
             <Wallet /> Live orders
           </Button>

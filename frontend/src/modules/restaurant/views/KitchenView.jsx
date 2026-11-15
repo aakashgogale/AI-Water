@@ -4,12 +4,12 @@ import * as React from 'react';
 import { ChefHat, Maximize2, Minimize2, Printer, Volume2, VolumeX } from 'lucide-react';
 import { isKotAutoPrint, setKotAutoPrint } from '../lib/kot';
 import { cn } from '@/shared/lib/cn';
-import { useBoard } from '../api/hooks';
+import { useBoard, useKotPrinting } from '../api/hooks';
 import { OrderCard, useNow } from '../components/OrderCard';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
 import { isSoundEnabled, playAlert, setSoundEnabled, unlockAudio } from '../lib/alerts';
-import { Badge, Button, Dot, EmptyState, PageHeader, Skeleton } from '../components/ui';
+import { Badge, Button, ButtonLink, Dot, EmptyState, PageHeader, Skeleton } from '../components/ui';
 
 const KDS_COLUMNS = [
   { status: 'new', title: 'New', tone: 'blue', empty: 'No new tickets' },
@@ -51,6 +51,7 @@ export function KitchenView() {
 
   // Per device, like the sound: usually only the kitchen's own screen is next to the KOT printer.
   const [autoKot, setAutoKot] = React.useState(() => isKotAutoPrint());
+  const kotPrinting = useKotPrinting();
   const toggleAutoKot = () => {
     setKotAutoPrint(!autoKot);
     setAutoKot(!autoKot);
@@ -92,6 +93,11 @@ export function KitchenView() {
               {sound ? <Volume2 /> : <VolumeX />}
               {sound ? 'Sound on' : 'Muted'}
             </Button>
+            {kotPrinting.ready && kotPrinting.autoPrint ? (
+              <ButtonLink to="/restaurant/printers" title="KOTs print on the kitchen printer by themselves. Change it on the Printers page.">
+                <Printer /> KOT printer on
+              </ButtonLink>
+            ) : (
             <Button
               onClick={toggleAutoKot}
               aria-pressed={autoKot}
@@ -101,6 +107,7 @@ export function KitchenView() {
               <Printer />
               {autoKot ? 'Auto KOT on' : 'Auto KOT off'}
             </Button>
+            )}
             <Button variant="primary" onClick={toggleFullscreen}>
               {isFullscreen ? <Minimize2 /> : <Maximize2 />}
               {isFullscreen ? 'Exit full screen' : 'Full screen'}

@@ -7,6 +7,7 @@ from app.modules.auth_tenancy.repository import TenantRepository
 from app.modules.cafes.repository import CafeRepository
 from app.modules.orders.place import place_label
 from app.modules.orders.repository import OrderRepository
+from app.modules.orders.totals import compute_totals
 
 
 class BillService(TenantRepository):
@@ -51,26 +52,25 @@ class BillService(TenantRepository):
             raise ValueError("Cafe not found")
 
         bill_number = await self._get_next_bill_number(cafe_id)
-        tax_config = cafe.get("tax_config", {})
+        tax_config = cafe.get("tax_config") or {}
+        subtotal = int(order.get("subtotal_paise") or 0)
+        discount = int(order.get("discount_paise") or 0)
+        taxable_amount = max(0, subtotal - discount)
 
-        taxable_amount = max(0, order["subtotal_paise"] - order.get("discount_paise", 0))
-
-        # Tax calculations
-        cgst_paise = 0
-        sgst_paise = 0
-        if tax_config.get("gst_enabled"):
-            total_gst_percent = tax_config.get("gst_rate_percent", 5.0)
-            half_percent = total_gst_percent / 2.0
-            cgst_paise = int((taxable_amount * half_percent) / 100)
-            sgst_paise = int((taxable_amount * half_percent) / 100)
-
-        sc_paise = 0
-        if tax_config.get("service_charge_percent", 0.0) > 0:
-            sc_rate = tax_config.get("service_charge_percent", 0.0)
-            sc_paise = int((taxable_amount * sc_rate) / 100)
-
-        total_tax_paise = cgst_paise + sgst_paise + sc_paise
-        final_total = taxable_amount + total_tax_paise
+        # The bill shows what the order charged. Only orders saved before tax was stored on them are priced again,
+        # with the same function that prices carts and orders.
+        if "tax_paise" in order and "total_paise" in order:
+            gst_paise = int(order.get("tax_paise") or 0)
+            sc_paise = int(order.get("service_charge_paise") or 0)
+            final_total = int(order["total_paise"])
+        else:
+            totals = compute_totals(cafe, subtotal, discount)
+            gst_paise, sc_paise, final_total = totals["tax_paise"], totals["service_charge_paise"], totals["total_paise"]
+        cgst_paise = gst_paise // 2
+        sgst_paise = gst_paise - cgst_paise  # an odd paisa goes to SGST so the halves always add up
+        gst_rate = float(tax_config.get("gst_rate_percent") or 0) if gst_paise else 0.0
+        sc_rate = float(tax_config.get("service_charge_percent") or 0) if sc_paise else 0.0
+        total_tax_paise = gst_paise + sc_paise
 
         now = datetime.now(timezone.utc)
         bill_doc: Dict[str, Any] = {
@@ -85,11 +85,12 @@ class BillService(TenantRepository):
             "discount_paise": order.get("discount_paise", 0),
             "tax_breakdown": {
                 "taxable_amount_paise": taxable_amount,
-                "cgst_percent": 2.5,
+                "gst_rate_percent": gst_rate,
+                "cgst_percent": gst_rate / 2,
                 "cgst_paise": cgst_paise,
-                "sgst_percent": 2.5,
+                "sgst_percent": gst_rate / 2,
                 "sgst_paise": sgst_paise,
-                "service_charge_percent": tax_config.get("service_charge_percent", 0.0),
+                "service_charge_percent": sc_rate,
                 "service_charge_paise": sc_paise,
                 "total_tax_paise": total_tax_paise,
             },
