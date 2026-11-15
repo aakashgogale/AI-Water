@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { Utensils, AlertCircle } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { TableCard } from '../components/TableCard';
@@ -32,10 +32,7 @@ export function WelcomeTablePage() {
 
   // Resolve the cafe and table from the link against the server instead of trusting the URL.
   useEffect(() => {
-    if (!slug) {
-      setLink({ status: 'invalid', info: null, message: INVALID_LINK_MESSAGE });
-      return undefined;
-    }
+    if (!slug) return undefined; // no restaurant: the page redirects away below
     let active = true;
     setLink({ status: 'loading', info: null, message: '' });
     userApiService
@@ -106,6 +103,10 @@ export function WelcomeTablePage() {
   const storefront = session.isPreview
     ? session.storefront
     : link.info?.storefront || (slug === session.cafeId ? session.storefront : null);
+
+  // Neither a scanned restaurant link nor a table session on this phone: this visit didn't come through a
+  // restaurant's QR, so there is no diner page to show.
+  if (!slug) return <Navigate to="/" replace />;
 
   return (
     <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">

@@ -292,18 +292,18 @@ const QR_CORNERS = [
   'bottom-0 right-0 rounded-br-xl border-b-2 border-r-2',
 ];
 
-/** The table QR diners scan; it opens HelloTable's diner page. */
+/** Drawn like a table QR; it opens restaurant sign-up, so an owner can carry on from their phone. */
 function QrCard() {
   const [qr, setQr] = React.useState('');
   React.useEffect(() => {
-    const target = typeof window !== 'undefined' ? `${window.location.origin}/user/welcome` : PRODUCT_URL;
+    const target = typeof window !== 'undefined' ? `${window.location.origin}/restaurant/register` : PRODUCT_URL;
     QRCode.toDataURL(target, { width: 220, margin: 0, errorCorrectionLevel: 'M' })
       .then(setQr)
       .catch(() => setQr(''));
   }, []);
   return (
     <div className="w-[112px] rotate-[4deg] rounded-[22px] bg-white p-2.5 text-center shadow-[0_24px_44px_-18px_rgba(70,40,10,0.55)] ring-1 ring-black/5 2xl:w-[124px]">
-      <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Scan to order</p>
+      <p className="text-[8.5px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Scan to sign up</p>
       <div className="relative mt-2 p-1.5">
         <div className="aspect-square w-full">{qr && <img src={qr} alt="" className="size-full" />}</div>
         {QR_CORNERS.map((c) => (
@@ -313,7 +313,7 @@ function QrCard() {
       <div className="mt-2 flex justify-center text-black">
         <HelloTableLogo className="h-[11px]" />
       </div>
-      <p className="mt-0.5 text-[8px] font-medium text-zinc-500">Table 4</p>
+      <p className="mt-0.5 text-[8px] font-medium text-zinc-500">on your phone</p>
     </div>
   );
 }

@@ -22,16 +22,17 @@ export function AppRoutes() {
   return (
     <Suspense fallback={<RouteLoader />}>
       <Routes>
-        {/* Root Redirects directly into User Module Welcome / Table Info Screen */}
-        <Route path="/" element={<Navigate to="/user/welcome" replace />} />
+        {/* Diners only ever arrive through a restaurant's table QR (/user/welcome?cafe=…&table=…), so the bare
+            domain belongs to restaurants: it opens the restaurant sign-in. */}
+        <Route path="/" element={<Navigate to="/restaurant/login" replace />} />
 
         {/* 3 Isolated Architectural Modules */}
         {userRoutes}
         {restaurantRoutes}
         {adminRoutes}
 
-        {/* Catch-all 404 Route */}
-        <Route path="*" element={<Navigate to="/user/welcome" replace />} />
+        {/* Unknown URLs go to the root rather than to a diner page with no restaurant behind it. */}
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Suspense>
   );

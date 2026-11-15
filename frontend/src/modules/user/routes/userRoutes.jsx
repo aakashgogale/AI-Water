@@ -3,6 +3,7 @@ import { PrivacyPage } from '../pages/PrivacyPage';
 import { Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useLenis } from '@/core/providers/SmoothScrollProvider';
 import { SessionEndedNotice } from '../components/SessionEndedNotice';
+import { useUserSession } from '../context/UserSessionContext';
 
 const pages = {
   welcome: () => import('../pages/WelcomeTablePage'),
@@ -55,17 +56,29 @@ function DinerShell() {
   );
 }
 
+/**
+ * The diner pages only make sense inside a restaurant: a table QR scan (via /user/welcome) sets it. Without one
+ * the visitor did not come from a restaurant, so they leave the diner area instead of seeing empty pages.
+ */
+function RequireRestaurant() {
+  const { session } = useUserSession();
+  return session.cafeId ? <Outlet /> : <Navigate to="/" replace />;
+}
+
 export const userRoutes = (
   <Route path="user" element={<DinerShell />}>
     <Route index element={<Navigate to="/user/welcome" replace />} />
+    {/* The QR landing: it checks the restaurant in the link itself (and leaves if there is none). */}
     <Route path="welcome" element={<WelcomeTablePage />} />
-    <Route path="home" element={<MenuHomePage />} />
-    <Route path="menu" element={<MenuCategoriesPage />} />
-    <Route path="cart" element={<CartPage />} />
-    <Route path="orders" element={<OrdersPage />} />
     <Route path="privacy" element={<PrivacyPage />} />
-    <Route path="ai-waiter" element={<AiWaiterPage />} />
-    <Route path="profile" element={<ProfilePage />} />
+    <Route element={<RequireRestaurant />}>
+      <Route path="home" element={<MenuHomePage />} />
+      <Route path="menu" element={<MenuCategoriesPage />} />
+      <Route path="cart" element={<CartPage />} />
+      <Route path="orders" element={<OrdersPage />} />
+      <Route path="ai-waiter" element={<AiWaiterPage />} />
+      <Route path="profile" element={<ProfilePage />} />
+    </Route>
     {/* Loaded only inside the restaurant panel's Storefront preview iframe. */}
     <Route path="preview" element={<StorefrontPreviewPage />} />
   </Route>
