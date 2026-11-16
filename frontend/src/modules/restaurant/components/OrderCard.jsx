@@ -6,7 +6,7 @@ import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { minutesSince } from '@/shared/lib/formatTime';
 import { useToast } from '@/shared/ui/toast';
-import { useCafe, useTransitionOrder } from '../api/hooks';
+import { useCafe, useKotPrinting, useReprintKot, useTransitionOrder } from '../api/hooks';
 import { isKotAutoPrint, printKot } from '../lib/kot';
 import { AGE_LATE_MIN, AGE_WARN_MIN, ORDER_TYPE_META, isCounterOrder, latestPayment, needsVerification, orderNo, orderPlace } from '../lib/order-flow';
 import { Button, IconButton, PaymentStatusBadge } from './ui';
@@ -31,20 +31,33 @@ export function OrderNote({ note, large = false, className }) {
   );
 }
 
-/** Print an order's KOT, reporting a blocked pop-up instead of failing silently. */
+/**
+ * Print an order's KOT. With a KOT printer set up (Printers page) it goes through the print device;
+ * without one, the browser slip opens, reporting a blocked pop-up instead of failing silently.
+ * `kot.onAccept(order)` is for the moment an order is accepted, so a KOT is never printed twice.
+ */
 export function usePrintKot() {
   const { toast } = useToast();
   const { data: cafe } = useCafe();
-  return React.useCallback(
-    (order) => {
+  const { ready, autoPrint } = useKotPrinting();
+  const { mutate: serverPrint } = useReprintKot();
+  return React.useMemo(() => {
+    const print = (order) => {
+      if (ready) return serverPrint(order.id);
       try {
         printKot(order, { cafeName: cafe?.name });
       } catch (err) {
         toast(err.message, 'danger');
       }
-    },
-    [cafe?.name, toast]
-  );
+    };
+    // With a printer and automatic printing on, the server prints it by itself; otherwise this device's
+    // "Auto-print KOT" switch decides.
+    print.onAccept = (order) => {
+      if (ready && autoPrint) return;
+      if (isKotAutoPrint()) print(order);
+    };
+    return print;
+  }, [ready, autoPrint, serverPrint, cafe?.name, toast]);
 }
 
 /** Re-renders every 30s so ticket ages stay current without refetching. */
@@ -90,8 +103,8 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
 
   const runAction = () => {
     if (action.kind === 'open') return onOpen(order.id);
-    // Accepting sends the ticket to the kitchen: with auto-print on, its KOT prints in the same tap.
-    if (action.to === 'preparing' && isKotAutoPrint()) kot(order);
+    // Accepting sends the ticket to the kitchen: its KOT prints in the same tap (usePrintKot picks the printer).
+    if (action.to === 'preparing') kot.onAccept(order);
     return transition.mutate({ orderId: order.id, to: action.to });
   };
 

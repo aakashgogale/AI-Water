@@ -29,6 +29,7 @@ import {
   Search,
   Send,
   Settings,
+  Printer,
   Eye,
   Gem,
   LifeBuoy,
@@ -142,6 +143,7 @@ const NAV = [
     items: [
       { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
       { href: '/restaurant/settings', label: 'Settings', icon: Settings, ownerOnly: true },
+      { href: '/restaurant/printers', label: 'Printers', icon: Printer },
       { href: '/restaurant/billing', label: 'Plan & payouts', icon: Gem, ownerOnly: true },
       {
         label: 'Help & support',

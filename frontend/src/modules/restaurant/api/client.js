@@ -217,6 +217,7 @@ export async function panelFetch(path, opts = {}) {
   }
 
   if (opts.asText) return await res.text();
+  if (opts.asBlob) return await res.blob();
   if (res.status === 204) return undefined;
   return await res.json();
 }

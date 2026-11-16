@@ -93,6 +93,7 @@ export function PanelRealtimeProvider({ children }) {
         qc.invalidateQueries({ queryKey: panelKeys.overview });
         qc.invalidateQueries({ queryKey: panelKeys.tablesLive });
       }
+      if (type === 'print.failed' || type === 'print.job') qc.invalidateQueries({ queryKey: panelKeys.printing });
       if (type === 'day.closed') qc.invalidateQueries({ queryKey: panelKeys.dayCloseAll });
       if (type === 'menu.stock') {
         qc.invalidateQueries({ queryKey: panelKeys.stock });
@@ -136,6 +137,9 @@ export function PanelRealtimeProvider({ children }) {
         alert('complaint', `${table} is unhappy`, `Rated ${data?.rating}★${who}`, 'danger');
       } else if (type === 'feedback.created' && data?.rating >= 4) {
         toast(`${table} rated their meal ${data.rating}★`, 'success', 4000);
+      } else if (type === 'print.failed') {
+        const what = data?.kot_no ? `KOT #${data.kot_no}` : 'A ticket';
+        alert('call', `${what} didn't print`, `${data?.place ?? ''} on ${data?.printer ?? 'the printer'}: ${data?.error ?? 'printer error'}`.trim(), 'danger');
       } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
         toast(`${table}: unpaid order expired`, 'default', 5000);
       }

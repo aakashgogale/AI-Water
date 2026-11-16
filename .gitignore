@@ -13,8 +13,11 @@ backend/uploads/
 
 
 config.bat
+tools/out/*
+!tools/out/.gitkeep
 
 # Secrets: never commit (each machine and server keeps its own)
 .env
+.env.local
 backend/.env
 frontend/.env.local

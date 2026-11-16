@@ -5,9 +5,10 @@ from pydantic import BaseModel
 
 class BillTaxBreakdown(BaseModel):
     taxable_amount_paise: int
-    cgst_percent: float = 2.5
+    gst_rate_percent: float = 0.0
+    cgst_percent: float = 0.0
     cgst_paise: int = 0
-    sgst_percent: float = 2.5
+    sgst_percent: float = 0.0
     sgst_paise: int = 0
     service_charge_percent: float = 0.0
     service_charge_paise: int = 0

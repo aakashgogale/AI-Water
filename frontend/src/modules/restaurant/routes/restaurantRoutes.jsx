@@ -24,6 +24,7 @@ import { MenuHealthView } from '../views/MenuHealthView';
 import { NewOrderView } from '../views/NewOrderView';
 import { StockView } from '../views/StockView';
 import { SettingsView } from '../views/SettingsView';
+import { PrintersView } from '../views/PrintersView';
 import { BillingView } from '../views/BillingView';
 import { SupportView, ViewAsEntry } from '../views/SupportView';
 import { UpdatesView } from '../views/UpdatesView';
@@ -88,6 +89,7 @@ export const restaurantRoutes = (
       <Route path="daily-report" element={<PlanGate feature="whatsapp_daily_report" mode="banner"><DailyReportView /></PlanGate>} />
       <Route path="day-close" element={<DayCloseView />} />
       <Route path="settings" element={<SettingsView />} />
+      <Route path="printers" element={<PrintersView />} />
       <Route path="billing" element={<BillingView />} />
       <Route path="support" element={<SupportView />} />
       <Route path="updates" element={<UpdatesView />} />

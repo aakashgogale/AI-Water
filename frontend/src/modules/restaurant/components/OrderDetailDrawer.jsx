@@ -3,14 +3,11 @@
 import * as React from 'react';
 import { Banknote, Check, ChefHat, Copy, CreditCard, ExternalLink, Printer, Smartphone } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { useToast } from '@/shared/ui/toast';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
-import { errorMessage } from '../api/client';
-import { printBill, useMarkPaid, useOrder, useTransitionOrder, useVerifyPayment } from '../api/hooks';
+import { useKotPrinting, useMarkPaid, useOrder, usePrintJobs, useReprintKot, useTransitionOrder, useVerifyPayment } from '../api/hooks';
 import { WhatsAppBillButton } from './WhatsAppBillButton';
 import { OrderNote, usePrintKot } from './OrderCard';
-import { isKotAutoPrint } from '../lib/kot';
 import {
   CANCELLABLE,
   NEXT_STEP,
@@ -22,6 +19,7 @@ import {
   orderPlace,
 } from '../lib/order-flow';
 import { Button, Drawer, IconButton, OrderStatusBadge, PaymentStatusBadge, Skeleton, TextField } from './ui';
+import { PrintBillButton } from './PrintBillButton';
 
 export function OrderDetailDrawer({ orderId, onClose }) {
   const { data: order, isLoading } = useOrder(orderId);
@@ -260,7 +258,6 @@ function Row({ label, value }) {
 function OrderActions({ order, onDone }) {
   const transition = useTransitionOrder();
   const markPaid = useMarkPaid();
-  const { toast } = useToast();
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState('');
 
@@ -327,24 +324,16 @@ function OrderActions({ order, onDone }) {
           </Button>
         )}
         <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {inKitchen && (
-            <Button onClick={() => kot(order)}>
-              <ChefHat /> Print KOT
-            </Button>
-          )}
+          <KotButton order={order} inKitchen={inKitchen} onBrowserPrint={() => kot(order)} />
           {canPrint && <WhatsAppBillButton orderId={order.id} size="md" />}
-          {canPrint && (
-            <Button onClick={() => printBill(order.id).catch((e) => toast(errorMessage(e), 'danger'))}>
-              <Printer /> Print bill
-            </Button>
-          )}
+          {canPrint && <PrintBillButton orderId={order.id} />}
           {next && (
             <Button
               variant="primary"
               loading={transition.isPending}
               onClick={() => {
-                // Accepting sends it to the kitchen: with auto-print on, the KOT prints in the same tap.
-                if (next.to === 'preparing' && isKotAutoPrint()) kot(order);
+                // Accepting sends it to the kitchen: the KOT prints in the same tap (see usePrintKot for which printer).
+                if (next.to === 'preparing') kot.onAccept(order);
                 transition.mutate({ orderId: order.id, to: next.to });
               }}
             >
@@ -358,3 +347,36 @@ function OrderActions({ order, onDone }) {
 }
 
 export default OrderDetailDrawer;
+
+const KOT_STATUSES = ['new', 'preparing', 'ready', 'served'];
+
+/**
+ * With a KOT printer set up: "KOT #12 printed" and a button to print it again through the print device.
+ * Without one: the browser KOT slip, as before.
+ */
+function KotButton({ order, inKitchen, onBrowserPrint }) {
+  const { ready } = useKotPrinting();
+  const show = ready && KOT_STATUSES.includes(order.order_status);
+  const { data: jobs = [] } = usePrintJobs(order.id, { enabled: show });
+  const reprint = useReprintKot();
+  if (!ready) {
+    return inKitchen ? (
+      <Button onClick={onBrowserPrint}>
+        <ChefHat /> Print KOT
+      </Button>
+    ) : null;
+  }
+  if (!show) return null;
+  const kot = jobs.find((j) => j.kind === 'kot' && !j.reprint) ?? jobs.find((j) => j.kind === 'kot');
+  const label = kot?.status === 'printed' ? `KOT #${kot.kot_no} printed` : kot?.status === 'failed' ? `KOT #${kot.kot_no} didn't print` : kot ? `KOT #${kot.kot_no} printing…` : null;
+  return (
+    <div className="flex items-center gap-2">
+      {label && (
+        <span className={cn('text-xs', kot.status === 'failed' ? 'text-tone-red-fg' : 'text-text-muted')}>{label}</span>
+      )}
+      <Button loading={reprint.isPending} onClick={() => reprint.mutate(order.id)}>
+        <Printer /> {kot ? 'Reprint KOT' : 'Print KOT'}
+      </Button>
+    </div>
+  );
+}
