@@ -46,7 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { HelloTableLogo, PRODUCT_NAME } from '@/shared/brand';
+import { HelloTableLockup, PRODUCT_NAME } from '@/shared/brand';
 import { errorMessage, panelFetch, usePanelAuth } from '../api/client';
 import { useAnnouncements, useBoard, useCafe, useMarkAnnouncement, useOpenComplaints, useStaffCalls, useSupportUnread, useTables, useUpdateCafe } from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
@@ -650,7 +650,7 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
 
       {!collapsed && (
         <div className="px-5 pb-2.5 pt-1 text-text-subtle">
-          <HelloTableLogo className="block h-[11px]" />
+          <HelloTableLockup markClassName="h-[18px]" wordmarkClassName="h-[11px]" className="gap-1.5" />
         </div>
       )}
       <UserFooter collapsed={collapsed} onExpand={collapsed ? onToggleCollapse : undefined} />

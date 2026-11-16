@@ -23,8 +23,9 @@ export function usePanelScope() {
     document.documentElement.dataset.app = 'panel';
     // The panel can be installed (Add to Home Screen) and receive phone alerts; diner pages stay a plain site.
     const added = [
-      ['link', { rel: 'manifest', href: '/panel.webmanifest' }],
-      ['link', { rel: 'apple-touch-icon', href: '/panel-apple-touch-icon.png' }],
+      // ?v= makes phones and browsers pick up the cloche icons instead of the old cached "H".
+      ['link', { rel: 'manifest', href: '/panel.webmanifest?v=4' }],
+      ['link', { rel: 'apple-touch-icon', href: '/panel-apple-touch-icon.png?v=4' }],
       ['meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }],
       ['meta', { name: 'apple-mobile-web-app-title', content: 'HelloTable' }],
     ].map(([tag, attrs]) => {

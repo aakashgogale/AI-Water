@@ -36,17 +36,42 @@ export function HelloTableLogo({ className, tone = 'dark', title = PRODUCT_NAME 
   );
 }
 
-/** The square "H" app mark (favicon / app icon), for tight spots like a collapsed sidebar. */
+/** The cloche mark from the logo (transparent), as on the website. Size it with a height class; width follows. */
+export const MARK_SRC = '/brand/hellotable-mark.png';
+
+export function HelloTableCloche({ className, title }) {
+  return (
+    <img
+      src={MARK_SRC}
+      alt={title ?? ''}
+      aria-hidden={title ? undefined : true}
+      className={cn('inline-block h-6 w-auto shrink-0 object-contain align-middle', className)}
+      style={{ aspectRatio: '355 / 257' }}
+      draggable={false}
+    />
+  );
+}
+
+/** The app icon: the cloche on a white rounded tile (the favicon), for tight spots like a collapsed sidebar. */
 export function HelloTableMark({ className }) {
   return (
-    <svg viewBox="0 0 32 32" className={cn('size-8 shrink-0', className)} role="img" aria-label={PRODUCT_NAME}>
-      <rect width="32" height="32" rx="7" fill="#2f2f2f" />
-      <g fill="#fff">
-        <rect x="9.66" y="8" width="3.25" height="16" />
-        <rect x="19.09" y="8" width="3.25" height="16" />
-        <rect x="9.66" y="14.85" width="12.68" height="3.05" />
-      </g>
-    </svg>
+    <span
+      role="img"
+      aria-label={PRODUCT_NAME}
+      className={cn('inline-flex size-8 shrink-0 items-center justify-center rounded-[22%] bg-white ring-1 ring-black/5', className)}
+    >
+      <HelloTableCloche className="h-[58%]" />
+    </span>
+  );
+}
+
+/** Mark and wordmark together, the way the website shows the logo. Size with a height class on the wordmark. */
+export function HelloTableLockup({ className, wordmarkClassName = 'h-6', markClassName, tone }) {
+  return (
+    <span className={cn('inline-flex items-center gap-2', className)}>
+      <HelloTableCloche className={cn('h-[1.6em]', markClassName)} />
+      <HelloTableLogo className={wordmarkClassName} tone={tone} />
+    </span>
   );
 }
 

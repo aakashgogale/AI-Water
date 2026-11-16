@@ -4,7 +4,7 @@ import * as React from 'react';
 import QRCode from 'qrcode';
 import { BarChart3, BellRing, ChevronRight, Minus, Plus, QrCode, Search, Sparkles } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { HelloTableLogo, PRODUCT_NAME, PRODUCT_TAGLINE, PRODUCT_URL } from '@/shared/brand';
+import { HelloTableLockup, HelloTableLogo, PRODUCT_NAME, PRODUCT_TAGLINE, PRODUCT_URL } from '@/shared/brand';
 
 /** HelloTable emerald accent used across the sign-in pages. */
 export const ACCENT = '#0D9668';
@@ -21,7 +21,7 @@ export const enter = (step, className) => ({
 export function BrandMark({ className, compact }) {
   return (
     <div className={cn('flex flex-col items-start text-black', className)}>
-      <HelloTableLogo className={compact ? 'h-[14px]' : 'h-7'} />
+      {compact ? <HelloTableLogo className="h-[14px]" /> : <HelloTableLockup markClassName="h-10" wordmarkClassName="h-7" className="gap-2.5" />}
       {!compact && <span className="mt-2 block text-[11px] font-medium leading-none text-zinc-600">{PRODUCT_TAGLINE}</span>}
     </div>
   );
