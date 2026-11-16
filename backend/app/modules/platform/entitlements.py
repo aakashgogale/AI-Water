@@ -153,7 +153,7 @@ async def usage_for(db, cafe_id: str) -> Dict[str, int]:
         "staff": await db.staff_users.count_documents({"cafe_id": cafe_id, "role": "staff", "is_active": {"$ne": False}}),
         "ai_messages_this_month": await db.ai_conversations.count_documents({"cafe_id": cafe_id, "created_at": {"$gte": month_start()}}),
         "campaign_messages_this_month": await db.campaign_messages.count_documents(
-            {"cafe_id": cafe_id, "status": {"$in": ["sent", "delivered", "read"]}, "sent_at": {"$gte": month_start()}}
+            {"cafe_id": cafe_id, "status": {"$in": ["sent", "delivered", "read"]}, "sent_at": {"$gte": month_start()}, "channel": {"$ne": "manual"}}
         ),
     }
 

@@ -1005,6 +1005,26 @@ export function useCreateCampaign() {
   });
 }
 
+/** Free campaigns: one guest's message sent from the owner's WhatsApp ("sent"), or the guest asked to stop ("stop"). */
+export function useMarkCampaignRecipient(campaignId) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action }) => panelFetch(`/v1/campaigns/${campaignId}/recipients/${id}/${action}`, { method: 'POST', noMock: true }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: panelKeys.campaign(campaignId) });
+      qc.invalidateQueries({ queryKey: panelKeys.campaigns });
+      qc.invalidateQueries({ queryKey: panelKeys.campaignOverview });
+    },
+  });
+}
+
+export function useFinishCampaign() {
+  return usePanelMutation((id) => panelFetch(`/v1/campaigns/${id}/finish`, { method: 'POST', noMock: true }), {
+    invalidate: [panelKeys.campaigns],
+    success: 'Campaign finished',
+  });
+}
+
 export function useCancelCampaign() {
   return usePanelMutation((id) => panelFetch(`/v1/campaigns/${id}/cancel`, { method: 'POST', noMock: true }), {
     invalidate: [panelKeys.campaigns],

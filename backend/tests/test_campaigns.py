@@ -162,3 +162,43 @@ async def test_admin_controls_campaign_rules(client, world):
     res = await client.put("/v1/admin/campaign-settings", json={"campaign_weekly_cap": 3, "campaign_message_cost_paise": 88}, headers=admin)
     assert res.status_code == 200 and res.json()["weekly_cap"] == 3 and res.json()["cost_paise"] == 88
     assert (await client.get("/v1/admin/campaign-settings", headers=bearer(world["owner_a"]))).status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_free_campaign_from_the_owners_own_whatsapp(client, world, monkeypatch):
+    """No WhatsApp API needed: each guest gets a ready link; marking sent/STOP works; the plan quota is untouched."""
+    db, a = world["db"], world["cafe_a"]
+    await seed_guests(db, a)
+    monkeypatch.setattr(settings, "WHATSAPP_TOKEN", None)  # automatic sending not set up
+    owner = bearer(world["owner_a"])
+
+    auto = await client.post("/v1/campaigns", json={"segment": "all", "message": "20% off pizzas this weekend!"}, headers=owner)
+    assert auto.status_code == 400 and "own WhatsApp" in auto.json()["detail"]
+
+    res = await client.post("/v1/campaigns", json={"segment": "all", "message": "20% off pizzas this weekend!", "channel": "manual"}, headers=owner)
+    assert res.status_code == 200, res.text
+    camp = res.json()
+    assert camp["status"] == "manual" and camp["channel"] == "manual" and camp["stats"]["pending"] == 2
+
+    detail = (await client.get(f"/v1/campaigns/{camp['id']}", headers=owner)).json()
+    asha = next(r for r in detail["recipients"] if r["phone"].endswith("0001"))
+    assert asha["wa_link"].startswith("https://wa.me/919000000001?text=") and "20%25%20off%20pizzas" in asha["wa_link"]
+    assert "Reply%20STOP" in asha["wa_link"]
+    assert await service.dispatch_due(db) == 0  # the server never sends these itself
+
+    sent = await client.post(f"/v1/campaigns/{camp['id']}/recipients/{asha['id']}/sent", headers=owner)
+    assert sent.status_code == 200 and sent.json()["stats"]["sent"] == 1
+    ravi = next(r for r in detail["recipients"] if r["phone"].endswith("0002"))
+    stop = await client.post(f"/v1/campaigns/{camp['id']}/recipients/{ravi['id']}/stop", headers=owner)
+    assert stop.json()["stats"]["opted_out"] == 1 and stop.json()["stats"]["pending"] == 0
+    overview = (await client.get("/v1/campaigns/overview", headers=owner)).json()
+    assert overview["opted_in"] == 1  # Ravi asked to stop: no more offers to him
+    assert overview["quota"]["used"] == 0  # free sends don't use the plan's messages
+    assert (await client.get(f"/v1/campaigns/{camp['id']}", headers=owner)).json()["status"] == "sent"
+
+    # The weekly cap still protects guests: Asha already got an offer this week.
+    await update_platform_settings(db, {"campaign_weekly_cap": 1}, "test")
+    again = (await client.post("/v1/campaigns", json={"segment": "all", "message": "Another treat for you.", "channel": "manual"}, headers=owner)).json()
+    assert again["stats"]["pending"] == 0 and again["stats"]["skipped"] == 1
+    done = await client.post(f"/v1/campaigns/{again['id']}/finish", headers=owner)
+    assert done.json()["status"] == "sent"

@@ -16,7 +16,9 @@ import {
   useCampaigns,
   useCancelCampaign,
   useCreateCampaign,
+  useFinishCampaign,
   useFullMenu,
+  useMarkCampaignRecipient,
 } from '../api/hooks';
 import {
   Badge,
@@ -45,13 +47,23 @@ import {
 } from '../components/ui';
 
 const STATUS = {
+  manual: { label: 'To send', tone: 'amber' },
   scheduled: { label: 'Scheduled', tone: 'blue' },
   sending: { label: 'Sending', tone: 'amber' },
   sent: { label: 'Sent', tone: 'green' },
   failed: { label: 'Failed', tone: 'red' },
   cancelled: { label: 'Cancelled', tone: 'gray' },
 };
-const MESSAGE_STATUS = { queued: 'Queued', sending: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Failed', skipped: 'Skipped' };
+const MESSAGE_STATUS = {
+  queued: 'Queued',
+  sending: 'Sending',
+  sent: 'Sent',
+  delivered: 'Delivered',
+  read: 'Read',
+  failed: 'Failed',
+  skipped: 'Skipped',
+  opted_out: 'Asked to stop',
+};
 const LANGUAGES = [
   { value: 'en', label: 'English' },
   { value: 'hinglish', label: 'Hinglish' },
@@ -71,7 +83,8 @@ export function CampaignsView() {
   const [composer, setComposer] = React.useState(null); // null | { segment, segment_params, goal }
   const [openId, setOpenId] = React.useState(null);
 
-  const ready = overview?.whatsapp_ready && overview?.enabled;
+  // Campaigns can always go out from the owner's own WhatsApp (free); automatic sending needs the WhatsApp API.
+  const ready = Boolean(overview?.enabled);
   const quota = overview?.quota;
   const ideas = ideasData?.ideas ?? [];
 
@@ -88,8 +101,9 @@ export function CampaignsView() {
       />
 
       {overview && !overview.whatsapp_ready && (
-        <Callout tone="amber" icon={<Info />} title="WhatsApp sending isn't switched on yet" className="mb-6">
-          HelloTable is connecting WhatsApp for offers. You can look around and plan; sending opens as soon as it's ready.
+        <Callout tone="blue" icon={<Info />} title="Send offers free from your own WhatsApp" className="mb-6">
+          Each guest gets a ready-made message: one tap opens your WhatsApp with it filled in, you just press Send. Automatic sending to
+          everyone at once will be available once HelloTable connects the WhatsApp service.
         </Callout>
       )}
       {overview && overview.whatsapp_ready && !overview.enabled && (
@@ -181,7 +195,12 @@ export function CampaignsView() {
                     </TD>
                     <TD className="whitespace-nowrap text-[13px] text-text-muted">{when(c.started_at || c.scheduled_at)}</TD>
                     <TD align="right" className="whitespace-nowrap text-[13px]">
-                      {c.status === 'scheduled' ? (
+                      {c.status === 'manual' ? (
+                        <>
+                          <span className="font-medium">{c.stats.sent ?? 0}</span>
+                          <span className="block text-xs text-tone-amber-fg">{c.stats.pending ?? 0} to send</span>
+                        </>
+                      ) : c.status === 'scheduled' ? (
                         <span className="text-text-muted">~{c.audience_estimate}</span>
                       ) : (
                         <>
@@ -215,7 +234,15 @@ export function CampaignsView() {
         {overview ? ` Offers go out between ${overview.send_from_hour}:00 and ${overview.send_until_hour}:00, at most ${overview.weekly_cap} a week per guest.` : ''}
       </p>
 
-      {composer && overview && <Composer overview={overview} initial={composer} onClose={() => setComposer(null)} />}
+      {composer && overview && (
+        <Composer
+          overview={overview}
+          initial={composer}
+          onClose={() => setComposer(null)}
+          // A free campaign opens straight on its list of guests to send to.
+          onCreated={(c) => c.channel === 'manual' && setOpenId(c.id)}
+        />
+      )}
       {openId && <CampaignDrawer id={openId} onClose={() => setOpenId(null)} />}
     </div>
   );
@@ -228,8 +255,11 @@ function istInputValue(date) {
   return local.toISOString().slice(0, 16);
 }
 
-function Composer({ overview, initial, onClose }) {
+function Composer({ overview, initial, onClose, onCreated }) {
   const create = useCreateCampaign();
+  // Free from the owner's own WhatsApp unless automatic sending (WhatsApp API) is connected.
+  const [channel, setChannel] = React.useState(overview.whatsapp_ready ? 'api' : 'manual');
+  const manual = channel === 'manual';
   const { data: menu } = useFullMenu();
   const deals = (menu?.deals ?? []).filter((d) => d.is_active !== false);
 
@@ -255,7 +285,8 @@ function Composer({ overview, initial, onClose }) {
 
   const { data: aud, isFetching: counting } = useCampaignAudience(segment, segment === 'lapsed' ? days : undefined, segment === 'dish' ? dish : undefined);
   const count = aud?.count ?? 0;
-  const overQuota = overview.quota.limit && count > overview.quota.remaining;
+  // Free sends don't use the plan's monthly messages.
+  const overQuota = !manual && overview.quota.limit && count > overview.quota.remaining;
 
   // The exact text a guest receives, refreshed as the offer or code changes.
   React.useEffect(() => {
@@ -290,9 +321,16 @@ function Composer({ overview, initial, onClose }) {
       segment_params: segment === 'lapsed' ? { days: Number(days) || 30 } : segment === 'dish' ? { dish } : {},
       message,
       deal_code: dealCode || undefined,
-      send_at: timing === 'later' ? `${sendAt}:00+05:30` : undefined,
+      channel,
+      send_at: !manual && timing === 'later' ? `${sendAt}:00+05:30` : undefined,
     };
-    create.mutate(body, { onSuccess: onClose, onError: (err) => setError(errorMessage(err)) });
+    create.mutate(body, {
+      onSuccess: (c) => {
+        onCreated?.(c);
+        onClose();
+      },
+      onError: (err) => setError(errorMessage(err)),
+    });
   };
 
   const canSend = count > 0 && message.trim().length >= 10 && !overQuota && (segment !== 'dish' || dish);
@@ -308,12 +346,12 @@ function Composer({ overview, initial, onClose }) {
         <>
           <span className="mr-auto text-[13px] text-text-muted">
             {counting ? 'Counting…' : plural(count, 'guest')}
-            {overview.cost_paise && count ? ` · about ${formatCurrency(count * overview.cost_paise)}` : ''}
+            {manual ? ' · free' : overview.cost_paise && count ? ` · about ${formatCurrency(count * overview.cost_paise)}` : ''}
           </span>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={!canSend} loading={create.isPending} onClick={submit}>
-            {timing === 'later' ? <CalendarClock /> : <Send />}
-            {timing === 'later' ? 'Schedule' : `Send to ${plural(count, 'guest')}`}
+            {manual ? <WhatsAppIcon /> : timing === 'later' ? <CalendarClock /> : <Send />}
+            {manual ? `Prepare ${plural(count, 'message')}` : timing === 'later' ? 'Schedule' : `Send to ${plural(count, 'guest')}`}
           </Button>
         </>
       }
@@ -442,28 +480,76 @@ function Composer({ overview, initial, onClose }) {
           </div>
         </section>
 
-        {/* 4. When */}
+        {/* 4. How (and when) it goes out */}
         <section>
           <h3 className="mb-2 flex items-center gap-1.5 text-[14px] font-semibold text-text">
-            <CalendarClock className="size-4 text-text-muted" /> 4. When
+            <Send className="size-4 text-text-muted" /> 4. How to send
           </h3>
-          <Segmented
-            label="When to send"
-            value={timing}
-            onChange={setTiming}
-            options={[
-              { value: 'now', label: 'Send now' },
-              { value: 'later', label: 'Schedule' },
-            ]}
-          />
-          {timing === 'later' && (
-            <div className="mt-3 max-w-[260px]">
-              <FieldLabel htmlFor="campaign-when">Date and time (IST)</FieldLabel>
-              <Input id="campaign-when" type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} />
-            </div>
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="How to send">
+            {[
+              {
+                value: 'manual',
+                title: 'From your own WhatsApp',
+                badge: 'Free',
+                body: 'One tap per guest opens your WhatsApp with the message ready. Best for up to a few dozen guests.',
+                available: true,
+              },
+              {
+                value: 'api',
+                title: 'Automatically to everyone',
+                badge: overview.cost_paise ? `${formatCurrency(overview.cost_paise)} / message` : 'Paid',
+                body: overview.whatsapp_ready
+                  ? 'Sent for you through WhatsApp, now or at a time you pick, with delivery and read receipts.'
+                  : 'Not connected yet. HelloTable switches this on once the WhatsApp service is set up.',
+                available: overview.whatsapp_ready,
+              },
+            ].map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={channel === opt.value}
+                disabled={!opt.available}
+                onClick={() => setChannel(opt.value)}
+                className={cn(
+                  'rounded-xl border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-55',
+                  channel === opt.value ? 'border-accent bg-accent/5 ring-1 ring-accent' : 'border-border hover:border-border-strong'
+                )}
+              >
+                <span className="flex items-center justify-between gap-2">
+                  <span className="text-[13.5px] font-semibold text-text">{opt.title}</span>
+                  <Badge tone={opt.value === 'manual' ? 'green' : 'gray'}>{opt.badge}</Badge>
+                </span>
+                <span className="mt-0.5 block text-xs text-text-muted">{opt.body}</span>
+              </button>
+            ))}
+          </div>
+
+          {!manual && (
+            <>
+              <div className="mt-3">
+                <Segmented
+                  label="When to send"
+                  value={timing}
+                  onChange={setTiming}
+                  options={[
+                    { value: 'now', label: 'Send now' },
+                    { value: 'later', label: 'Schedule' },
+                  ]}
+                />
+              </div>
+              {timing === 'later' && (
+                <div className="mt-3 max-w-[260px]">
+                  <FieldLabel htmlFor="campaign-when">Date and time (IST)</FieldLabel>
+                  <Input id="campaign-when" type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} />
+                </div>
+              )}
+            </>
           )}
           <p className="mt-2 text-xs text-text-muted">
-            Offers go out between {overview.send_from_hour}:00 and {overview.send_until_hour}:00. Outside those hours, “Send now” waits for the morning.
+            {manual
+              ? `Send between ${overview.send_from_hour}:00 and ${overview.send_until_hour}:00 so guests aren't disturbed. If a guest replies STOP, mark it in the list and they won't get offers again.`
+              : `Offers go out between ${overview.send_from_hour}:00 and ${overview.send_until_hour}:00. Outside those hours, “Send now” waits for the morning.`}
           </p>
           <div className="mt-3 max-w-sm">
             <TextField label="Campaign name" optional placeholder="e.g. Weekend pizza offer" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
@@ -498,6 +584,9 @@ function CampaignDrawer({ id, onClose }) {
           </div>
           {c.error && <Callout tone="red" icon={<Info />} title="Not sent">{c.error}</Callout>}
 
+          {c.channel === 'manual' && <ManualSend campaign={c} />}
+          {c.channel !== 'manual' && (
+          <>
           <StatGroup>
             <Stat label="Sent" value={c.stats.sent ?? 0} sub={c.stats.skipped ? `${c.stats.skipped} skipped` : 'Messages that left'} />
             <Stat label="Delivered" value={c.stats.delivered ?? 0} sub={c.stats.failed ? `${c.stats.failed} failed` : 'Reached the phone'} />
@@ -550,9 +639,107 @@ function CampaignDrawer({ id, onClose }) {
               </Table>
             </Card>
           )}
+          </>
+          )}
         </div>
       )}
     </Drawer>
+  );
+}
+
+/**
+ * A free campaign: the owner works through the list from their own WhatsApp. "Send" opens WhatsApp with this
+ * guest and the message filled in and marks it sent; a guest who replies STOP is marked so they get no more offers.
+ */
+function ManualSend({ campaign: c }) {
+  const mark = useMarkCampaignRecipient(c.id);
+  const finish = useFinishCampaign();
+  const s = c.stats || {};
+  const total = c.recipients.length || 1;
+  const done = (s.sent || 0) + (s.opted_out || 0) + (s.skipped || 0);
+  const r = c.results;
+
+  const send = (m) => {
+    // Open WhatsApp inside the tap (so the browser allows it), then record the send.
+    window.open(m.wa_link, '_blank', 'noopener');
+    mark.mutate({ id: m.id, action: 'sent' });
+  };
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <div className="mb-1.5 flex items-center justify-between text-[13px]">
+          <span className="font-medium text-text">
+            {s.sent || 0} sent{s.pending ? ` · ${s.pending} to send` : ''}
+            {s.opted_out ? ` · ${s.opted_out} asked to stop` : ''}
+          </span>
+          {c.status === 'manual' && (
+            <Button size="sm" variant="ghost" loading={finish.isPending} onClick={() => finish.mutate(c.id)}>
+              Finish
+            </Button>
+          )}
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-surface-strong" aria-hidden="true">
+          <div className="h-full rounded-full bg-[#25D366] transition-[width]" style={{ width: `${(done / total) * 100}%` }} />
+        </div>
+        <p className="mt-1.5 text-xs text-text-muted">
+          Tap <strong>Send</strong>: WhatsApp opens on that guest with the message ready, press Send there and come back for the next one.
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Mini label="Orders after" value={`${r.orders} · ${formatCurrency(r.revenue_paise)}`} />
+        <Mini label="Guests who ordered" value={r.guests_ordered} />
+        <Mini label="Cost" value="Free" />
+      </div>
+
+      <Card className="overflow-hidden">
+        <CardHeader title="Guests to send to" description="Numbers are partly hidden on screen; WhatsApp opens with the full number." />
+        <ul className="divide-y divide-border">
+          {c.recipients.map((m) => (
+            <li key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13.5px] font-medium text-text">{m.name}</p>
+                <p className="font-mono text-[12px] text-text-muted">
+                  {m.phone}
+                  {m.error && m.status === 'skipped' ? <span className="ml-2 font-sans text-text-subtle">· {m.error}</span> : null}
+                </p>
+              </div>
+              {m.status === 'queued' && m.wa_link ? (
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => mark.mutate({ id: m.id, action: 'stop' })}
+                    className="text-xs text-text-subtle hover:text-tone-red-fg"
+                    title="The guest replied STOP: no more offers to them"
+                  >
+                    Asked to stop
+                  </button>
+                  <Button size="sm" onClick={() => send(m)} className="bg-[#25D366] text-white hover:bg-[#1fb257]">
+                    <WhatsAppIcon /> Send
+                  </Button>
+                </div>
+              ) : (
+                <span
+                  className={cn(
+                    'shrink-0 text-[13px]',
+                    m.status === 'sent' ? 'text-tone-green-fg' : m.status === 'opted_out' ? 'text-tone-red-fg' : 'text-text-muted'
+                  )}
+                >
+                  {MESSAGE_STATUS[m.status] ?? m.status}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <div className="rounded-2xl bg-[#E9E2D8] p-4 dark:bg-[#0B141A]">
+        <div className="ml-auto max-w-[380px] rounded-xl rounded-tr-sm bg-white px-3 py-2 text-[13.5px] leading-5 text-[#111B21] shadow-sm dark:bg-[#202C33] dark:text-[#E9EDEF]">
+          <p className="whitespace-pre-wrap break-words">{c.preview}</p>
+        </div>
+      </div>
+    </div>
   );
 }
 

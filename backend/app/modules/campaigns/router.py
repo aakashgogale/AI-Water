@@ -36,6 +36,9 @@ class CampaignCreate(BaseModel):
     message: str = Field(min_length=1, max_length=400)
     deal_code: Optional[str] = Field(default=None, max_length=32)
     send_at: Optional[str] = Field(default=None, max_length=40)
+    # "api": sent automatically through WhatsApp Cloud API (costs per message); "manual": from the owner's own
+    # WhatsApp, one tap per guest (free).
+    channel: str = Field(default="api", pattern="^(api|manual)$")
 
 
 class CampaignSettingsUpdate(BaseModel):
@@ -170,9 +173,16 @@ async def campaign_detail(campaign_id: str, current_user: StaffUserResponse = De
     return {
         **service.serialize(doc),
         "results": await service.results(db, doc, cfg["cost_paise"]),
-        "preview": service.preview(cafe, doc["message"], doc.get("deal_code")),
+        # What guests actually get: the template's wording, or the plain message sent from the owner's WhatsApp.
+        "preview": service.manual_text("Ravi", cafe, doc["message"], doc.get("deal_code")) if doc.get("channel") == "manual"
+        else service.preview(cafe, doc["message"], doc.get("deal_code")),
         "recipients": [
-            {"name": m.get("name") or "Guest", "phone": masked(m["phone"]), "status": m.get("status"), "error": m.get("error")}
+            {
+                "id": str(m["_id"]), "name": m.get("name") or "Guest", "phone": masked(m["phone"]), "status": m.get("status"),
+                "error": m.get("error"),
+                # Manual campaigns: the link that opens the owner's WhatsApp on this guest with the message filled in.
+                "wa_link": service.wa_link(m["phone"], m["text"]) if m.get("channel") == "manual" and m.get("text") else None,
+            }
             for m in messages
         ],
     }
@@ -187,6 +197,30 @@ async def cancel(campaign_id: str, current_user: StaffUserResponse = Depends(OWN
         raise _fail(exc)
     await audit(db, current_user, "campaign.cancel", "campaign", campaign_id, {})
     return doc
+
+
+@router.post("/campaigns/{campaign_id}/recipients/{message_id}/{action}")
+async def manual_recipient(
+    campaign_id: str, message_id: str, action: str,
+    current_user: StaffUserResponse = Depends(OWNER), db=Depends(get_database),
+):
+    """Manual campaigns: mark one guest's message as sent ("sent") or record that the guest asked to stop ("stop")."""
+    if action not in ("sent", "stop"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown action")
+    cafe = await _cafe(db, current_user)
+    try:
+        return await service.mark_manual(db, str(cafe["_id"]), campaign_id, message_id, action)
+    except service.CampaignError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+
+
+@router.post("/campaigns/{campaign_id}/finish")
+async def finish_manual(campaign_id: str, current_user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    cafe = await _cafe(db, current_user)
+    try:
+        return await service.finish_manual(db, str(cafe["_id"]), campaign_id)
+    except service.CampaignError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 
 
 # ----------------------------------------------------------------------------- platform admin

@@ -16,6 +16,7 @@ values; TEMPLATE_PREVIEW below is its wording, used for the preview the owner se
 import asyncio
 import re
 from datetime import datetime, time, timedelta, timezone
+from urllib.parse import quote
 from typing import Any, Dict, List, Optional
 
 from bson import ObjectId
@@ -79,7 +80,8 @@ async def quota(db, cafe_id: str) -> Dict[str, Any]:
     """This month's campaign messages against the plan (limit 0 = no limit)."""
     _, ent = await entitlements_for(db, cafe_id)
     used = await db.campaign_messages.count_documents(
-        {"cafe_id": cafe_id, "status": {"$in": list(DELIVERED_STATES)}, "sent_at": {"$gte": month_start()}}
+        # Offers the owner sends from their own WhatsApp cost nothing, so they don't use the plan's messages.
+        {"cafe_id": cafe_id, "status": {"$in": list(DELIVERED_STATES)}, "sent_at": {"$gte": month_start()}, "channel": {"$ne": "manual"}}
     )
     limit = int(ent.get("campaign_messages_per_month") or 0)
     return {"limit": limit, "used": used, "remaining": None if not limit else max(0, limit - used)}
@@ -109,6 +111,17 @@ def preview(cafe: Dict[str, Any], message: str, code: Optional[str], guest_name:
     for i, value in enumerate(template_values(guest_name, cafe, message or "…", code), start=1):
         text = text.replace(f"{{{i}}}", value)
     return text
+
+
+def manual_text(guest_name: str, cafe: Dict[str, Any], message: str, code: Optional[str]) -> str:
+    """The full message for sending from the restaurant's own WhatsApp (no template there, so it is plain text)."""
+    v = template_values(guest_name, cafe, message, code)
+    return f"Hi {v[0]}! {v[1]} has something for you: {v[2]} {v[3]}\nOrder here: {v[4]}\n\nReply STOP if you'd rather not get offers from us."
+
+
+def wa_link(phone: str, text: str) -> str:
+    """Opens WhatsApp on the restaurant's phone with this guest and the message ready; they only tap Send."""
+    return f"https://wa.me/91{phone}?text={quote(text)}"
 
 
 # ----------------------------------------------------------------------------- AI: write the offer
@@ -262,10 +275,11 @@ def parse_send_at(value: Optional[str]) -> Optional[datetime]:
 async def create_campaign(db, cafe: Dict[str, Any], user, data: Dict[str, Any]) -> Dict[str, Any]:
     cafe_id = str(cafe["_id"])
     cfg = await campaign_settings(db)
+    manual = data.get("channel") == "manual"
     if not cfg["enabled"]:
         raise CampaignError("WhatsApp campaigns are paused by HelloTable right now. Please try again later.")
-    if not settings.whatsapp_configured:
-        raise CampaignError("WhatsApp sending is not set up on the server yet, so campaigns can't go out.")
+    if not manual and not settings.whatsapp_configured:
+        raise CampaignError("Automatic WhatsApp sending is not set up yet. Send from your own WhatsApp instead (free).")
 
     segment = data.get("segment") or "all"
     if segment not in SEGMENTS:
@@ -281,6 +295,9 @@ async def create_campaign(db, cafe: Dict[str, Any], user, data: Dict[str, Any]) 
     recipients = await audience(db, cafe_id, segment, params)
     if not recipients:
         raise CampaignError("Nobody in this audience has said yes to offers yet. Guests opt in at checkout.")
+
+    if manual:
+        return await _create_manual(db, cafe, user, segment, params, message, deal, recipients, cfg)
 
     q = await quota(db, cafe_id)
     if q["limit"] and len(recipients) > q["remaining"]:
@@ -334,10 +351,83 @@ def serialize(doc: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": str(doc["_id"]), "name": doc.get("name"), "segment": doc.get("segment"), "segment_params": doc.get("segment_params") or {},
         "audience_label": doc.get("audience_label"), "message": doc.get("message"), "deal_code": doc.get("deal_code"),
-        "status": doc.get("status"), "scheduled_at": as_utc(doc.get("scheduled_at")), "started_at": as_utc(doc.get("started_at")),
+        "status": doc.get("status"), "channel": doc.get("channel") or "api",
+        "scheduled_at": as_utc(doc.get("scheduled_at")), "started_at": as_utc(doc.get("started_at")),
         "finished_at": as_utc(doc.get("finished_at")), "audience_estimate": doc.get("audience_estimate", 0),
         "stats": doc.get("stats") or {}, "error": doc.get("error"), "created_by": doc.get("created_by"), "created_at": as_utc(doc.get("created_at")),
     }
+
+
+# ----------------------------------------------------------------------------- from the owner's own WhatsApp (free)
+
+async def _create_manual(db, cafe, user, segment, params, message, deal, recipients, cfg) -> Dict[str, Any]:
+    """
+    A campaign the owner sends from their own WhatsApp: each opted-in guest gets their own ready-made message
+    and link (one tap opens WhatsApp with it filled in). Free, so it doesn't use the plan's messages; the
+    weekly cap per guest still applies, and guests who reply STOP are marked by the owner and opted out.
+    """
+    cafe_id = str(cafe["_id"])
+    now = utcnow()
+    code = deal.get("code") if deal else None
+    doc = {
+        "cafe_id": cafe_id, "name": f"{describe(segment, params)} · {now.astimezone(IST):%d %b}", "segment": segment,
+        "segment_params": params, "audience_label": describe(segment, params), "message": message, "deal_code": code,
+        "status": "manual", "channel": "manual", "scheduled_at": now, "started_at": now, "audience_estimate": len(recipients),
+        "created_by": getattr(user, "name", None) or getattr(user, "email", None), "created_at": now, "updated_at": now,
+        "stats": {},
+    }
+    res = await db.campaigns.insert_one(doc)
+    doc["_id"] = res.inserted_id
+    already = await _sent_this_week(db, cafe_id, [r["phone"] for r in recipients])
+    for guest in recipients:
+        capped = already.get(guest["phone"], 0) >= cfg["weekly_cap"]
+        try:
+            await db.campaign_messages.insert_one({
+                "campaign_id": doc["_id"], "cafe_id": cafe_id, "phone": guest["phone"], "name": guest["name"], "channel": "manual",
+                "status": "skipped" if capped else "queued", "error": f"Already got {cfg['weekly_cap']} offers this week" if capped else None,
+                "text": manual_text(guest["name"], cafe, message, code), "created_at": now,
+            })
+        except DuplicateKeyError:
+            continue
+    doc["stats"] = await refresh_stats(db, doc["_id"])
+    return {**serialize(doc), "note": None}
+
+
+async def mark_manual(db, cafe_id: str, campaign_id: str, message_id: str, action: str) -> Dict[str, Any]:
+    """The owner sent one guest's message ("sent"), or the guest asked to stop ("stop": recorded as a 'no' to offers)."""
+    if not (ObjectId.is_valid(campaign_id) and ObjectId.is_valid(message_id)):
+        raise CampaignError("Not found.")
+    camp = await db.campaigns.find_one({"_id": ObjectId(campaign_id), "cafe_id": cafe_id, "channel": "manual"})
+    msg = await db.campaign_messages.find_one({"_id": ObjectId(message_id), "campaign_id": ObjectId(campaign_id)}) if camp else None
+    if not msg:
+        raise CampaignError("Not found.")
+    now = utcnow()
+    if action == "stop":
+        await db.consents.insert_one({
+            "cafe_id": cafe_id, "phone": msg["phone"], "marketing_consent": False, "wording_version": "owner-marked-stop",
+            "source": "whatsapp_stop_manual", "timestamp": now,
+        })
+        await db.campaign_messages.update_one({"_id": msg["_id"]}, {"$set": {"status": "opted_out", "updated_at": now}})
+    elif msg.get("status") in ("queued", "skipped", "failed"):
+        await db.campaign_messages.update_one({"_id": msg["_id"]}, {"$set": {"status": "sent", "sent_at": now, "error": None}})
+    stats = await refresh_stats(db, camp["_id"])
+    if not stats["pending"] and camp.get("status") == "manual":
+        await _finish(db, camp["_id"], "sent")
+    return {"stats": stats}
+
+
+async def finish_manual(db, cafe_id: str, campaign_id: str) -> Dict[str, Any]:
+    """Done for now: guests not sent to are left out of this campaign."""
+    if not ObjectId.is_valid(campaign_id):
+        raise CampaignError("Not found.")
+    camp = await db.campaigns.find_one({"_id": ObjectId(campaign_id), "cafe_id": cafe_id, "channel": "manual"})
+    if not camp:
+        raise CampaignError("Not found.")
+    await db.campaign_messages.update_many({"campaign_id": camp["_id"], "status": "queued"},
+                                           {"$set": {"status": "skipped", "error": "Not sent"}})
+    await refresh_stats(db, camp["_id"])
+    await _finish(db, camp["_id"], "sent")
+    return serialize(await db.campaigns.find_one({"_id": camp["_id"]}))
 
 
 # ----------------------------------------------------------------------------- sending
@@ -363,6 +453,8 @@ async def refresh_stats(db, campaign_id) -> Dict[str, int]:
         "read": counts.get("read", 0),
         "failed": counts.get("failed", 0),
         "skipped": counts.get("skipped", 0),
+        "pending": counts.get("queued", 0),  # manual campaigns: still to send from the owner's WhatsApp
+        "opted_out": counts.get("opted_out", 0),
     }
     await db.campaigns.update_one({"_id": campaign_id}, {"$set": {"stats": stats}})
     return stats
