@@ -5,6 +5,7 @@ import { usePanelAuth } from "../api/client";
 import { useCafe, useUpdateCafe } from "../api/hooks";
 import { CUISINE_GROUPS, OTHER_CUISINE, isListedCuisine } from "@/shared/constants/cuisines";
 import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
+import { ImageInput } from "./StorefrontDesignerView";
 
 export function SettingsView() {
   const role = usePanelAuth((s) => s.session?.role);
@@ -25,6 +26,8 @@ export function SettingsView() {
 function formFromCafe(cafe) {
   return {
     name: cafe.name,
+    // One logo for the restaurant (also the storefront's): older ones may only have the storefront logo.
+    logo_url: cafe.logo_url ?? cafe.storefront?.logo_url ?? null,
     tagline: cafe.tagline ?? "",
     cuisine: cafe.cuisine ?? "",
     phone: cafe.phone ?? "",
@@ -172,7 +175,14 @@ function SettingsForm({ cafe }) {
         <Card>
           <CardHeader title="Restaurant profile" description="Shown on the diner menu, table bills and receipts." />
           <div className="divide-y divide-border px-5">
-            <FormSection title="Identity" description="Your name and tagline appear on the diner menu; cuisine describes your food for the platform.">
+            <FormSection title="Identity" description="Your logo, name and tagline appear on the diner menu; cuisine describes your food for the platform.">
+              <ImageInput
+                label="Restaurant logo"
+                hint="Square image. Shown in your panel, on the diner menu and browser tab, and on bills."
+                value={form.logo_url}
+                onChange={(url) => set("logo_url", url)}
+                square
+              />
               <TextField
                 label="Restaurant name"
                 required

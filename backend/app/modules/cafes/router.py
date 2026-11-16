@@ -76,6 +76,11 @@ async def update_cafe_settings(
     if "storefront" in update_data:
         # Saving the look publishes it: every table link and QR reads it live, so record when that happened.
         update_data["storefront_updated_at"] = datetime.now(timezone.utc)
+        # One logo: the storefront's logo field and the profile logo are the same picture.
+        if "logo_url" in (update_data["storefront"] or {}):
+            update_data["logo_url"] = update_data["storefront"]["logo_url"]
+    elif "logo_url" in update_data:
+        update_data["storefront.logo_url"] = update_data["logo_url"]
 
     if not await repo.update(current_user.cafe_id, update_data):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cafe not found")

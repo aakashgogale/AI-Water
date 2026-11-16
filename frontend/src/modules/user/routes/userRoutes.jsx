@@ -28,9 +28,34 @@ const StorefrontPreviewPage = lazy(() => import('../pages/StorefrontPreviewPage'
  * Wraps every diner page: once the first page is up, the other pages are fetched in the background so moving
  * between Home, Menu, Orders and the rest never waits on a download; each page change starts at the top.
  */
+/**
+ * Guests see the restaurant, not the software: the browser tab carries its name and logo ("CrushCoffe · Menu"),
+ * and goes back to HelloTable's when the diner pages are left. The panel's storefront preview is left alone.
+ */
+function useRestaurantTab(pathname) {
+  const { session } = useUserSession();
+  const name = session?.cafeName || '';
+  const logo = session?.storefront?.logo_url || '';
+  const preview = pathname.startsWith('/user/preview');
+
+  useEffect(() => {
+    if (preview || !name) return undefined;
+    const title = document.title;
+    const icons = [...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')];
+    const hrefs = icons.map((el) => el.getAttribute('href'));
+    document.title = `${name} · Menu`;
+    if (logo) icons.forEach((el) => el.setAttribute('href', logo));
+    return () => {
+      document.title = title;
+      icons.forEach((el, i) => el.setAttribute('href', hrefs[i]));
+    };
+  }, [name, logo, preview]);
+}
+
 function DinerShell() {
   const { pathname } = useLocation();
   const lenis = useLenis();
+  useRestaurantTab(pathname);
 
   useLayoutEffect(() => {
     if (lenis) lenis.scrollTo(0, { immediate: true });

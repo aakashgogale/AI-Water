@@ -30,7 +30,7 @@ from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.auth_tenancy.security import hash_password
 from app.modules.bills.service import BillService, render_bill_html
 from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
-from app.modules.cafes.public import table_qr_url
+from app.modules.cafes.public import cafe_logo, table_qr_url
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cafes.upi import cafe_upi_id
 from app.modules.money.service import route_ready
@@ -82,6 +82,7 @@ def _build_cafe_response(
         business_type=cafe.get("business_type", "restaurant"),
         cuisine=cafe.get("cuisine", "Multi-Cuisine"),
         tagline=cafe.get("tagline"),
+        logo_url=cafe_logo(cafe),
         owner_name=owner.get("name") if owner else cafe.get("owner_name"),
         owner_email=resolved_email,
         owner_phone=resolved_phone,

@@ -711,9 +711,12 @@ async def get_public_bill(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
     if format == "html":
         return Response(content=render_bill_html(bill), media_type="text/html")
+    from app.modules.cafes.public import cafe_logo
+
     return {
         "bill_number": bill["bill_number"],
         "cafe_name": bill["cafe_name"],
+        "logo_url": cafe_logo(await CafeRepository(db).get_by_id(order["cafe_id"])),
         "gstin": bill.get("gstin"),
         "table_number": bill.get("table_number"),
         "created_at": bill["created_at"],

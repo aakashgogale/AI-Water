@@ -33,6 +33,7 @@ import { useAdminPermission } from '../services/adminSecurity';
 import { Link } from 'react-router-dom';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
 import { errorMessage } from '@/modules/restaurant/api/client';
+import { assetUrl } from '@/modules/restaurant/views/menu/menuShared';
 
 export function AdminRestaurantsView() {
   const canSeeSupport = useAdminPermission('support.view');
@@ -378,9 +379,7 @@ export function AdminRestaurantsView() {
                     {/* Restaurant Info */}
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-xs shrink-0">
-                          {(cafe.name || 'CR').substring(0, 2).toUpperCase()}
-                        </div>
+                        <CafeAvatar cafe={cafe} className="w-10 h-10 rounded-xl text-xs" />
                         <div>
                           <div className="flex items-center gap-1.5">
                             <p className="font-bold text-zinc-800 dark:text-zinc-100 leading-tight">
@@ -794,9 +793,7 @@ export function AdminRestaurantsView() {
             {/* Drawer Header */}
             <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex items-start justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 flex items-center justify-center font-bold text-base shrink-0">
-                  {(selectedCafe.name || 'CR').substring(0, 2).toUpperCase()}
-                </div>
+                <CafeAvatar cafe={selectedCafe} className="w-12 h-12 rounded-2xl text-base" />
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
@@ -1075,6 +1072,28 @@ export function AdminRestaurantsView() {
         cafe={qrModalCafe}
         isAdmin={true}
       />
+    </div>
+  );
+}
+
+/** The restaurant's own logo (from its profile), or its initials until it uploads one. */
+function CafeAvatar({ cafe, className }) {
+  const [broken, setBroken] = useState(false);
+  const logo = cafe?.logo_url ? assetUrl(cafe.logo_url) : '';
+  useEffect(() => setBroken(false), [logo]);
+  if (logo && !broken) {
+    return (
+      <img
+        src={logo}
+        alt=""
+        onError={() => setBroken(true)}
+        className={`${className} shrink-0 border border-zinc-200 bg-white object-cover dark:border-zinc-700`}
+      />
+    );
+  }
+  return (
+    <div className={`${className} flex shrink-0 items-center justify-center border border-emerald-500/20 bg-emerald-500/10 font-bold text-emerald-600`}>
+      {(cafe?.name || 'CR').substring(0, 2).toUpperCase()}
     </div>
   );
 }

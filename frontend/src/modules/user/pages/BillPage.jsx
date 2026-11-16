@@ -5,7 +5,7 @@ import { Button } from '@/shared/components/Button';
 import { WhatsAppIcon } from '@/shared/components/WhatsAppIcon';
 import { HelloTableLogo } from '@/shared/brand';
 import { formatDate } from '@/shared/utils/formatters';
-import { userApiService } from '../services/userApiService';
+import { assetUrl, userApiService } from '../services/userApiService';
 
 const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
 
@@ -57,6 +57,16 @@ export function BillPage() {
         {bill && (
           <article className="overflow-hidden rounded-3xl bg-white shadow-sm">
             <header className="border-b border-dashed border-zinc-200 px-6 pb-4 pt-6 text-center">
+              {bill.logo_url && (
+                <img
+                  src={assetUrl(bill.logo_url)}
+                  alt=""
+                  className="mx-auto mb-2 size-14 rounded-2xl border border-zinc-200 bg-white object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              )}
               <h1 className="text-lg font-black tracking-tight text-zinc-950">{bill.cafe_name}</h1>
               {bill.gstin && <p className="text-[11px] text-zinc-400">GSTIN {bill.gstin}</p>}
               <p className="mt-1 text-xs text-zinc-500">

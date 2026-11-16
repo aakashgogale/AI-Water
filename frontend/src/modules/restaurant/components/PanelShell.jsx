@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { HelloTableLockup, PRODUCT_NAME } from '@/shared/brand';
+import { assetUrl } from '../views/menu/menuShared';
 import { errorMessage, panelFetch, usePanelAuth } from '../api/client';
 import { useAnnouncements, useBoard, useCafe, useMarkAnnouncement, useOpenComplaints, useStaffCalls, useSupportUnread, useTables, useUpdateCafe } from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
@@ -665,16 +666,30 @@ function Workspace({ collapsed }) {
   const role = usePanelAuth((s) => s.session?.role);
   const name = cafe?.name ?? '';
   const initial = (name.trim()[0] || 'R').toUpperCase();
+  // The restaurant's own logo (Settings → Restaurant profile); its initial until one is uploaded or if it fails.
+  const logo = assetUrl(cafe?.logo_url || cafe?.storefront?.logo_url);
+  const [broken, setBroken] = React.useState(false);
+  React.useEffect(() => setBroken(false), [logo]);
 
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <div
-        className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-b from-accent/80 to-accent text-[14px] font-semibold text-accent-fg shadow-[0_1px_2px_rgb(0_0_0/0.15),inset_0_0.5px_0_rgb(255_255_255/0.25)]"
-        title={collapsed ? name : undefined}
-        aria-hidden={!collapsed}
-      >
-        {initial}
-      </div>
+      {logo && !broken ? (
+        <img
+          src={logo}
+          alt={collapsed ? name : ''}
+          title={collapsed ? name : undefined}
+          onError={() => setBroken(true)}
+          className="size-8 shrink-0 rounded-[9px] bg-white object-cover shadow-[0_1px_2px_rgb(0_0_0/0.15)] ring-1 ring-black/5"
+        />
+      ) : (
+        <div
+          className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-b from-accent/80 to-accent text-[14px] font-semibold text-accent-fg shadow-[0_1px_2px_rgb(0_0_0/0.15),inset_0_0.5px_0_rgb(255_255_255/0.25)]"
+          title={collapsed ? name : undefined}
+          aria-hidden={!collapsed}
+        >
+          {initial}
+        </div>
+      )}
       {!collapsed && (
         <div className="min-w-0 leading-tight">
           {name ? (
