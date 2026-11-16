@@ -382,7 +382,7 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
   );
 }
 
-function ImageInput({ label, hint, value, onChange, disabled, square }) {
+export function ImageInput({ label, hint, value, onChange, disabled, square }) {
   const { toast } = useToast();
   const inputRef = React.useRef(null);
   const [uploading, setUploading] = React.useState(false);

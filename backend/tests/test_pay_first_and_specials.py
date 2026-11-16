@@ -131,3 +131,33 @@ async def test_staff_share_the_table_bill_on_whatsapp(client, world):
     # Another restaurant never sees this table's or this order's bill.
     assert (await client.get(f"/v1/floor/orders/{order_id}/bill/share", headers=bearer(world["owner_b"]))).status_code == 404
     assert (await client.get("/v1/floor/tables/3/bill/share", headers=bearer(world["owner_a"]))).status_code == 404  # nothing open
+
+
+@pytest.mark.asyncio
+async def test_the_signup_placeholder_upi_is_never_used(client, world):
+    db = world["db"]
+    await set_cafe(db, world["cafe_a"], payment_mode="pay_now", upi_id="cafe@upi")
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])
+
+    payments = (await public_menu(client))["payments"]
+    assert payments["pay_first"] is False and payments["upi"] is False  # nobody's account: not offered
+    res = await client.post("/v1/public/orders", json=order_payload(item))
+    assert res.status_code == 200 and res.json()["orderStatus"] == "new"  # straight to the kitchen, not stuck
+
+
+@pytest.mark.asyncio
+async def test_admin_controls_how_diners_pay(client, world):
+    db, a = world["db"], world["cafe_a"]
+    await set_cafe(db, a, upi_id="cafe@upi")
+    admin = bearer(world["admin"])
+
+    res = await client.patch(f"/v1/admin/cafes/{a}", json={"payment_mode": "pay_now", "upi_id": " alpha@okaxis "}, headers=admin)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["payment_mode"] == "pay_now" and body["upi_id"] == "alpha@okaxis" and body["pay_first_active"] is True
+    assert (await public_menu(client))["payments"]["pay_first"] is True
+
+    res = await client.patch(f"/v1/admin/cafes/{a}", json={"payment_mode": "pay_after"}, headers=admin)
+    assert res.json()["payment_mode"] == "pay_after" and res.json()["pay_first_active"] is False
+    assert (await client.patch(f"/v1/admin/cafes/{a}", json={"upi_id": "not a upi"}, headers=admin)).status_code == 422
+    assert (await client.patch(f"/v1/admin/cafes/{a}", json={"payment_mode": "pay_now"}, headers=bearer(world["owner_a"]))).status_code in (401, 403)

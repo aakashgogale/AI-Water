@@ -93,6 +93,7 @@ from app.modules.platform.entitlements import invalidate_entitlements  # noqa: E
 ALL_FEATURES_ON = {
     "max_staff": 0, "ai_waiter": True, "ai_messages_per_month": 0, "ai_menu_tools": True, "storefront_design": True,
     "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
+    "whatsapp_campaigns": True, "campaign_messages_per_month": 0,
 }
 
 PASSWORD = "secret-pass-123"
@@ -131,7 +132,7 @@ async def make_user(db, email, role, cafe_id, name=None, active=True):
 async def make_cafe(db, name, slug, status="approved", plan="free", tables=4):
     live = status == "approved"
     cafe_id = await provision_cafe(db, {
-        "name": name, "slug": slug, "plan": plan, "upi_id": "cafe@upi", "payment_mode": "pay_after",
+        "name": name, "slug": slug, "plan": plan, "upi_id": "cafe@okaxis", "payment_mode": "pay_after",
         "tax_config": {"gst_enabled": False, "gst_rate_percent": 5.0, "service_charge_percent": 0.0},
         "platform_status": status, "status": status, "platform_is_active": live,
     }, tables, sample_menu=True)

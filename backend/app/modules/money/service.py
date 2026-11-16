@@ -14,6 +14,7 @@ and the dashboard read, so their numbers are the money that actually moved.
 from typing import Any, Dict, List, Optional
 from bson import ObjectId
 from app.logging import logger
+from app.modules.cafes.upi import cafe_upi_id
 from app.modules.billing.razorpay import BillingProviderError, get_provider
 from app.modules.platform.service import get_platform_settings
 from app.timeutil import IST, utcnow
@@ -26,10 +27,11 @@ def oid(value: str):
 
 
 def effective_model(cafe: Dict[str, Any], platform: Dict[str, Any]) -> str:
-    override = cafe.get("money_model")
-    if override in MODELS:
-        return override
-    return platform.get("money_model") if platform.get("money_model") in MODELS else "subscription"
+    """
+    HelloTable runs on monthly subscriptions only: restaurants pay their plan, guests pay the restaurant directly,
+    and no commission is taken on orders. A "commission" value left in old settings or on a restaurant is ignored.
+    """
+    return "subscription"
 
 
 def route_ready(cafe: Dict[str, Any]) -> bool:
@@ -50,7 +52,7 @@ def pay_first_active(cafe: Dict[str, Any], platform: Dict[str, Any]) -> bool:
     """
     if (cafe.get("payment_mode") or "pay_now") != "pay_now":
         return False
-    return online_payments_ready(cafe, platform) or bool((cafe.get("upi_id") or "").strip())
+    return online_payments_ready(cafe, platform) or bool(cafe_upi_id(cafe))
 
 
 async def model_for(db, cafe: Dict[str, Any]) -> str:

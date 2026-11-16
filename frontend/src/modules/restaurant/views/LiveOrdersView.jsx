@@ -9,6 +9,7 @@ import { useBoard, useOverview, useStaffCalls, useUpdateCall } from '../api/hook
 import { CALL_REASON_LABEL, isPaid, orderNo, orderPlace } from '../lib/order-flow';
 import { OrderCard, useNow } from '../components/OrderCard';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
+import { PhoneAlertsPrompt } from '../components/PhoneAlerts';
 import { OpenComplaints } from './ReviewsView';
 import {
   Badge,
@@ -88,6 +89,8 @@ export function LiveOrdersView() {
           />
         }
       />
+
+      <PhoneAlertsPrompt className="mb-5" />
 
       <StatGroup className="mb-6">
         <Stat

@@ -249,10 +249,6 @@ function Composer({ initial, onClose, onDone }) {
               <div><span className={field}>Plan</span><Chips options={(options?.plans || []).map((p) => p.key)} labels={Object.fromEntries((options?.plans || []).map((p) => [p.key, p.name]))} value={form.audience.plans} onChange={(v) => setAud({ plans: v })} /></div>
               {options?.cities?.length > 0 && <div><span className={field}>City</span><Chips options={options.cities} value={form.audience.cities} onChange={(v) => setAud({ cities: v })} /></div>}
               <div><span className={field}>Billing status</span><Chips options={options?.billing_statuses || []} value={form.audience.billing_statuses} onChange={(v) => setAud({ billing_statuses: v })} /></div>
-              <div><span className={field}>Money model</span>
-                <Chips options={['subscription', 'commission']} value={form.audience.money_model ? [form.audience.money_model] : []}
-                  onChange={(v) => setAud({ money_model: v.filter((x) => x !== form.audience.money_model)[0] || null })} />
-              </div>
             </div>
           ) : (
             <div>

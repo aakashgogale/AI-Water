@@ -27,3 +27,8 @@ def test_production_never_adds_localhost_from_the_default_app_url():
     assert s.cors_origin_list == ["https://a.com"]
     s = Settings(ENVIRONMENT="production", SECRET_KEY="x" * 40, CORS_ORIGINS="https://a.com", PUBLIC_APP_URL="https://app.hellotable.in")
     assert s.cors_origin_list == ["https://a.com", "https://app.hellotable.in"]
+
+
+def test_quotes_pasted_around_the_value_are_ignored():
+    s = make(CORS_ORIGINS="\"https://app.hellotable.in\",'https://hellotable.in/'", PUBLIC_APP_URL="'https://app.hellotable.in'")
+    assert s.cors_origin_list == ["https://app.hellotable.in", "https://hellotable.in"]

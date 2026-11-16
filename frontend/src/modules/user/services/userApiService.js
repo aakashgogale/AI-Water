@@ -238,7 +238,7 @@ async function request(path, { method = 'GET', body, query, session = false, sig
 const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const normalize = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
-function assetUrl(path) {
+export function assetUrl(path) {
   if (!path) return null;
   return path.startsWith('/uploads') ? `${env.NEXT_PUBLIC_API_BASE_URL}${path}` : path;
 }

@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, CreditCard, FileText, Printer, Receipt, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, CreditCard, FileText, LayoutGrid, Printer, Receipt, ShieldCheck, Sparkles, TrendingUp, Users, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { PRODUCT_NAME } from '@/shared/brand';
@@ -14,7 +14,6 @@ import {
   useCancelSubscription,
   useSaveBillingDetails,
   useStartTrial,
-  useMyPayouts,
 } from '../api/hooks';
 import {
   Badge,
@@ -94,101 +93,19 @@ export function BillingView() {
     );
   }
   if (error || !data) return <EmptyState title="Could not load billing" description={errorMessage(error)} />;
-  if (data.money?.model === 'commission') return <CommissionScreen data={data} />;
   return <BillingScreen data={data} />;
 }
 
-/** Commission model: no monthly fee; the platform keeps a share of each online payment and Route pays the rest. */
-function CommissionScreen({ data }) {
-  const money = data.money;
-  const { data: payouts, isLoading } = useMyPayouts(true);
-  const plan = data.plans.find((p) => p.key === data.billing.plan);
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Plan & payouts"
-        description={`How ${PRODUCT_NAME} is paid at your restaurant, and the money paid out to you.`}
-        meta={<Badge tone="violet" dot>Commission model</Badge>}
-      />
-      {!money.online_ready && (
-        <Callout tone="amber" icon={<AlertTriangle />} title="Online payments are being set up">
-          Until the {PRODUCT_NAME} team finishes connecting your payout account, guests pay you directly and no commission is taken.
-        </Callout>
-      )}
-      <Card>
-        <CardBody className="grid gap-5 sm:grid-cols-3">
-          <div>
-            <p className="text-xs text-text-subtle">Monthly fee</p>
-            <p className="mt-1 text-lg font-semibold text-text">None</p>
-            <p className="text-xs text-text-muted">You pay only when guests pay online.</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-subtle">Commission</p>
-            <p className="mt-1 text-lg font-semibold text-text">{money.commission_rate}% per online payment</p>
-            <p className="text-xs text-text-muted">Cash or card at the counter: no commission.</p>
-          </div>
-          <div>
-            <p className="text-xs text-text-subtle">Payout account</p>
-            <p className="mt-1 text-lg font-semibold text-text">{money.online_ready ? money.route.name || 'Connected' : 'Not connected yet'}</p>
-            <p className="text-xs text-text-muted">Your share reaches your bank automatically, usually in 2 working days.</p>
-          </div>
-        </CardBody>
-        {plan && (
-          <div className="border-t border-border px-5 py-3 text-xs text-text-muted">
-            Features: {plan.name} · up to {plan.max_tables} tables
-          </div>
-        )}
-      </Card>
-
-      <Card>
-        <CardHeader title="Payouts" description="Online payments per month: what guests paid, the commission, and what was sent to your bank." />
-        {isLoading ? (
-          <CardBody><Skeleton className="h-24 rounded-lg" /></CardBody>
-        ) : !payouts?.length ? (
-          <CardBody>
-            <EmptyState bare icon={<Receipt />} title="No payouts yet" description="They appear here after your guests pay online." />
-          </CardBody>
-        ) : (
-          <Table>
-            <THead>
-              <TR>
-                <TH>Month</TH>
-                <TH align="right">Guests paid</TH>
-                <TH align="right">Commission</TH>
-                <TH align="right">Sent to you</TH>
-                <TH>Status</TH>
-              </TR>
-            </THead>
-            <TBody>
-              {payouts.map((p) => (
-                <TR key={p.id}>
-                  <TD className="font-medium">{p.cycle_period || p.period}<span className="block text-xs text-text-subtle">{p.orders_count} payments</span></TD>
-                  <TD align="right" className="tabular-nums">{formatCurrency(p.gross_paise)}</TD>
-                  <TD align="right" className="tabular-nums text-text-muted">−{formatCurrency(p.commission_paise)}</TD>
-                  <TD align="right" className="tabular-nums font-semibold">{formatCurrency(p.net_payable_paise)}</TD>
-                  <TD>
-                    {p.status === 'settled' ? (
-                      <Badge tone="green">Paid out</Badge>
-                    ) : p.transfers_failed ? (
-                      <Badge tone="red">{p.transfers_failed} transfer failed</Badge>
-                    ) : (
-                      <Badge tone="amber">{p.transfers_processed}/{p.orders_count} sent</Badge>
-                    )}
-                  </TD>
-                </TR>
-              ))}
-            </TBody>
-          </Table>
-        )}
-      </Card>
-    </div>
-  );
-}
-
+/** The restaurant's monthly plan: current plan, usage, plans to switch to, billing details and invoices. */
 function BillingScreen({ data }) {
   const b = data.billing;
   const plans = data.plans;
+  // Cheapest first, so each card can say what it adds over the one before.
+  const byPrice = [...plans].sort((a, c) => (a.price_paise || 0) - (c.price_paise || 0));
   const current = plans.find((p) => p.key === b.plan) || plans.find((p) => p.key === 'free');
+  // The plan to suggest: the next one up from the current plan.
+  const next = byPrice.find((p) => (p.price_paise || 0) > (current?.price_paise || 0));
+  const scrollToPlans = () => document.getElementById('plans')?.scrollIntoView({ behavior: 'smooth' });
   const status = BILLING_STATUS[b.status] || BILLING_STATUS.free;
   const detailsReady = Boolean(b.details?.legal_name && b.details?.state_code);
   const [busyPlan, setBusyPlan] = React.useState(null);
@@ -254,7 +171,7 @@ function BillingScreen({ data }) {
             <p className="text-xs text-text-subtle">Current plan</p>
             <p className="mt-1 text-lg font-semibold text-text">{current?.name ?? b.plan}</p>
             <p className="text-xs text-text-muted">
-              Up to {current?.max_tables} tables · {current?.commission_rate}% commission on online orders
+              Up to {current?.max_tables} tables · no commission on your orders
             </p>
           </div>
           <div>
@@ -303,6 +220,8 @@ function BillingScreen({ data }) {
 
       <UsageCard />
 
+      <UpgradeReasons data={data} current={current} next={next} onSee={scrollToPlans} />
+
       <section id="plans" className="scroll-mt-20">
         <h2 className="mb-3 text-[15px] font-semibold text-text">Plans</h2>
         {!data.online_billing && (
@@ -311,10 +230,11 @@ function BillingScreen({ data }) {
           </Callout>
         )}
         <div className="grid gap-4 md:grid-cols-3">
-          {plans.map((p) => (
+          {byPrice.map((p, i) => (
             <PlanCard
               key={p.key}
               plan={p}
+              prev={byPrice[i - 1]}
               billing={b}
               data={data}
               busy={busyPlan === p.key}
@@ -325,6 +245,15 @@ function BillingScreen({ data }) {
             />
           ))}
         </div>
+        <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5 text-[13px] text-text-muted">
+          {['No commission on your orders', 'Cancel any time', 'Switch plans whenever you like', 'GST invoice every month'].map((t) => (
+            <li key={t} className="flex items-center gap-1.5">
+              <ShieldCheck className="size-4 text-accent" />
+              {t}
+            </li>
+          ))}
+        </ul>
+        <ComparePlans plans={byPrice} currentKey={b.plan} />
         <p className="mt-3 text-xs text-text-subtle">
           Prices are per month, plus {data.gst_rate}% GST. Payments are taken by Razorpay (UPI AutoPay, cards, net banking); {PRODUCT_NAME} never
           sees your card. If a charge fails, Razorpay retries it and you have {data.grace_days} days to sort it out before the{' '}
@@ -342,6 +271,192 @@ function BillingScreen({ data }) {
 }
 
 const INCLUDED = ['ai_menu_tools', 'storefront_design', 'deals', 'guest_crm', 'advanced_analytics', 'whatsapp_daily_report'];
+
+const count = (n) => Number(n).toLocaleString('en-IN');
+
+/**
+ * What a plan gives, worked out from its real limits and features (so the cards follow the Plans page). `rank`
+ * compares the same line across plans: a higher limit, or no limit (Infinity), beats a lower one.
+ */
+function planHighlights(plan) {
+  const e = plan.entitlements || {};
+  const limit = (v) => (Number(v) ? Number(v) : Infinity);
+  const amount = (v) => (Number(v) ? count(v) : 'Unlimited');
+  // `label` and `cell` are the row name and value in the comparison table.
+  const out = [
+    { key: 'tables', label: 'Tables', cell: count(plan.max_tables), text: `Up to ${count(plan.max_tables)} tables`, rank: Number(plan.max_tables) || 0 },
+    { key: 'staff', label: 'Staff logins', cell: amount(e.max_staff), text: e.max_staff ? `${count(e.max_staff)} staff logins` : 'Unlimited staff logins', rank: limit(e.max_staff) },
+  ];
+  if (e.ai_waiter) {
+    out.push({
+      key: 'ai',
+      label: 'AI waiter replies a month',
+      cell: amount(e.ai_messages_per_month),
+      text: `AI waiter · ${e.ai_messages_per_month ? `${count(e.ai_messages_per_month)} replies a month` : 'unlimited replies'}`,
+      rank: limit(e.ai_messages_per_month),
+    });
+  }
+  INCLUDED.filter((k) => e[k]).forEach((k) => out.push({ key: k, label: FEATURE_TEXT[k].title, cell: true, text: FEATURE_TEXT[k].title, rank: 1 }));
+  if (e.whatsapp_campaigns) {
+    out.push({
+      key: 'campaigns',
+      label: 'WhatsApp campaign messages a month',
+      cell: amount(e.campaign_messages_per_month),
+      text: `WhatsApp campaigns · ${e.campaign_messages_per_month ? `${count(e.campaign_messages_per_month)} messages a month` : 'unlimited messages'}`,
+      rank: limit(e.campaign_messages_per_month),
+    });
+  }
+  return out;
+}
+
+const isRecommended = (plan) => /popular|recommended|best/i.test(plan?.badge || '');
+const perDay = (plan) => Math.round((plan.price_paise || 0) / 30);
+/** Orders at the restaurant's own average bill that cover a plan's monthly charge (incl. GST). */
+const ordersToCover = (plan, value) =>
+  value?.avg_order_paise > 0 && plan.price_with_gst_paise ? Math.ceil(plan.price_with_gst_paise / value.avg_order_paise) : null;
+
+/**
+ * Why the next plan up is worth it, from this restaurant's own last 30 days. Only true, specific reasons: an
+ * unused audience, a limit nearly reached, what the price means in orders. Nothing estimated or invented.
+ */
+function UpgradeReasons({ data, current, next, onSee }) {
+  const v = data.value;
+  if (!v || !next) return null;
+  const ce = current?.entitlements || {};
+  const ne = next.entitlements || {};
+  const reasons = [];
+
+  if (ne.whatsapp_campaigns && !ce.whatsapp_campaigns && (v.guests_opted_in || v.guests_with_phone)) {
+    reasons.push({
+      key: 'guests',
+      icon: Users,
+      title: v.guests_opted_in ? `${count(v.guests_opted_in)} guests said yes to your offers` : `${count(v.guests_with_phone)} guests left their number`,
+      body: `With ${next.name} you can send them offers on WhatsApp and bring them back, and see the orders each offer brings in.`,
+    });
+  }
+  const tablesFull = v.tables_limit && v.tables_used / v.tables_limit >= 0.75;
+  if (tablesFull && next.max_tables > v.tables_limit) {
+    reasons.push({
+      key: 'tables',
+      icon: LayoutGrid,
+      title: `You use ${v.tables_used} of your ${v.tables_limit} tables`,
+      body: `${next.name} allows up to ${count(next.max_tables)} tables${ne.max_staff === 0 ? ' and unlimited staff logins' : ''}.`,
+    });
+  }
+  if (ne.ai_waiter && !ce.ai_waiter && v.orders) {
+    reasons.push({
+      key: 'ai',
+      icon: Sparkles,
+      title: `${count(v.orders)} orders in the last ${v.days} days`,
+      body: 'The AI waiter answers guests’ questions and suggests the right extras on every one of them, in their language.',
+    });
+  }
+  if (!reasons.length && ne.advanced_analytics && !ce.advanced_analytics && v.orders) {
+    reasons.push({
+      key: 'insights',
+      icon: TrendingUp,
+      title: `${formatCurrency(v.revenue_paise)} in sales in the last ${v.days} days`,
+      body: `See which dishes guests look at but don't order, and how sales grow month by month.`,
+    });
+  }
+  const cover = ordersToCover(next, v);
+  if (!reasons.length && !cover) return null;
+
+  return (
+    <Card className="overflow-hidden border-accent/30">
+      <CardBody>
+        <p className="text-[15px] font-semibold text-text">What {next.name} would do for {data.cafe?.name || 'you'}</p>
+        <p className="mt-0.5 text-[13px] text-text-muted">
+          From your last {v.days} days.
+          {cover ? ` ${next.name} is about ${formatCurrency(perDay(next))} a day: at your average bill of ${formatCurrency(v.avg_order_paise)}, ${cover} extra order${cover === 1 ? '' : 's'} a month cover${cover === 1 ? 's' : ''} it.` : ''}
+        </p>
+        {reasons.length > 0 && (
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {reasons.slice(0, 3).map((r) => (
+              <div key={r.key} className="rounded-xl bg-surface-alt/70 p-3.5">
+                <r.icon className="size-5 text-accent" />
+                <p className="mt-2 text-[14px] font-semibold text-text">{r.title}</p>
+                <p className="mt-0.5 text-[13px] text-text-muted">{r.body}</p>
+              </div>
+            ))}
+          </div>
+        )}
+        <Button className="mt-4" variant="primary" onClick={onSee}>
+          <Sparkles /> See {next.name}
+        </Button>
+      </CardBody>
+    </Card>
+  );
+}
+
+/** Every plan side by side: each row a limit or feature, from the plans' real settings. */
+function ComparePlans({ plans, currentKey }) {
+  const [open, setOpen] = React.useState(false);
+  const all = plans.map((p) => ({ plan: p, rows: planHighlights(p) }));
+  // Rows in the order the biggest plan lists them, so nothing is missed.
+  const keys = [];
+  all.forEach(({ rows }) => rows.forEach((r) => !keys.some((k) => k.key === r.key) && keys.push({ key: r.key, label: r.label })));
+  return (
+    <Card className="mt-4 overflow-hidden">
+      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between px-5 py-3.5 text-left" aria-expanded={open}>
+        <span className="text-[14px] font-semibold text-text">Compare all plans</span>
+        <span className="text-[13px] text-accent">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && (
+        <div className="overflow-x-auto border-t border-border">
+          <table className="w-full min-w-[520px] text-[13px]">
+            <thead>
+              <tr className="border-b border-border bg-surface-alt/50">
+                <th className="px-5 py-2.5 text-left font-medium text-text-muted">Feature</th>
+                {all.map(({ plan }) => (
+                  <th key={plan.key} className={cn('px-4 py-2.5 text-center font-semibold text-text', isRecommended(plan) && 'bg-accent/5')}>
+                    {plan.name}
+                    {plan.key === currentKey && <span className="block text-[11px] font-normal text-text-subtle">Your plan</span>}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-border/70">
+                <td className="px-5 py-2.5 text-text-muted">Price a month</td>
+                {all.map(({ plan }) => (
+                  <td key={plan.key} className={cn('px-4 py-2.5 text-center font-medium tabular-nums text-text', isRecommended(plan) && 'bg-accent/5')}>
+                    {plan.price_paise ? formatCurrency(plan.price_paise) : 'Free'}
+                  </td>
+                ))}
+              </tr>
+              {keys.map(({ key, label }) => (
+                <tr key={key} className="border-b border-border/70 last:border-0">
+                  <td className="px-5 py-2.5 text-text-muted">{label}</td>
+                  {all.map(({ plan, rows }) => {
+                    const row = rows.find((r) => r.key === key);
+                    return (
+                      <td key={plan.key} className={cn('px-4 py-2.5 text-center tabular-nums', isRecommended(plan) && 'bg-accent/5')}>
+                        {!row ? (
+                          <X className="mx-auto size-4 text-text-subtle" aria-label="Not included" />
+                        ) : row.cell === true ? (
+                          <Check className="mx-auto size-4 text-accent" aria-label="Included" />
+                        ) : (
+                          <span className="font-medium text-text">{row.cell}</span>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** A line is worth showing on the bigger plan when the smaller one lacks it or has a lower limit. */
+const improves = (h, prevHighlights) => {
+  const before = prevHighlights.find((p) => p.key === h.key);
+  return !before || h.rank > before.rank;
+};
 
 /** This month's use against the plan's limits. */
 function UsageCard() {
@@ -421,7 +536,13 @@ function StatusCallout({ data, onPickPlan }) {
   return null;
 }
 
-function PlanCard({ plan, billing: b, data, busy, anyBusy, onSubscribe, onTrial, trialBusy }) {
+function PlanCard({ plan, prev, billing: b, data, busy, anyBusy, onSubscribe, onTrial, trialBusy }) {
+  const highlights = planHighlights(plan);
+  const prevHighlights = prev ? planHighlights(prev) : [];
+  // On a bigger plan, only what it adds over the plan before it (the rest is "Everything in …").
+  const shown = prev ? highlights.filter((h) => improves(h, prevHighlights)) : highlights;
+  const recommended = isRecommended(plan);
+  const cover = ordersToCover(plan, data.value);
   const isCurrent = b.plan === plan.key && ['active', 'past_due', 'manual'].includes(b.status);
   const isTrialPlan = b.status === 'trialing' && b.plan === plan.key;
   const paid = plan.price_paise > 0;
@@ -437,28 +558,52 @@ function PlanCard({ plan, billing: b, data, busy, anyBusy, onSubscribe, onTrial,
   } else if (b.pending_plan_key === plan.key) {
     action = <Button fullWidth disabled>Scheduled</Button>;
   } else {
+    // A free trial, when still available, is the easiest first step: it leads, and paying comes second.
+    const trialOpen = !b.trial_used && !paying && b.status !== 'trialing' && data.trial_days > 0;
     action = (
       <div className="space-y-2">
-        <Button fullWidth variant="primary" loading={busy} disabled={!data.online_billing || (anyBusy && !busy)} onClick={onSubscribe}>
+        {trialOpen && (
+          <Button fullWidth variant="primary" loading={trialBusy} onClick={onTrial}>
+            <Sparkles /> Try free for {data.trial_days} days
+          </Button>
+        )}
+        <Button
+          fullWidth
+          variant={trialOpen ? 'secondary' : 'primary'}
+          loading={busy}
+          disabled={!data.online_billing || (anyBusy && !busy)}
+          onClick={onSubscribe}
+        >
           <CreditCard />
           {isTrialPlan ? 'Set up payment' : paying ? (cheaper ? 'Switch at month end' : 'Upgrade now') : 'Subscribe'}
         </Button>
-        {!b.trial_used && !paying && b.status !== 'trialing' && data.trial_days > 0 && (
-          <Button fullWidth variant="ghost" loading={trialBusy} onClick={onTrial}>
-            Try free for {data.trial_days} days
-          </Button>
-        )}
+        {trialOpen && <p className="text-center text-[11px] text-text-subtle">No payment needed for the trial.</p>}
       </div>
     );
   }
 
   return (
-    <Card className={cn('flex flex-col', (isCurrent || isTrialPlan) && 'ring-2 ring-accent')}>
+    <Card
+      className={cn(
+        'relative flex flex-col',
+        recommended && !isCurrent && 'border-accent shadow-card ring-1 ring-accent/40 md:-translate-y-1',
+        (isCurrent || isTrialPlan) && 'ring-2 ring-accent'
+      )}
+    >
+      {recommended && (
+        <span className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-accent px-3 py-1 text-[11px] font-semibold text-white shadow-sm">
+          {plan.badge}
+        </span>
+      )}
       <CardBody className="flex flex-1 flex-col">
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="font-semibold text-text">{plan.name}</p>
-            {plan.badge && <p className="text-xs text-text-subtle">{plan.badge}</p>}
+            {plan.tagline ? (
+              <p className="mt-0.5 text-xs text-text-muted">{plan.tagline}</p>
+            ) : (
+              plan.badge && !recommended && <p className="text-xs text-text-subtle">{plan.badge}</p>
+            )}
           </div>
           {isTrialPlan && <Badge tone="blue">On trial</Badge>}
         </div>
@@ -466,19 +611,22 @@ function PlanCard({ plan, billing: b, data, busy, anyBusy, onSubscribe, onTrial,
           {paid ? formatCurrency(plan.price_paise) : 'Free'}
           {paid && <span className="text-sm font-normal text-text-muted"> /month + GST</span>}
         </p>
-        {paid && <p className="text-xs text-text-subtle">{formatCurrency(plan.price_with_gst_paise)} charged monthly incl. GST</p>}
-        <ul className="mt-4 flex-1 space-y-1.5 text-sm text-text-muted">
-          <li className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-accent" />Up to {plan.max_tables} tables</li>
-          {plan.entitlements?.ai_waiter && (
-            <li className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-accent" />
-              AI waiter · {plan.entitlements.ai_messages_per_month ? `${Number(plan.entitlements.ai_messages_per_month).toLocaleString('en-IN')} replies a month` : 'unlimited replies'}
+        {paid && <p className="text-xs text-text-subtle">{formatCurrency(plan.price_with_gst_paise)} charged monthly incl. GST · about {formatCurrency(perDay(plan))} a day</p>}
+        {paid && cover && !isCurrent && (
+          <p className="mt-2 rounded-lg bg-accent/5 px-2.5 py-1.5 text-xs font-medium text-accent">
+            Pays for itself with {cover} extra order{cover === 1 ? '' : 's'} a month at your average bill
+          </p>
+        )}
+        {prev && <p className="mt-4 text-[13px] font-medium text-text">Everything in {prev.name}, plus:</p>}
+        <ul className={cn('flex-1 space-y-1.5 text-sm text-text-muted', prev ? 'mt-2' : 'mt-4')}>
+          {shown.map((h) => (
+            <li key={h.key} className="flex gap-2">
+              <Check className="mt-0.5 size-4 shrink-0 text-accent" />
+              <span className={cn(prev && 'font-medium text-text')}>{h.text}</span>
             </li>
-          )}
-          {INCLUDED.filter((k) => plan.entitlements?.[k]).map((k) => (
-            <li key={k} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-accent" />{FEATURE_TEXT[k].title}</li>
           ))}
-          <li className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-accent" />{plan.commission_rate}% commission on online orders</li>
-          {plan.features.map((f) => (
+          {/* The plan's own extra lines from the Plans page ("Everything in …" is already said above). */}
+          {plan.features.filter((f) => !/^everything in /i.test(f)).map((f) => (
             <li key={f} className="flex gap-2"><Check className="mt-0.5 size-4 shrink-0 text-accent" />{f}</li>
           ))}
         </ul>

@@ -27,6 +27,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  Send,
   Settings,
   Printer,
   Eye,
@@ -46,7 +47,8 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { HelloTableLogo, PRODUCT_NAME } from '@/shared/brand';
+import { HelloTableLockup, PRODUCT_NAME } from '@/shared/brand';
+import { assetUrl } from '../views/menu/menuShared';
 import { errorMessage, panelFetch, usePanelAuth } from '../api/client';
 import { useAnnouncements, useBoard, useCafe, useMarkAnnouncement, useOpenComplaints, useStaffCalls, useSupportUnread, useTables, useUpdateCafe } from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
@@ -64,26 +66,50 @@ import { PhoneAlertsDrawer, usePushResync } from './PhoneAlerts';
 import { Button, ButtonLink, Callout, Dot, IconButton, Kbd, ThemeButton, Toggle, usePanelScope } from './ui';
 import { UpgradeDialog, usePlan } from './PlanGate';
 
+/**
+ * The panel's map. Each sidebar entry is one job; related pages sit under it as tabs (shown above the page),
+ * so the sidebar stays short: Service is the floor during service, Menu is what guests can order, Business is
+ * how the restaurant is doing, Manage is the account. A tab's `title` is its full name in search and the top bar.
+ * `ownerOnly` pages are hidden from staff logins; `feature` pages show a lock when the plan doesn't include them.
+ */
 const NAV = [
   {
     section: 'Service',
     items: [
-      { href: '/restaurant/orders', label: 'Live orders', icon: ClipboardList, count: 'orders', tone: 'blue' },
-      { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText },
-      { href: '/restaurant/payments', label: 'Payments', icon: CreditCard, count: 'payments', tone: 'amber' },
-      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber' },
-      { href: '/restaurant/reviews', label: 'Guest reviews', icon: Star, count: 'complaints', tone: 'red' },
-      { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid },
+      {
+        label: 'Orders',
+        icon: ClipboardList,
+        tabs: [
+          { href: '/restaurant/orders', label: 'Live', title: 'Live orders', count: 'orders', tone: 'blue' },
+          { href: '/restaurant/history', label: 'History', title: 'Order history', icon: History },
+        ],
+      },
       { href: '/restaurant/kitchen', label: 'Kitchen display', icon: ChefHat },
+      { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText },
+      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber' },
+      { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid },
+      {
+        label: 'Payments',
+        icon: CreditCard,
+        tabs: [
+          { href: '/restaurant/payments', label: 'Payments', title: 'Payments', count: 'payments', tone: 'amber' },
+          { href: '/restaurant/day-close', label: 'Day close', title: 'Day close', icon: Wallet },
+        ],
+      },
     ],
   },
   {
     section: 'Menu',
     items: [
-      { href: '/restaurant/menu', label: 'Menu', icon: UtensilsCrossed },
-      { href: '/restaurant/menu-health', label: 'Menu health', icon: HeartPulse },
-      { href: '/restaurant/stock', label: 'Stock', icon: Boxes },
-      { href: '/restaurant/dish-insights', label: 'Dish insights', icon: Microscope, ownerOnly: true, feature: 'advanced_analytics' },
+      {
+        label: 'Menu',
+        icon: UtensilsCrossed,
+        tabs: [
+          { href: '/restaurant/menu', label: 'Dishes', title: 'Menu' },
+          { href: '/restaurant/stock', label: 'Stock', title: 'Stock', icon: Boxes },
+          { href: '/restaurant/menu-health', label: 'Menu health', title: 'Menu health', icon: HeartPulse },
+        ],
+      },
       { href: '/restaurant/deals', label: 'Deals', icon: Tag, feature: 'deals' },
       { href: '/restaurant/web-design', label: 'Storefront', icon: Palette, feature: 'storefront_design' },
     ],
@@ -91,22 +117,48 @@ const NAV = [
   {
     section: 'Business',
     items: [
-      { href: '/restaurant/daily-report', label: 'Daily report', icon: Newspaper, ownerOnly: true },
-      { href: '/restaurant/day-close', label: 'Day close', icon: Wallet },
-      { href: '/restaurant/history', label: 'Order history', icon: History },
-      { href: '/restaurant/growth', label: 'Growth', icon: TrendingUp, ownerOnly: true, feature: 'advanced_analytics' },
-      { href: '/restaurant/reports', label: 'Reports', icon: BarChart3, ownerOnly: true },
-      { href: '/restaurant/customers', label: 'Guests', icon: Users, ownerOnly: true, feature: 'guest_crm' },
+      {
+        label: 'Reports',
+        icon: BarChart3,
+        tabs: [
+          { href: '/restaurant/reports', label: 'Sales', title: 'Sales report', ownerOnly: true },
+          { href: '/restaurant/daily-report', label: 'Daily report', title: 'Daily report', icon: Newspaper, ownerOnly: true },
+          { href: '/restaurant/dish-insights', label: 'Dishes', title: 'Dish insights', icon: Microscope, ownerOnly: true, feature: 'advanced_analytics' },
+          { href: '/restaurant/growth', label: 'Growth', title: 'Growth', icon: TrendingUp, ownerOnly: true, feature: 'advanced_analytics' },
+        ],
+      },
+      {
+        label: 'Guests & reviews',
+        icon: Users,
+        tabs: [
+          { href: '/restaurant/reviews', label: 'Reviews', title: 'Guest reviews', icon: Star, count: 'complaints', tone: 'red' },
+          { href: '/restaurant/customers', label: 'Guests', title: 'Guest list', ownerOnly: true, feature: 'guest_crm' },
+          { href: '/restaurant/privacy', label: 'Privacy', title: 'Guest privacy', icon: FileLock2, ownerOnly: true },
+        ],
+      },
+      { href: '/restaurant/campaigns', label: 'Campaigns', icon: Send, ownerOnly: true, feature: 'whatsapp_campaigns' },
+    ],
+  },
+  {
+    section: 'Manage',
+    items: [
       { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
-      { href: '/restaurant/privacy', label: 'Guest privacy', icon: FileLock2, ownerOnly: true },
-      { href: '/restaurant/billing', label: 'Plan & payouts', icon: Gem, ownerOnly: true },
-      { href: '/restaurant/printers', label: 'Printers', icon: Printer },
       { href: '/restaurant/settings', label: 'Settings', icon: Settings, ownerOnly: true },
-      { href: '/restaurant/updates', label: 'Updates', icon: Megaphone, count: 'updates', tone: 'blue' },
-      { href: '/restaurant/support', label: 'Help & support', icon: LifeBuoy, count: 'support', tone: 'blue' },
+      { href: '/restaurant/printers', label: 'Printers', icon: Printer },
+      { href: '/restaurant/billing', label: 'Plan & payouts', icon: Gem, ownerOnly: true },
+      {
+        label: 'Help & support',
+        icon: LifeBuoy,
+        tabs: [
+          { href: '/restaurant/support', label: 'Help', title: 'Help & support', count: 'support', tone: 'blue' },
+          { href: '/restaurant/updates', label: "What's new", title: "What's new", icon: Megaphone, count: 'updates', tone: 'blue' },
+        ],
+      },
     ],
   },
 ];
+
+const TONE_RANK = { red: 3, amber: 2, blue: 1 };
 
 // Solid iOS-style count badges, so pending work stands out against the frosted sidebar.
 const COUNT_PILL = {
@@ -153,11 +205,23 @@ function useNavCounts() {
   };
 }
 
+/**
+ * The map for this login: every entry gets its `tabs` (a single page is a one-tab entry), staff lose the
+ * owner-only tabs, and an entry with no tab left disappears. The entry links to its first visible tab.
+ */
 function useVisibleNav() {
   const role = usePanelAuth((s) => s.session?.role);
   return React.useMemo(
     () =>
-      NAV.map((g) => ({ ...g, items: g.items.filter((i) => !i.ownerOnly || role !== 'staff') })).filter((g) => g.items.length),
+      NAV.map((g) => ({
+        ...g,
+        items: g.items
+          .map((item) => {
+            const tabs = (item.tabs ?? [{ ...item, title: item.label }]).filter((t) => !t.ownerOnly || role !== 'staff');
+            return tabs.length ? { ...item, tabs, href: tabs[0].href } : null;
+          })
+          .filter(Boolean),
+      })).filter((g) => g.items.length),
     [role]
   );
 }
@@ -165,6 +229,62 @@ function useVisibleNav() {
 function isActive(href, pathname) {
   if (href === '/restaurant/orders') return pathname === '/restaurant' || pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+const itemActive = (item, pathname) => item.tabs.some((t) => isActive(t.href, pathname));
+
+/** Pending work across an entry's tabs, in the most urgent tab's colour (complaints before payments before news). */
+function itemCount(item, counts) {
+  let total = 0;
+  let tone = null;
+  item.tabs.forEach((t) => {
+    const n = t.count ? counts[t.count] || 0 : 0;
+    if (n > 0) {
+      total += n;
+      if (!tone || TONE_RANK[t.tone] > TONE_RANK[tone]) tone = t.tone;
+    }
+  });
+  return { total, tone };
+}
+
+/**
+ * The tabs of the current sidebar entry (e.g. Reports: Sales · Daily report · Dishes · Growth), above the page.
+ * Only shown when the entry has more than one page for this login.
+ */
+function SectionTabs({ item, counts, pathname }) {
+  const plan = usePlan();
+  if (!item || item.tabs.length < 2) return null;
+  return (
+    <nav aria-label={item.label} className="-mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <ul className="flex w-max min-w-full gap-1 border-b border-border/80">
+        {item.tabs.map((tab) => {
+          const active = isActive(tab.href, pathname);
+          const n = tab.count ? counts[tab.count] || 0 : 0;
+          const locked = tab.feature && !plan.has(tab.feature);
+          return (
+            <li key={tab.href}>
+              <Link
+                to={tab.href}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  '-mb-px flex h-10 items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-[13.5px] transition-colors',
+                  active ? 'border-accent font-semibold text-text' : 'border-transparent font-medium text-text-muted hover:text-text'
+                )}
+              >
+                {tab.label}
+                {locked && <Lock className="size-3 text-text-subtle" aria-label="Not in your plan" />}
+                {n > 0 && (
+                  <span className={cn('min-w-[18px] rounded-full px-1.5 text-center text-[10.5px] font-semibold leading-[18px] tabular-nums', COUNT_PILL[tab.tone])}>
+                    {n}
+                  </span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
 }
 
 export function PanelShell({ children }) {
@@ -226,8 +346,18 @@ export function PanelShell({ children }) {
       return !c;
     });
 
-  const current = nav.flatMap((g) => g.items).find((i) => isActive(i.href, pathname));
-  const pages = React.useMemo(() => nav.flatMap((g) => g.items.map((i) => ({ ...i, section: g.section }))), [nav]);
+  const current = nav.flatMap((g) => g.items).find((i) => itemActive(i, pathname));
+  const currentTab = current?.tabs.find((t) => isActive(t.href, pathname));
+  // Search finds every page by its full name ("Order history", "Day close"), not just the sidebar entries.
+  const pages = React.useMemo(
+    () =>
+      nav.flatMap((g) =>
+        g.items.flatMap((item) =>
+          item.tabs.map((t) => ({ href: t.href, label: t.title || t.label, icon: t.icon || item.icon, section: g.section }))
+        )
+      ),
+    [nav]
+  );
 
   return (
     <div
@@ -262,7 +392,7 @@ export function PanelShell({ children }) {
       )}
 
       <TopBar
-        section={current?.label ?? 'Dashboard'}
+        section={currentTab?.title ?? current?.label ?? 'Dashboard'}
         cafeName={cafe?.name}
         onMenu={() => setMobileOpen(true)}
         onSearch={() => setPaletteOpen(true)}
@@ -288,6 +418,7 @@ export function PanelShell({ children }) {
         )}
         {!pathname.startsWith('/restaurant/billing') && <BillingBanner />}
         {!pathname.startsWith('/restaurant/tables') && <TablesSetupNudge />}
+        <SectionTabs item={current} counts={counts} pathname={pathname} />
         {/* Keyed on the path so each page settles in with a short fade, like a macOS window change. */}
         <div key={pathname} className="animate-page-in">
           {children}
@@ -468,9 +599,11 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
             )}
             <ul className="space-y-0.5">
               {group.items.map((item) => {
-                const active = isActive(item.href, pathname);
-                const count = item.count ? counts[item.count] : 0;
+                const active = itemActive(item, pathname);
+                const { total: count, tone } = itemCount(item, counts);
                 const Icon = item.icon;
+                // Locked only when nothing under the entry is in the plan (a single page, or every tab).
+                const locked = item.tabs.every((t) => t.feature && !plan.has(t.feature));
                 return (
                   <li key={item.href}>
                     <Link
@@ -493,7 +626,7 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
                         )}
                       />
                       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                      {!collapsed && item.feature && !plan.has(item.feature) && (
+                      {!collapsed && locked && (
                         <Lock className="size-3.5 shrink-0 text-text-subtle" aria-label="Not in your plan" />
                       )}
                       {count > 0 &&
@@ -501,11 +634,11 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
                           <span
                             className={cn(
                               'absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-sidebar',
-                              COUNT_DOT[item.tone]
+                              COUNT_DOT[tone]
                             )}
                           />
                         ) : (
-                          <span className={cn('min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums', COUNT_PILL[item.tone])}>
+                          <span className={cn('min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums', COUNT_PILL[tone])}>
                             {count}
                           </span>
                         ))}
@@ -520,7 +653,7 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
 
       {!collapsed && (
         <div className="px-5 pb-2.5 pt-1 text-text-subtle">
-          <HelloTableLogo className="block h-[11px]" />
+          <HelloTableLockup markClassName="h-[18px]" wordmarkClassName="h-[11px]" className="gap-1.5" />
         </div>
       )}
       <UserFooter collapsed={collapsed} onExpand={collapsed ? onToggleCollapse : undefined} />
@@ -533,16 +666,30 @@ function Workspace({ collapsed }) {
   const role = usePanelAuth((s) => s.session?.role);
   const name = cafe?.name ?? '';
   const initial = (name.trim()[0] || 'R').toUpperCase();
+  // The restaurant's own logo (Settings → Restaurant profile); its initial until one is uploaded or if it fails.
+  const logo = assetUrl(cafe?.logo_url || cafe?.storefront?.logo_url);
+  const [broken, setBroken] = React.useState(false);
+  React.useEffect(() => setBroken(false), [logo]);
 
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <div
-        className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-b from-accent/80 to-accent text-[14px] font-semibold text-accent-fg shadow-[0_1px_2px_rgb(0_0_0/0.15),inset_0_0.5px_0_rgb(255_255_255/0.25)]"
-        title={collapsed ? name : undefined}
-        aria-hidden={!collapsed}
-      >
-        {initial}
-      </div>
+      {logo && !broken ? (
+        <img
+          src={logo}
+          alt={collapsed ? name : ''}
+          title={collapsed ? name : undefined}
+          onError={() => setBroken(true)}
+          className="size-8 shrink-0 rounded-[9px] bg-white object-cover shadow-[0_1px_2px_rgb(0_0_0/0.15)] ring-1 ring-black/5"
+        />
+      ) : (
+        <div
+          className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-gradient-to-b from-accent/80 to-accent text-[14px] font-semibold text-accent-fg shadow-[0_1px_2px_rgb(0_0_0/0.15),inset_0_0.5px_0_rgb(255_255_255/0.25)]"
+          title={collapsed ? name : undefined}
+          aria-hidden={!collapsed}
+        >
+          {initial}
+        </div>
+      )}
       {!collapsed && (
         <div className="min-w-0 leading-tight">
           {name ? (

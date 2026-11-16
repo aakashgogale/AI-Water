@@ -104,6 +104,8 @@ class CafeBase(BaseModel):
     business_type: str = "restaurant"
     cuisine: Optional[str] = "Multi-Cuisine"
     tagline: Optional[str] = None
+    # The restaurant's logo (its profile picture): on every plan, shown on the panel, diner pages and bills.
+    logo_url: Optional[str] = None
     owner_name: Optional[str] = None
     email: Optional[str] = None
     phone: Optional[str] = None
@@ -144,9 +146,20 @@ class CafeCreate(CafeBase):
 UPI_ID_PATTERN = r"^[A-Za-z0-9._\-]{2,64}@[A-Za-z][A-Za-z0-9]{1,30}$"
 
 
+def _image_url_or_none(value: Optional[str]) -> Optional[str]:
+    """An uploaded image: a full https:// link (cloud storage) or one of this server's /uploads/ files."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    if value.lower().startswith("https://") or value.startswith("/uploads/"):
+        return value
+    raise ValueError("Upload the logo again (it must be an uploaded image).")
+
+
 class CafeUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=120)
     tagline: Optional[str] = Field(default=None, max_length=160)
+    logo_url: Optional[str] = Field(default=None, max_length=500)
     cuisine: Optional[str] = Field(default=None, max_length=120)
     upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
     payment_mode: Optional[PaymentMode] = None
@@ -165,6 +178,11 @@ class CafeUpdate(BaseModel):
     storefront: Optional[StorefrontConfig] = None
     feedback_settings: Optional[FeedbackSettings] = None
     daily_brief: Optional[DailyBriefSettings] = None
+
+    @field_validator("logo_url")
+    @classmethod
+    def _logo(cls, value: Optional[str]) -> Optional[str]:
+        return _image_url_or_none(value)
 
 
 class CafeResponse(CafeBase):

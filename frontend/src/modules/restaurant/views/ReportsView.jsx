@@ -8,6 +8,7 @@ import { usePanelAuth } from "../api/client";
 import { useReport } from "../api/hooks";
 import { PAYMENT_METHOD_LABEL } from "../lib/order-flow";
 import { BarChart } from "../components/BarChart";
+import { ReportInsights, insightRows } from "../components/ReportInsights";
 import {
   Button,
   Callout,
@@ -66,13 +67,14 @@ export function ReportsView() {
     downloadCsv(`sales-report-${range[0]}-to-${range[1]}.csv`, [
       ["Item", "Quantity sold", "Revenue (₹)"],
       ...r.top_items.map((i) => [i.name, i.quantity, i.revenue_paise / 100]),
+      ...insightRows(r.insights),
     ]);
 
   return (
     <div>
       <PageHeader
         title="Reports"
-        description="Revenue, collections, kitchen speed and best sellers for the selected period (IST)."
+        description="Revenue, collections, kitchen speed, best sellers and where sales come from, for the selected period (IST)."
         actions={
           <Button onClick={exportCsv} disabled={!r}>
             <Download />
@@ -261,6 +263,9 @@ export function ReportsView() {
               </div>
             </>
           )}
+
+          {/* Shown even when every order was lost: the cancellations are the story then. */}
+          {(r.orders > 0 || r.insights?.cancellations?.orders > 0) && <ReportInsights insights={r.insights} />}
         </div>
       )}
     </div>

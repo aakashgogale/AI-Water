@@ -53,3 +53,19 @@ async def test_app_lifespan_starts_and_stops_cleanly(async_db, monkeypatch):
     async with main_module.lifespan(main_module.app):
         assert await async_db.plans.count_documents({}) == 3  # indexes + seed ran on startup
         assert await async_db.staff_users.count_documents({"role": "platform_admin"}) == 1
+
+
+@pytest.mark.asyncio
+async def test_old_plan_wording_is_replaced_but_admin_edits_are_kept(async_db):
+    from app.database import seed_initial_data
+    from app.modules.platform.service import DEFAULT_PLANS, LEGACY_PLAN_COPY
+
+    old = LEGACY_PLAN_COPY["plan_enterprise"]
+    await async_db.plans.insert_one({"_id": "plan_enterprise", "key": "enterprise", "name": "Enterprise Cloud", **old})
+    await async_db.plans.insert_one({"_id": "plan_pro", "key": "pro", "name": "Growth Pro", "features": ["Our own words"]})
+    await seed_initial_data(async_db)
+
+    ent = await async_db.plans.find_one({"_id": "plan_enterprise"})
+    new = next(p for p in DEFAULT_PLANS if p["_id"] == "plan_enterprise")
+    assert ent["features"] == new["features"] and ent["badge"] == new["badge"] and "commission" not in ent["tagline"]
+    assert (await async_db.plans.find_one({"_id": "plan_pro"}))["features"] == ["Our own words"]

@@ -126,6 +126,14 @@ class Settings(BaseSettings):
     WHATSAPP_API_VERSION: str = "v21.0"
     # Announcements to restaurants: an approved template with two text values ({{1}} title, {{2}} message).
     WHATSAPP_ANNOUNCE_TEMPLATE: str = "platform_announcement"
+    # Restaurant offers to guests who opted in (marketing category), five text values: {{1}} guest's name,
+    # {{2}} restaurant, {{3}} the offer, {{4}} promo code, {{5}} link to the menu. See .env.example.
+    WHATSAPP_MARKETING_TEMPLATE: str = "restaurant_offer"
+    # Webhook from Meta (delivery/read receipts and "STOP" replies): the verify token you type in the Meta app,
+    # and the app secret that signs each delivery (requests without a valid signature are refused when set).
+    WHATSAPP_WEBHOOK_VERIFY_TOKEN: Optional[str] = None
+    WHATSAPP_APP_SECRET: Optional[str] = None
+    CAMPAIGN_DISPATCHER_ENABLED: bool = True
     DAILY_BRIEF_SCHEDULER_ENABLED: bool = True
 
     # Email (any SMTP service: Gmail/Workspace, Zoho, Amazon SES, Brevo, Mailgun...). Empty host = email off.
@@ -207,7 +215,8 @@ class Settings(BaseSettings):
 
 def _origin(value: Optional[str]) -> str:
     """'https://App.Example.com/path/' -> 'https://app.example.com'; '*' stays '*'; blanks become ''."""
-    value = (value or "").strip()
+    # Dashboards often get the value pasted with quotes ("https://app.example.com"): they are not part of it.
+    value = (value or "").strip().strip("\"'").strip()
     if not value or value == "*":
         return value
     parts = urlsplit(value)

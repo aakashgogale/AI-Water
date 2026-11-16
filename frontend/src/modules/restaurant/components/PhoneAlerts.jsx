@@ -65,6 +65,74 @@ export function usePushResync() {
   }, [config]);
 }
 
+const PROMPT_KEY = 'panel_alerts_prompt_hidden_until';
+const PROMPT_SNOOZE_DAYS = 14;
+
+function promptSnoozed() {
+  try {
+    return Number(localStorage.getItem(PROMPT_KEY) || 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Until this device gets alerts, a note on Live Orders offers to turn them on: otherwise orders and table
+ * requests only ring while the panel is open on screen. "Not now" hides it for two weeks on this device.
+ */
+export function PhoneAlertsPrompt({ className }) {
+  const watching = usePanelAuth((s) => Boolean(s.session?.view_as));
+  const { data: devices } = usePushDevices();
+  const here = useThisDevice();
+  const [hidden, setHidden] = React.useState(promptSnoozed);
+  const [open, setOpen] = React.useState(false);
+
+  const iosNeedsInstall = isIOS() && !isStandalone();
+  const usable = pushSupported() || iosNeedsInstall;
+  const blocked = pushSupported() && Notification.permission === 'denied';
+  const on = Boolean(here.endpoint) && (devices ?? []).some((d) => d.endpoint === here.endpoint);
+  if (watching || hidden || !usable || !here.checked || !devices || on) {
+    return open ? <PhoneAlertsDrawer open onClose={() => setOpen(false)} /> : null;
+  }
+
+  const snooze = () => {
+    try {
+      localStorage.setItem(PROMPT_KEY, String(Date.now() + PROMPT_SNOOZE_DAYS * 24 * 60 * 60 * 1000));
+    } catch {
+      // storage unavailable: hide for this visit only
+    }
+    setHidden(true);
+  };
+
+  return (
+    <>
+      <Callout
+        tone={blocked ? 'amber' : 'blue'}
+        icon={blocked ? <TriangleAlert /> : <BellRing />}
+        title={blocked ? 'Notifications are blocked on this device' : 'Never miss an order: get alerts on this device'}
+        className={className}
+        actions={
+          <>
+            <Button size="sm" variant="primary" onClick={() => setOpen(true)}>
+              {iosNeedsInstall ? 'How to turn on' : 'Turn on alerts'}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={snooze}>
+              Not now
+            </Button>
+          </>
+        }
+      >
+        {blocked
+          ? 'Allow notifications for this site in the browser settings to hear new orders and table requests with the panel closed.'
+          : iosNeedsInstall
+            ? 'On iPhone, add the panel to your Home Screen first, then turn alerts on from there.'
+            : 'New orders, UPI payments and table requests ring on this phone or computer even when the panel is closed.'}
+      </Callout>
+      {open && <PhoneAlertsDrawer open onClose={() => { setOpen(false); here.refresh(); }} />}
+    </>
+  );
+}
+
 export function PhoneAlertsDrawer({ open, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();

@@ -23,8 +23,9 @@ export function usePanelScope() {
     document.documentElement.dataset.app = 'panel';
     // The panel can be installed (Add to Home Screen) and receive phone alerts; diner pages stay a plain site.
     const added = [
-      ['link', { rel: 'manifest', href: '/panel.webmanifest' }],
-      ['link', { rel: 'apple-touch-icon', href: '/panel-apple-touch-icon.png' }],
+      // ?v= makes phones and browsers pick up the cloche icons instead of the old cached "H".
+      ['link', { rel: 'manifest', href: '/panel.webmanifest?v=4' }],
+      ['link', { rel: 'apple-touch-icon', href: '/panel-apple-touch-icon.png?v=4' }],
       ['meta', { name: 'apple-mobile-web-app-capable', content: 'yes' }],
       ['meta', { name: 'apple-mobile-web-app-title', content: 'HelloTable' }],
     ].map(([tag, attrs]) => {
@@ -296,7 +297,10 @@ export function StatGroup({ className, children }) {
     <div
       className={cn(
         'grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border/70 bg-border/70 shadow-apple dark:border-border dark:bg-border',
-        count >= 4 ? 'lg:grid-cols-4' : count === 3 ? 'lg:grid-cols-3' : '',
+        // Full rows at any count: 6 as 3 + 3, 5 in one row, otherwise up to 4 across.
+        count === 6 ? 'lg:grid-cols-3' : count === 5 ? 'lg:grid-cols-5' : count >= 4 ? 'lg:grid-cols-4' : count === 3 ? 'lg:grid-cols-3' : '',
+        // An odd last card fills the row on phones instead of leaving a gap.
+        count % 2 === 1 && 'max-lg:[&>*:last-child]:col-span-2',
         className
       )}
     >

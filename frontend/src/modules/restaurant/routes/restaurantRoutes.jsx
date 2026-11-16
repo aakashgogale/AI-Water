@@ -34,6 +34,7 @@ import { DealsView } from '../views/DealsView';
 import { CustomersView } from '../views/CustomersView';
 import { StaffView } from '../views/StaffView';
 import { StorefrontDesignerView } from '../views/StorefrontDesignerView';
+import { CampaignsView } from '../views/CampaignsView';
 import { LoginView, RegisterView } from '../views/AuthViews';
 
 function RestaurantPanelLayout() {
@@ -95,6 +96,7 @@ export const restaurantRoutes = (
       <Route path="privacy" element={<GuestPrivacyView />} />
       <Route path="deals" element={<PlanGate feature="deals" mode="banner"><DealsView /></PlanGate>} />
       <Route path="customers" element={<PlanGate feature="guest_crm"><CustomersView /></PlanGate>} />
+      <Route path="campaigns" element={<PlanGate feature="whatsapp_campaigns"><CampaignsView /></PlanGate>} />
       <Route path="staff" element={<StaffView />} />
     </Route>
   </Route>

@@ -5,6 +5,7 @@ import { usePanelAuth } from "../api/client";
 import { useCafe, useUpdateCafe } from "../api/hooks";
 import { CUISINE_GROUPS, OTHER_CUISINE, isListedCuisine } from "@/shared/constants/cuisines";
 import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
+import { ImageInput } from "./StorefrontDesignerView";
 
 export function SettingsView() {
   const role = usePanelAuth((s) => s.session?.role);
@@ -25,6 +26,8 @@ export function SettingsView() {
 function formFromCafe(cafe) {
   return {
     name: cafe.name,
+    // One logo for the restaurant (also the storefront's): older ones may only have the storefront logo.
+    logo_url: cafe.logo_url ?? cafe.storefront?.logo_url ?? null,
     tagline: cafe.tagline ?? "",
     cuisine: cafe.cuisine ?? "",
     phone: cafe.phone ?? "",
@@ -38,7 +41,8 @@ function formFromCafe(cafe) {
       close: cafe.ordering_hours?.close ?? toHHMM(cafe.closing_time) ?? "23:00",
       closed_days: cafe.ordering_hours?.closed_days ?? [],
     },
-    upi_id: cafe.upi_id,
+    // "cafe@upi" was a sign-up placeholder, nobody's account: show it as not set.
+    upi_id: cafe.upi_id && cafe.upi_id !== "cafe@upi" ? cafe.upi_id : "",
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
@@ -138,7 +142,9 @@ function SettingsForm({ cafe }) {
   const hoursValid = !hoursError;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
-  const upiValid = /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
+  // Empty is fine until one is saved (pay after needs none); once given it must be a real name@bank ID.
+  const upiEmpty = !form.upi_id.trim();
+  const upiValid = upiEmpty ? !baseline.upi_id : /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
   const nameValid = form.name.trim().length >= 2;
 
   const handleSave = (e) => {
@@ -169,7 +175,14 @@ function SettingsForm({ cafe }) {
         <Card>
           <CardHeader title="Restaurant profile" description="Shown on the diner menu, table bills and receipts." />
           <div className="divide-y divide-border px-5">
-            <FormSection title="Identity" description="Your name and tagline appear on the diner menu; cuisine describes your food for the platform.">
+            <FormSection title="Identity" description="Your logo, name and tagline appear on the diner menu; cuisine describes your food for the platform.">
+              <ImageInput
+                label="Restaurant logo"
+                hint="Square image. Shown in your panel, on the diner menu and browser tab, and on bills."
+                value={form.logo_url}
+                onChange={(url) => set("logo_url", url)}
+                square
+              />
               <TextField
                 label="Restaurant name"
                 required
@@ -301,12 +314,16 @@ function SettingsForm({ cafe }) {
             <FormSection title="UPI ID" description="Diners get a one-tap payment link for the exact bill amount.">
               <TextField
                 label="Merchant UPI ID"
-                required
+                required={form.payment_mode === "pay_now"}
                 value={form.upi_id}
                 onChange={(e) => set("upi_id", e.target.value)}
                 placeholder="yourcafe@okhdfcbank"
-                error={!upiValid ? "Use the name@bank format, for example yourcafe@okhdfcbank." : undefined}
-                hint="Payments go directly to this account."
+                error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example yourcafe@okhdfcbank.") : undefined}
+                hint={
+                  upiEmpty && form.payment_mode === "pay_now"
+                    ? "Pay first needs a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
+                    : "Payments go directly to this account."
+                }
               />
             </FormSection>
             {form.payment_mode === "pay_now" && (

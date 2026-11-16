@@ -22,11 +22,20 @@ def public_storefront(cafe: Dict[str, Any], custom: bool = True) -> Dict[str, An
     from app.modules.cafes.models import StorefrontConfig
 
     if not custom:
-        return StorefrontConfig().model_dump()
-    try:
-        return StorefrontConfig(**(cafe.get("storefront") or {})).model_dump()
-    except Exception:
-        return StorefrontConfig().model_dump()
+        look = StorefrontConfig().model_dump()
+    else:
+        try:
+            look = StorefrontConfig(**(cafe.get("storefront") or {})).model_dump()
+        except Exception:
+            look = StorefrontConfig().model_dump()
+    # The logo is the restaurant's identity, not part of the paid design: guests see it on every plan.
+    look["logo_url"] = cafe_logo(cafe)
+    return look
+
+
+def cafe_logo(cafe: Dict[str, Any]) -> Optional[str]:
+    """The restaurant's logo: the profile logo, else one set earlier only in the storefront designer."""
+    return (cafe.get("logo_url") or (cafe.get("storefront") or {}).get("logo_url") or None) if cafe else None
 
 
 def public_charges(cafe: Dict[str, Any]) -> Dict[str, float]:

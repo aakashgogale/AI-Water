@@ -190,6 +190,13 @@ INDEX_SPECS: List[IndexSpec] = [
     # Staff phone alerts: one record per browser, looked up by restaurant and alert kind.
     ("push_subscriptions", [("endpoint", 1)], {"unique": True}),
     ("push_subscriptions", [("cafe_id", 1), ("kinds", 1)], {}),
+    # WhatsApp campaigns: one message per guest per campaign (a resumed send skips guests already handled),
+    # receipts found by Meta's message id, the weekly cap and monthly quota by restaurant + guest + time.
+    ("campaigns", [("status", 1), ("scheduled_at", 1)], {}),
+    ("campaigns", [("cafe_id", 1), ("created_at", -1)], {}),
+    ("campaign_messages", [("campaign_id", 1), ("phone", 1)], {"unique": True}),
+    ("campaign_messages", [("wa_message_id", 1)], {"sparse": True}),
+    ("campaign_messages", [("cafe_id", 1), ("phone", 1), ("sent_at", -1)], {}),
     # Menu health: AI findings and dismissed issues, one document per restaurant.
     ("menu_health", [("cafe_id", 1)], {"unique": True}),
     # Day close: one record per restaurant and IST day.
@@ -255,6 +262,7 @@ async def seed_initial_data(database: AsyncIOMotorDatabase) -> None:
     from app.modules.platform.service import (
         DEFAULT_PLANS,
         DEFAULT_SETTINGS,
+        LEGACY_PLAN_COPY,
         PLATFORM_SETTINGS_ID,
     )
 
@@ -262,6 +270,9 @@ async def seed_initial_data(database: AsyncIOMotorDatabase) -> None:
 
     for plan in DEFAULT_PLANS:
         await database.plans.update_one({"_id": plan["_id"]}, {"$setOnInsert": plan}, upsert=True)
+        # Plan cards still on the first wording get the current one, field by field (admin edits are kept).
+        for field, old in LEGACY_PLAN_COPY.get(plan["_id"], {}).items():
+            await database.plans.update_one({"_id": plan["_id"], field: old}, {"$set": {field: plan[field]}})
     await database.platform_settings.update_one(
         {"_id": PLATFORM_SETTINGS_ID}, {"$setOnInsert": dict(DEFAULT_SETTINGS)}, upsert=True
     )

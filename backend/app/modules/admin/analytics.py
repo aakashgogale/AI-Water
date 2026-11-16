@@ -109,7 +109,10 @@ async def report_summary(
     cafe_id: Optional[str],
     start: Optional[datetime],
     end: Optional[datetime],
+    growth_unlocked: bool = True,
 ) -> Dict[str, Any]:
+    from app.modules.admin.insights import report_insights
+
     query: Dict[str, Any] = {}
     if cafe_id:
         query["cafe_id"] = cafe_id
@@ -125,6 +128,8 @@ async def report_summary(
         {
             "order_status": 1, "payment_status": 1, "payment_method": 1, "payments": 1, "items": 1,
             "total_paise": 1, "discount_paise": 1, "table_number": 1, "order_type": 1, "created_at": 1, "status_history": 1,
+            # For the insights: who built the order, which guest, which promo code.
+            "cafe_id": 1, "source": 1, "session_id": 1, "customer_phone": 1, "applied_deal_code": 1,
         },
     ).sort("created_at", -1).limit(REPORT_ORDER_CAP + 1).to_list(length=REPORT_ORDER_CAP + 1)
     truncated = len(orders) > REPORT_ORDER_CAP
@@ -195,6 +200,7 @@ async def report_summary(
         ],
         "status_counts": dict(status_counts),
         "truncated": truncated,
+        "insights": await report_insights(db, cafe_id, start, end, orders, growth_unlocked=growth_unlocked),
     }
 
 
