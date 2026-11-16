@@ -11,6 +11,7 @@ from collections import OrderedDict
 from typing import Any, Dict, List, Optional
 
 from app.config import settings
+from app.modules.cafes.upi import cafe_upi_id
 from app.modules.customers.phone import clean_phone
 from app.modules.orders.service import make_order_no
 
@@ -84,7 +85,7 @@ async def build_bill_share(db, cafe: Dict[str, Any], orders: List[Dict[str, Any]
     elif due <= 0:
         out.append("Paid in full. Thank you!")
 
-    upi = (cafe.get("upi_id") or "").strip()
+    upi = cafe_upi_id(cafe)
     if due > 0 and upi:
         out += ["", f"Pay by UPI: {upi}"]
 

@@ -36,6 +36,7 @@ import { errorMessage } from '@/modules/restaurant/api/client';
 
 export function AdminRestaurantsView() {
   const canSeeSupport = useAdminPermission('support.view');
+  const canManage = useAdminPermission('restaurants.manage');
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -110,6 +111,20 @@ export function AdminRestaurantsView() {
       showNotice(`Restaurant ${updated.name} is now ${updated.platform_is_active ? 'Active' : 'Suspended'}`);
     } catch (err) {
       showNotice(errorMessage(err));
+    }
+  };
+
+  // Payment mode / UPI ID: how this restaurant's diners pay (the same settings the owner has in the panel).
+  const handlePaymentUpdate = async (cafeId, updates) => {
+    try {
+      const updated = await adminService.updateRestaurant(cafeId, updates);
+      setRestaurants((prev) => prev.map((r) => (r.id === cafeId ? { ...r, ...updated } : r)));
+      setSelectedCafe((current) => (current && current.id === cafeId ? { ...current, ...updated } : current));
+      showNotice(`Payment settings saved for ${updated.name}`);
+      return true;
+    } catch (err) {
+      showNotice(errorMessage(err));
+      return false;
     }
   };
 
@@ -347,7 +362,6 @@ export function AdminRestaurantsView() {
                 <th className="px-5 py-3.5">Tables & QR</th>
                 <th className="px-5 py-3.5">SaaS Plan</th>
                 <th className="px-5 py-3.5">Sales (GMV)</th>
-                <th className="px-5 py-3.5">Commission</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
@@ -440,13 +454,6 @@ export function AdminRestaurantsView() {
                         </p>
                         <p className="text-[11px] text-zinc-400">{cafe.total_orders || 0} orders</p>
                       </div>
-                    </td>
-
-                    {/* Commission */}
-                    <td className="px-5 py-4">
-                      <span className="inline-block px-2 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 font-mono text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
-                        {cafe.commission_rate}%
-                      </span>
                     </td>
 
                     {/* Status Badge */}
@@ -968,6 +975,8 @@ export function AdminRestaurantsView() {
                     </div>
                   </div>
 
+                  <DinerPaymentsCard cafe={selectedCafe} canEdit={canManage} onSave={(updates) => handlePaymentUpdate(selectedCafe.id, updates)} />
+
                   <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-3">
                     <h4 className="font-bold text-zinc-800 dark:text-zinc-100">Settlement & Bank Details</h4>
                     <div className="space-y-2">
@@ -1066,6 +1075,93 @@ export function AdminRestaurantsView() {
         cafe={qrModalCafe}
         isAdmin={true}
       />
+    </div>
+  );
+}
+
+const UPI_PATTERN = /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9]{1,30}$/;
+
+/**
+ * How this restaurant's diners pay: "Pay first" (the kitchen waits for UPI or online payment) or "Pay after the
+ * meal", and the UPI ID payments go to. Pay first only applies with a real UPI ID (or online payments set up).
+ */
+function DinerPaymentsCard({ cafe, canEdit, onSave }) {
+  const [upi, setUpi] = useState(cafe.upi_id || '');
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setUpi(cafe.upi_id || ''), [cafe.id, cafe.upi_id]);
+
+  const mode = cafe.payment_mode || 'pay_now';
+  const upiChanged = upi.trim() !== (cafe.upi_id || '');
+  const upiValid = UPI_PATTERN.test(upi.trim());
+
+  const save = async (updates) => {
+    setSaving(true);
+    await onSave(updates);
+    setSaving(false);
+  };
+
+  const status =
+    mode === 'pay_after'
+      ? { tone: 'text-zinc-600 dark:text-zinc-300', text: 'Orders go straight to the kitchen; guests pay after the meal.' }
+      : cafe.pay_first_active
+        ? { tone: 'text-emerald-600', text: 'Pay first is on: the kitchen starts once the guest has paid.' }
+        : { tone: 'text-amber-600', text: 'Pay first is chosen but there is no UPI ID, so orders go straight to the kitchen. Add a UPI ID to turn it on.' };
+
+  return (
+    <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-3">
+      <h4 className="font-bold text-zinc-800 dark:text-zinc-100">Diner payments</h4>
+      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="When diners pay">
+        {[
+          { id: 'pay_now', label: 'Pay first', hint: 'Before the kitchen starts' },
+          { id: 'pay_after', label: 'Pay after', hint: 'At the end of the meal' },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={mode === opt.id}
+            disabled={!canEdit || saving || mode === opt.id}
+            onClick={() => save({ payment_mode: opt.id })}
+            className={`rounded-xl border px-3 py-2 text-left transition-colors disabled:cursor-default ${
+              mode === opt.id
+                ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-500/10'
+                : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:border-zinc-400 disabled:opacity-60'
+            }`}
+          >
+            <span className="block text-xs font-bold text-zinc-800 dark:text-zinc-100">{opt.label}</span>
+            <span className="block text-[10px] text-zinc-500">{opt.hint}</span>
+          </button>
+        ))}
+      </div>
+      <p className={`text-[11px] font-medium ${status.tone}`}>{status.text}</p>
+
+      <div>
+        <label htmlFor="admin-cafe-upi" className="text-[10px] uppercase text-zinc-400 font-semibold block mb-1">
+          UPI ID diners pay to
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="admin-cafe-upi"
+            value={upi}
+            onChange={(e) => setUpi(e.target.value)}
+            placeholder="restaurant@okhdfcbank"
+            disabled={!canEdit || saving}
+            className="min-w-0 flex-1 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-1.5 font-mono text-xs text-zinc-800 dark:text-zinc-100 outline-none focus:border-emerald-500"
+          />
+          {canEdit && (
+            <button
+              type="button"
+              disabled={!upiChanged || !upiValid || saving}
+              onClick={() => save({ upi_id: upi.trim() })}
+              className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40"
+            >
+              Save
+            </button>
+          )}
+        </div>
+        {upiChanged && upi.trim() && !upiValid && <p className="mt-1 text-[10px] text-rose-600">Use the name@bank format, e.g. restaurant@okhdfcbank.</p>}
+        {!cafe.upi_id && !upiChanged && <p className="mt-1 text-[10px] text-zinc-400">Not provided yet.</p>}
+      </div>
     </div>
   );
 }

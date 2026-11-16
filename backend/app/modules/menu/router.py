@@ -8,6 +8,7 @@ from app.modules.auth_tenancy.dependencies import get_customer_session, require_
 from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
 from app.modules.cafes.public import public_charges, public_storefront, resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
+from app.modules.cafes.upi import cafe_upi_id
 from app.modules.menu.models import (
     DealCreate,
     DealResponse,
@@ -75,7 +76,7 @@ def _payment_options(cafe, platform):
     online = online_payments_ready(cafe, platform)
     return {
         "online": online,
-        "upi": (not online) and bool((cafe.get("upi_id") or "").strip()),
+        "upi": (not online) and bool(cafe_upi_id(cafe)),
         # Pay first: the diner pays now and the kitchen starts once it is confirmed, so cash and card are not offered.
         "pay_first": pay_first_active(cafe, platform),
     }

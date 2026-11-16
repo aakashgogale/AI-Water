@@ -38,7 +38,8 @@ function formFromCafe(cafe) {
       close: cafe.ordering_hours?.close ?? toHHMM(cafe.closing_time) ?? "23:00",
       closed_days: cafe.ordering_hours?.closed_days ?? [],
     },
-    upi_id: cafe.upi_id,
+    // "cafe@upi" was a sign-up placeholder, nobody's account: show it as not set.
+    upi_id: cafe.upi_id && cafe.upi_id !== "cafe@upi" ? cafe.upi_id : "",
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
@@ -138,7 +139,9 @@ function SettingsForm({ cafe }) {
   const hoursValid = !hoursError;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
-  const upiValid = /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
+  // Empty is fine until one is saved (pay after needs none); once given it must be a real name@bank ID.
+  const upiEmpty = !form.upi_id.trim();
+  const upiValid = upiEmpty ? !baseline.upi_id : /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
   const nameValid = form.name.trim().length >= 2;
 
   const handleSave = (e) => {
@@ -301,12 +304,16 @@ function SettingsForm({ cafe }) {
             <FormSection title="UPI ID" description="Diners get a one-tap payment link for the exact bill amount.">
               <TextField
                 label="Merchant UPI ID"
-                required
+                required={form.payment_mode === "pay_now"}
                 value={form.upi_id}
                 onChange={(e) => set("upi_id", e.target.value)}
                 placeholder="yourcafe@okhdfcbank"
-                error={!upiValid ? "Use the name@bank format, for example yourcafe@okhdfcbank." : undefined}
-                hint="Payments go directly to this account."
+                error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example yourcafe@okhdfcbank.") : undefined}
+                hint={
+                  upiEmpty && form.payment_mode === "pay_now"
+                    ? "Pay first needs a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
+                    : "Payments go directly to this account."
+                }
               />
             </FormSection>
             {form.payment_mode === "pay_now" && (

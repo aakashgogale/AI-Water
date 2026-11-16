@@ -1,9 +1,10 @@
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, EmailStr, Field
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.modules.cafes.hours import TimeSlot
+from app.modules.cafes.models import UPI_ID_PATTERN
 
 
 class CafeStatus(str, Enum):
@@ -63,6 +64,10 @@ class AdminCafeResponse(BaseModel):
     fssai_no: Optional[str] = None
     gstin: Optional[str] = None
     upi_id: Optional[str] = None
+    # pay_now (diners pay before the kitchen starts) or pay_after; pay_first_active says whether pay first
+    # actually applies (it needs a real UPI ID or online payments, otherwise orders go straight to the kitchen).
+    payment_mode: str = "pay_now"
+    pay_first_active: bool = False
     bank_name: Optional[str] = None
     opening_time: Optional[str] = None
     closing_time: Optional[str] = None
@@ -85,6 +90,13 @@ class AdminCafeUpdate(BaseModel):
     commission_rate: Optional[float] = Field(default=None, ge=0, le=100)
     platform_is_active: Optional[bool] = None
     status: Optional[CafeStatus] = None
+    payment_mode: Optional[Literal["pay_now", "pay_after"]] = None
+    upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
+
+    @field_validator("upi_id", mode="before")
+    @classmethod
+    def _trim_upi(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class AdminOrderSummary(BaseModel):

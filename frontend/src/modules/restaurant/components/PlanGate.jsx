@@ -14,6 +14,8 @@ export const FEATURE_TEXT = {
   guest_crm: { title: 'Guest list', body: 'Every guest with their visits, spend and marketing consent.' },
   advanced_analytics: { title: 'Growth and dish insights', body: 'How sales grow since you started, and which dishes guests look at but do not order.' },
   whatsapp_daily_report: { title: 'Daily report on WhatsApp', body: 'The day’s numbers sent to your WhatsApp every evening.' },
+  whatsapp_campaigns: { title: 'WhatsApp campaigns', body: 'Send offers on WhatsApp to guests who opted in, written by AI, with the orders they bring in.' },
+  campaign_messages_per_month: { title: 'More campaign messages', body: 'Your plan’s monthly campaign messages are used up.' },
   max_tables: { title: 'More tables', body: 'Your plan’s table limit is reached.' },
   max_staff: { title: 'More staff logins', body: 'Your plan’s staff limit is reached.' },
 };
@@ -32,7 +34,7 @@ export function usePlan() {
   };
 }
 
-function UpgradeAction({ planName }) {
+export function UpgradeAction({ planName }) {
   const role = usePanelAuth((s) => s.session?.role);
   if (role !== 'owner') return <span className="text-xs text-text-muted">Ask the owner to upgrade.</span>;
   return (

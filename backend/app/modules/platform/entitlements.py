@@ -13,6 +13,8 @@ prompt naming the cheapest plan that has it.
   guest_crm                guest list with phone numbers and marketing consent
   advanced_analytics       Growth and dish insights
   whatsapp_daily_report    the daily report sent to WhatsApp automatically
+  whatsapp_campaigns       WhatsApp offers to guests who opted in (Campaigns)
+  campaign_messages_per_month  campaign messages per calendar month (0 = no limit)
 """
 import time
 from datetime import datetime
@@ -32,16 +34,21 @@ FEATURES: Dict[str, Dict[str, Any]] = {
     "guest_crm": {"label": "Guest list and marketing", "type": "bool"},
     "advanced_analytics": {"label": "Growth and dish insights", "type": "bool"},
     "whatsapp_daily_report": {"label": "Daily report on WhatsApp", "type": "bool"},
+    "whatsapp_campaigns": {"label": "WhatsApp campaigns to guests", "type": "bool"},
+    "campaign_messages_per_month": {"label": "Campaign messages per month", "type": "int"},
 }
 
 # Matches what each plan's card promises; platform admins change them on the Plans page.
 DEFAULTS: Dict[str, Dict[str, Any]] = {
     "free": {"max_tables": 8, "max_staff": 3, "ai_waiter": False, "ai_messages_per_month": 0, "ai_menu_tools": False,
-             "storefront_design": False, "deals": False, "guest_crm": False, "advanced_analytics": False, "whatsapp_daily_report": False},
+             "storefront_design": False, "deals": False, "guest_crm": False, "advanced_analytics": False, "whatsapp_daily_report": False,
+             "whatsapp_campaigns": False, "campaign_messages_per_month": 0},
     "pro": {"max_tables": 25, "max_staff": 15, "ai_waiter": True, "ai_messages_per_month": 3000, "ai_menu_tools": True,
-            "storefront_design": True, "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True},
+            "storefront_design": True, "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
+            "whatsapp_campaigns": True, "campaign_messages_per_month": 1000},
     "enterprise": {"max_tables": 100, "max_staff": 0, "ai_waiter": True, "ai_messages_per_month": 0, "ai_menu_tools": True,
-                   "storefront_design": True, "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True},
+                   "storefront_design": True, "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
+                   "whatsapp_campaigns": True, "campaign_messages_per_month": 0},
 }
 _UNKNOWN_PLAN = DEFAULTS["free"]
 _TTL = 15.0
@@ -145,6 +152,9 @@ async def usage_for(db, cafe_id: str) -> Dict[str, int]:
         "active_tables": await db.tables.count_documents({"cafe_id": cafe_id, "is_active": {"$ne": False}}),
         "staff": await db.staff_users.count_documents({"cafe_id": cafe_id, "role": "staff", "is_active": {"$ne": False}}),
         "ai_messages_this_month": await db.ai_conversations.count_documents({"cafe_id": cafe_id, "created_at": {"$gte": month_start()}}),
+        "campaign_messages_this_month": await db.campaign_messages.count_documents(
+            {"cafe_id": cafe_id, "status": {"$in": ["sent", "delivered", "read"]}, "sent_at": {"$gte": month_start()}}
+        ),
     }
 
 

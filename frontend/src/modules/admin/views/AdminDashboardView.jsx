@@ -35,7 +35,6 @@ export function AdminDashboardView() {
   const [data, setData] = useState(() => adminService.getOverviewSync());
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [orders, setOrders] = useState(() => adminService.getOrdersSync());
-  const [settlements, setSettlements] = useState(() => adminService.getSettlementsSync());
   const [actionError, setActionError] = useState('');
 
   useEffect(() => {
@@ -44,13 +43,11 @@ export function AdminDashboardView() {
       adminService.getOverview(),
       adminService.getRestaurants(),
       adminService.getOrders(),
-      adminService.getSettlements(),
-    ]).then(([ov, rest, ords, stls]) => {
+    ]).then(([ov, rest, ords]) => {
       if (!mounted) return;
       setData(ov);
       setRestaurants(rest);
       setOrders(ords);
-      setSettlements(stls);
     });
     return () => {
       mounted = false;
@@ -63,8 +60,7 @@ export function AdminDashboardView() {
   const paidPlanCafes = restaurants.filter(
     (r) => r.status === 'approved' && r.plan && r.plan !== 'free'
   ).length;
-  const pendingSettlements = settlements.filter((s) => s.status !== 'settled');
-  const pendingPayoutTotal = pendingSettlements.reduce((sum, s) => sum + (s.net_payable || 0), 0);
+  const freePlanCafes = restaurants.filter((r) => r.status === 'approved' && (!r.plan || r.plan === 'free')).length;
   const trajectory = data?.revenue_trajectory || [];
   const orderMix = data?.order_mix || [];
   const totalOrders = data?.total_orders || 0;
@@ -132,9 +128,9 @@ export function AdminDashboardView() {
           variant="emerald"
         />
         <AdminStatCard
-          title="COMMISSION EARNED"
-          value={`₹${((data?.commission_earned) || 0).toLocaleString('en-IN')}`}
-          subtitle="Platform commission on collected orders"
+          title="SUBSCRIPTION REVENUE"
+          value={`₹${((data?.saas_subscription_revenue) || 0).toLocaleString('en-IN')}`}
+          subtitle="Monthly fees from paid plans (MRR)"
           icon={TrendingUp}
           variant="purple"
         />
@@ -162,9 +158,9 @@ export function AdminDashboardView() {
           variant="sky"
         />
         <AdminStatCard
-          title="PENDING PAYOUTS"
-          value={`₹${pendingPayoutTotal.toLocaleString('en-IN')}`}
-          subtitle="Monthly cafe settlements due"
+          title="ON FREE PLAN"
+          value={`${freePlanCafes} ${freePlanCafes === 1 ? 'Cafe' : 'Cafes'}`}
+          subtitle="Restaurants that could upgrade"
           icon={DollarSign}
           variant="orange"
         />
@@ -213,7 +209,7 @@ export function AdminDashboardView() {
           variant="purple"
         />
 
-        {/* Row 4: Customers & Settlements */}
+        {/* Row 4: Customers & payments */}
         <AdminStatCard
           title="TOTAL GUESTS / DINERS"
           value={((data?.total_customers) || 0).toLocaleString('en-IN')}
@@ -266,18 +262,18 @@ export function AdminDashboardView() {
           variant="blue"
         />
         <AdminStatCard
-          title="SAAS SUBSCRIPTION"
-          value={`₹${((data?.saas_subscription_revenue) || 0).toLocaleString('en-IN')}`}
-          subtitle="Monthly Pro/Enterprise cafe fees"
+          title="AI UPSELL SHARE"
+          value={`₹${((data?.ai_upsell_revenue) || 0).toLocaleString('en-IN')}`}
+          subtitle="Restaurant sales from AI suggestions"
           icon={DollarSign}
           variant="rose"
         />
 
         {/* Row 6: Platform Totals */}
         <AdminStatCard
-          title="CAFE NET EARNINGS"
+          title="RESTAURANT SALES COLLECTED"
           value={`₹${((data?.restaurants_earning) || 0).toLocaleString('en-IN')}`}
-          subtitle="Net payout to restaurant partners"
+          subtitle="Paid orders: all of it goes to the restaurants"
           icon={Store}
           variant="purple"
         />
@@ -291,7 +287,7 @@ export function AdminDashboardView() {
         <AdminStatCard
           title="PLATFORM TOTAL NET"
           value={`₹${((data?.platform_total) || 0).toLocaleString('en-IN')}`}
-          subtitle="Commission + SaaS subscriptions"
+          subtitle="Subscription fees (no commission on orders)"
           icon={TrendingUp}
           variant="teal"
         />
@@ -359,7 +355,7 @@ export function AdminDashboardView() {
             <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
               <div>
                 <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">Order Mix</h3>
-                <p className="text-xs text-zinc-400 font-medium mt-0.5">Dine-in settlement breakdown</p>
+                <p className="text-xs text-zinc-400 font-medium mt-0.5">How guests paid</p>
               </div>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/40 dark:text-emerald-300">
                 {totalOrders} Total
@@ -409,67 +405,8 @@ export function AdminDashboardView() {
         </div>
       </div>
 
-      {/* Platform Activity Feeds: Pending Settlements & Recent Orders */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Pending Settlements Feed */}
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-emerald-600" />
-              <h3 className="font-bold text-sm text-zinc-800 dark:text-zinc-100">
-                Pending Cafe Payouts & Settlements ({pendingSettlements.length})
-              </h3>
-            </div>
-            <Link
-              to="/admin/settlements"
-              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors"
-            >
-              View Payouts
-            </Link>
-          </div>
-
-          <div className="space-y-2.5">
-            {pendingSettlements.slice(0, 4).map((settlement) => (
-              <div
-                key={settlement.id}
-                className="p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-800/40 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0">
-                    <Store className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100 truncate">
-                      {settlement.cafe_name}
-                    </p>
-                    <span className="text-[10px] text-zinc-400">
-                      Cycle: {settlement.cycle_period} • {settlement.orders_count} orders
-                    </span>
-                  </div>
-                </div>
-
-                <div className="text-right shrink-0">
-                  <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">
-                    ₹{((settlement.net_payable) || 0).toLocaleString('en-IN')}
-                  </p>
-                  <span
-                    className={cn(
-                      'inline-block px-1.5 py-0.2 rounded text-[9px] font-bold mt-0.5 uppercase',
-                      settlement.status === 'settled'
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : settlement.status === 'processing'
-                        ? 'bg-sky-50 text-sky-700'
-                        : 'bg-amber-50 text-amber-700'
-                    )}
-                  >
-                    {settlement.status}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
+      {/* Platform activity: recent orders */}
+      <div className="grid grid-cols-1 gap-5">
         {/* Recent Platform Orders & Invoices Feed */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-2xl p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
           <div className="flex items-center justify-between">

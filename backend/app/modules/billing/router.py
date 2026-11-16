@@ -103,6 +103,47 @@ async def _plans_with_prices(db) -> list:
 
 # =========================================================================== restaurant owner
 
+VALUE_DAYS = 30
+
+
+async def _value_snapshot(db, cafe_id: str) -> Dict[str, Any]:
+    """
+    The restaurant's own last 30 days, for the plans page: what it sells, its average bill (so a plan's price can
+    be read as "N extra orders a month"), the guests it could reach on WhatsApp, and how full its plan's limits are.
+    """
+    from app.modules.platform.entitlements import entitlements_for, usage_for
+
+    since = utcnow() - timedelta(days=VALUE_DAYS)
+    rows = await db.orders.aggregate([
+        {"$match": {"cafe_id": cafe_id, "created_at": {"$gte": since}, "order_status": {"$nin": ["cancelled", "expired"]}}},
+        {"$group": {"_id": None, "orders": {"$sum": 1}, "revenue": {"$sum": "$total_paise"},
+                    "phones": {"$addToSet": "$customer_phone"}}},
+    ]).to_list(length=1)
+    agg = rows[0] if rows else {"orders": 0, "revenue": 0, "phones": []}
+    consent_rows = await db.consents.aggregate([
+        {"$match": {"cafe_id": cafe_id}},
+        {"$sort": {"timestamp": -1}},
+        {"$group": {"_id": "$phone", "yes": {"$first": "$marketing_consent"}}},
+        {"$match": {"yes": True}},
+        {"$count": "n"},
+    ]).to_list(length=1)
+    _, ent = await entitlements_for(db, cafe_id)
+    usage = await usage_for(db, cafe_id)
+    orders = int(agg["orders"])
+    return {
+        "days": VALUE_DAYS,
+        "orders": orders,
+        "revenue_paise": int(agg["revenue"] or 0),
+        "avg_order_paise": int(agg["revenue"] or 0) // orders if orders else 0,
+        "guests_with_phone": len([p for p in agg["phones"] if p]),
+        "guests_opted_in": int(consent_rows[0]["n"]) if consent_rows else 0,
+        "tables_used": usage["active_tables"],
+        "tables_limit": int(ent.get("max_tables") or 0),
+        "staff_used": usage["staff"],
+        "staff_limit": int(ent.get("max_staff") or 0),
+    }
+
+
 @router.get("/billing/me")
 async def my_billing(user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
     cafe = await _cafe(db, user.cafe_id)
@@ -125,6 +166,7 @@ async def my_billing(user: StaffUserResponse = Depends(owner_only), db=Depends(g
         "unpaid_action": s["billing_unpaid_action"],
         "states": [{"code": c, "name": n} for c, n in sorted(gst.STATES.items(), key=lambda x: x[1])],
         "cafe": {"name": cafe.get("name"), "email": cafe.get("owner_email"), "phone": cafe.get("phone"), "gstin": cafe.get("gstin"), "address": cafe.get("address")},
+        "value": await _value_snapshot(db, user.cafe_id),
     }
 
 

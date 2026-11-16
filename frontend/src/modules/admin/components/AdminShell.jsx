@@ -66,9 +66,7 @@ const ADMIN_NAV = [
       { href: '/admin/announcements', label: 'Announcements', icon: Megaphone, perm: 'announcements.view' },
       { href: '/admin/tables', label: 'Master QR & Standee Hub', icon: QrCode, perm: 'restaurants.view' },
       { href: '/admin/plans', label: 'SaaS Plans & Billing', icon: ShieldCheck, perm: 'plans.view' },
-      { href: '/admin/money-model', label: 'Money Model (Subscription / Commission)', icon: Wallet, perm: 'billing.view' },
       { href: '/admin/billing', label: 'Subscriptions & Billing', icon: CreditCard, perm: 'billing.view' },
-      { href: '/admin/settlements', label: 'Cafe Payouts & Settlements', icon: DollarSign, perm: 'finance.view' },
     ],
   },
   {
@@ -88,12 +86,6 @@ const ADMIN_NAV = [
     items: [
       { href: '/admin/customers', label: 'Registered Diners CRM', icon: Users, perm: 'customers.view' },
       { href: '/admin/privacy', label: 'Diner Privacy (DPDP)', icon: FileLock2, perm: 'privacy.view' },
-    ],
-  },
-  {
-    section: 'Financial Intelligence',
-    items: [
-      { href: '/admin/reports', label: 'Revenue & Commission Reports', icon: TrendingUp, perm: 'finance.view' },
     ],
   },
   {

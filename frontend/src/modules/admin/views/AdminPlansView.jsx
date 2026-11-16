@@ -16,6 +16,9 @@ import {
 import { adminService } from '../services/adminService';
 import { errorMessage, panelFetch } from '@/modules/restaurant/api/client';
 
+// Monthly limits that belong to a feature: shown crossed out (not "no limit") when the plan doesn't include it.
+const LIMIT_OF = { ai_messages_per_month: 'ai_waiter', campaign_messages_per_month: 'whatsapp_campaigns' };
+
 export function AdminPlansView() {
   const [plans, setPlans] = useState(() => adminService.getPlansSync());
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
@@ -50,7 +53,6 @@ export function AdminPlansView() {
     try {
       const updated = await adminService.updatePlan(editingPlan.id, {
         price_monthly: parseFloat(editingPlan.price_monthly) || 0,
-        commission_rate: parseFloat(editingPlan.commission_rate),
         max_tables: parseInt(editingPlan.max_tables, 10),
         entitlements: Object.fromEntries(
           features.filter((f) => f.key !== 'max_tables').map((f) => [
@@ -94,7 +96,7 @@ export function AdminPlansView() {
             SaaS Plans & Tenant Subscriptions
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Manage multi-tier recurring SaaS billing, table capacity limits, AI Waiter access, and platform commission rates.
+            Monthly plans, table and staff limits, and which features each plan includes. HelloTable earns from these subscriptions only; there is no commission on orders.
           </p>
         </div>
 
@@ -151,21 +153,25 @@ export function AdminPlansView() {
                   <span className="font-bold text-zinc-800 dark:text-zinc-200">{plan.max_tables} Tables</span>
                 </div>
                 <div>
-                  <span className="text-[10px] text-zinc-400 font-bold uppercase block">Take-Rate Cut</span>
-                  <span className="font-bold text-emerald-600">{plan.commission_rate}% Commission</span>
+                  <span className="text-[10px] text-zinc-400 font-bold uppercase block">Staff logins</span>
+                  <span className="font-bold text-zinc-800 dark:text-zinc-200">
+                    {plan.entitlements?.max_staff ? `${plan.entitlements.max_staff} Staff` : 'No limit'}
+                  </span>
                 </div>
               </div>
 
               {/* What the plan unlocks (enforced by the server) */}
               {features.length > 0 && plan.entitlements && (
                 <div className="mt-3 space-y-1 text-xs">
-                  {features.filter((f) => f.key !== 'max_tables').map((f) => {
+                  {features.filter((f) => f.key !== 'max_tables' && f.key !== 'max_staff').map((f) => {
                     const v = plan.entitlements[f.key];
-                    const on = f.type === 'bool' ? Boolean(v) : true;
+                    // A monthly limit only means something when its feature is in the plan.
+                    const parent = LIMIT_OF[f.key];
+                    const on = f.type === 'bool' ? Boolean(v) : !parent || Boolean(plan.entitlements[parent]);
                     return (
                       <div key={f.key} className={`flex items-center gap-2 ${on ? 'text-zinc-700 dark:text-zinc-200' : 'text-zinc-400 line-through'}`}>
                         {on ? <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" /> : <X className="w-3.5 h-3.5 shrink-0" />}
-                        <span>{f.type === 'int' ? `${f.label}: ${v ? Number(v).toLocaleString('en-IN') : 'no limit'}` : f.label}</span>
+                        <span>{f.type === 'int' && on ? `${f.label}: ${v ? Number(v).toLocaleString('en-IN') : 'no limit'}` : f.label}</span>
                       </div>
                     );
                   })}
@@ -269,19 +275,6 @@ export function AdminPlansView() {
                   type="number"
                   value={editingPlan.price_monthly}
                   onChange={(e) => setEditingPlan({ ...editingPlan, price_monthly: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 block mb-1">
-                  Platform Commission Rate (%)
-                </label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={editingPlan.commission_rate}
-                  onChange={(e) => setEditingPlan({ ...editingPlan, commission_rate: e.target.value })}
                   className="w-full px-3.5 py-2 text-xs rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100"
                 />
               </div>

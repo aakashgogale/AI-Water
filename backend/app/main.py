@@ -29,6 +29,8 @@ from app.modules.ai_waiter.router import router as ai_waiter_router
 from app.modules.auth_tenancy.router import router as auth_router
 from app.modules.briefs.router import router as briefs_router
 from app.modules.briefs.scheduler import run_brief_scheduler
+from app.modules.campaigns.router import router as campaigns_router
+from app.modules.campaigns.service import run_campaign_dispatcher
 from app.modules.feedback.router import router as feedback_router
 from app.modules.dayclose.router import router as dayclose_router
 from app.modules.menu_health.router import router as menu_health_router
@@ -73,6 +75,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_monitor(db), name="health-monitor"),
         asyncio.create_task(run_announcement_scheduler(db), name="announcement-scheduler"),
         asyncio.create_task(run_retention_daily(db), name="privacy-retention"),
+        asyncio.create_task(run_campaign_dispatcher(db), name="campaign-dispatcher"),
     ]
     for task in background:
         register_task(task.get_name(), task)  # the health page alerts if one of these stops
@@ -184,5 +187,6 @@ app.include_router(pos_router)
 app.include_router(stock_router)
 app.include_router(floor_router)
 app.include_router(push_router)
+app.include_router(campaigns_router)
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")

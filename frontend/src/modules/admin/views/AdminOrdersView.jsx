@@ -165,7 +165,7 @@ export function AdminOrdersView() {
             </span>
           </h1>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Consolidated transaction history, billing audit trails, 5% platform commission accounting, and UTR payment verification.
+            Every order across restaurants, bill audit trails and UTR payment verification. Order money belongs to the restaurant; HelloTable takes no commission.
           </p>
         </div>
 
@@ -247,17 +247,17 @@ export function AdminOrdersView() {
           </div>
         </div>
 
-        {/* Card 2: 5% Commission */}
+        {/* Card 2: Average order value */}
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-800 rounded-2xl p-4 shadow-[0_1px_3px_rgba(0,0,0,0.04)] hover:shadow-md transition-shadow flex items-center justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-              COMMISSION EARNED
+              AVG ORDER VALUE
             </p>
             <p className="text-2xl font-bold tracking-tight text-zinc-800 dark:text-zinc-100 mt-1 tabular-nums">
-              ₹{(totalGMV * 0.05).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+              ₹{(orders.length ? totalGMV / orders.length : 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </p>
-            <p className="text-[11px] text-emerald-600 font-semibold mt-0.5">
-              5% platform take-rate
+            <p className="text-[11px] text-zinc-500 font-medium mt-0.5">
+              Per order, across restaurants
             </p>
           </div>
           <div className="w-10 h-10 rounded-xl bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-900/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
@@ -513,7 +513,6 @@ export function AdminOrdersView() {
                     <th className="px-5 py-3.5">Cafe Branch</th>
                     <th className="px-5 py-3.5">Diner & Items</th>
                     <th className="px-5 py-3.5">Bill Amount</th>
-                    <th className="px-5 py-3.5">Platform Cut (5%)</th>
                     <th className="px-5 py-3.5">Status</th>
                     <th className="px-5 py-3.5">Payment</th>
                     <th className="px-5 py-3.5 text-right">Actions</th>
@@ -571,17 +570,7 @@ export function AdminOrdersView() {
                             <span className="font-bold text-zinc-800 dark:text-zinc-100">
                               ₹{order.total_amount.toFixed(2)}
                             </span>
-                            <p className="text-[10px] text-zinc-400">Incl. 5% GST</p>
-                          </div>
-                        </td>
-
-                        {/* Platform Commission Cut */}
-                        <td className="px-5 py-4">
-                          <div>
-                            <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                              +₹{(order.total_amount * 0.05).toFixed(2)}
-                            </span>
-                            <p className="text-[10px] text-zinc-400">5% Take-rate</p>
+                            <p className="text-[10px] text-zinc-400">Incl. taxes</p>
                           </div>
                         </td>
 

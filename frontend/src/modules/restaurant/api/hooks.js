@@ -37,6 +37,11 @@ export const panelKeys = {
   tableBill: (number) => ['panel', 'table-bill', String(number)],
   pushConfig: ['panel', 'push', 'config'],
   pushDevices: ['panel', 'push', 'devices'],
+  campaigns: ['panel', 'campaigns'],
+  campaignOverview: ['panel', 'campaigns', 'overview'],
+  campaignIdeas: ['panel', 'campaigns', 'ideas'],
+  campaign: (id) => ['panel', 'campaigns', 'detail', id],
+  campaignAudience: (segment, days, dish) => ['panel', 'campaigns', 'audience', segment, days ?? null, dish ?? null],
 };
 
 const enabled = () => Boolean(usePanelAuth.getState().session);
@@ -593,15 +598,6 @@ export function useCancelSubscription() {
   });
 }
 
-/** Monthly payouts of online payments (commission model): what Razorpay Route moved to the restaurant. */
-export function useMyPayouts(enabledFlag = true) {
-  return useQuery({
-    queryKey: ['panel', 'payouts'],
-    queryFn: () => panelFetch('/v1/admin/settlements', { query: { status: 'all' } }),
-    enabled: enabled() && enabledFlag,
-  });
-}
-
 export const billingCheckout = (planKey) => panelFetch('/v1/billing/checkout', { method: 'POST', body: { plan_key: planKey } });
 export const billingVerify = (body) => panelFetch('/v1/billing/verify', { method: 'POST', body });
 
@@ -824,3 +820,58 @@ export async function printBill(orderId) {
   }
 }
 
+
+// ------------------------------------------------------------------ WhatsApp campaigns
+
+export function useCampaignOverview() {
+  return useQuery({ queryKey: panelKeys.campaignOverview, queryFn: () => panelFetch('/v1/campaigns/overview', { noMock: true }), enabled: enabled() });
+}
+
+export function useCampaigns() {
+  // Sending campaigns move on their own: refresh while the page is open.
+  return useQuery({ queryKey: panelKeys.campaigns, queryFn: () => panelFetch('/v1/campaigns', { noMock: true }), enabled: enabled(), refetchInterval: 20_000 });
+}
+
+export function useCampaign(id) {
+  return useQuery({
+    queryKey: panelKeys.campaign(id),
+    queryFn: () => panelFetch(`/v1/campaigns/${id}`, { noMock: true }),
+    enabled: enabled() && Boolean(id),
+    refetchInterval: 15_000,
+  });
+}
+
+export function useCampaignIdeas() {
+  return useQuery({ queryKey: panelKeys.campaignIdeas, queryFn: () => panelFetch('/v1/campaigns/ideas', { noMock: true }), enabled: enabled(), staleTime: 60_000 });
+}
+
+export function useCampaignAudience(segment, days, dish) {
+  return useQuery({
+    queryKey: panelKeys.campaignAudience(segment, days, dish),
+    queryFn: () => panelFetch('/v1/campaigns/audience', { query: { segment, days, dish }, noMock: true }),
+    enabled: enabled() && Boolean(segment) && (segment !== 'dish' || Boolean(dish)),
+    staleTime: 30_000,
+  });
+}
+
+export function composeCampaignRequest(body) {
+  return panelFetch('/v1/campaigns/compose', { method: 'POST', body, noMock: true });
+}
+
+export function campaignPreviewRequest(message, dealCode) {
+  return panelFetch('/v1/campaigns/preview', { query: { message, deal_code: dealCode || undefined }, noMock: true });
+}
+
+export function useCreateCampaign() {
+  return usePanelMutation((body) => panelFetch('/v1/campaigns', { method: 'POST', body, noMock: true }), {
+    invalidate: [panelKeys.campaigns, panelKeys.campaignOverview],
+    success: (c) => c.note || (new Date(c.scheduled_at).getTime() > Date.now() + 60_000 ? 'Campaign scheduled' : 'Campaign is sending'),
+  });
+}
+
+export function useCancelCampaign() {
+  return usePanelMutation((id) => panelFetch(`/v1/campaigns/${id}/cancel`, { method: 'POST', noMock: true }), {
+    invalidate: [panelKeys.campaigns],
+    success: 'Campaign cancelled',
+  });
+}

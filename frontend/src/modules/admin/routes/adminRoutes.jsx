@@ -7,7 +7,6 @@ import { PermissionGuard } from '../components/PermissionGuard';
 import { AdminAdminsView } from '../views/AdminAdminsView';
 import { AdminSecurityView } from '../views/AdminSecurityView';
 import { AdminBillingView } from '../views/AdminBillingView';
-import { AdminMoneyModelView } from '../views/AdminMoneyModelView';
 import { AdminHealthView } from '../views/AdminHealthView';
 import { AdminRestaurantHealthView } from '../views/AdminRestaurantHealthView';
 import { AdminSupportView } from '../views/AdminSupportView';
@@ -21,14 +20,12 @@ import { AdminRestaurantsView } from '../views/AdminRestaurantsView';
 import { AdminJoiningRequestsView } from '../views/AdminJoiningRequestsView';
 import { AdminTablesView } from '../views/AdminTablesView';
 import { AdminPlansView } from '../views/AdminPlansView';
-import { AdminSettlementsView } from '../views/AdminSettlementsView';
 import { AdminFoodsView } from '../views/AdminFoodsView';
 import { AdminCategoriesView } from '../views/AdminCategoriesView';
 import { AdminFoodApprovalsView } from '../views/AdminFoodApprovalsView';
 import { AdminAddonsView } from '../views/AdminAddonsView';
 import { AdminAiWaiterView } from '../views/AdminAiWaiterView';
 import { AdminCustomersView } from '../views/AdminCustomersView';
-import { AdminReportsView } from '../views/AdminReportsView';
 import { AdminSettingsView } from '../views/AdminSettingsView';
 import { AdminAuditLogsView } from '../views/AdminAuditLogsView';
 import { AdminLoginView } from '@/modules/restaurant/views/AuthViews';
@@ -64,9 +61,10 @@ export const adminRoutes = (
     <Route path="privacy" element={<AdminPrivacyView />} />
     <Route path="tables" element={<AdminTablesView />} />
     <Route path="plans" element={<AdminPlansView />} />
-    <Route path="settlements" element={<AdminSettlementsView />} />
+    {/* HelloTable is subscription-only: no commission, payouts or settlements; old links land on Billing. */}
+    <Route path="settlements" element={<Navigate to="/admin/billing" replace />} />
     <Route path="billing" element={<AdminBillingView />} />
-    <Route path="money-model" element={<AdminMoneyModelView />} />
+    <Route path="money-model" element={<Navigate to="/admin/billing" replace />} />
 
     {/* Orders & Audit */}
     <Route path="orders" element={<AdminOrdersView />} />
@@ -80,7 +78,7 @@ export const adminRoutes = (
     <Route path="customers" element={<AdminCustomersView />} />
 
     {/* Financials & Global Settings */}
-    <Route path="reports" element={<AdminReportsView />} />
+    <Route path="reports" element={<Navigate to="/admin/billing" replace />} />
     <Route path="settings" element={<AdminSettingsView />} />
     <Route path="audit-logs" element={<AdminAuditLogsView />} />
     <Route path="health" element={<AdminHealthView />} />

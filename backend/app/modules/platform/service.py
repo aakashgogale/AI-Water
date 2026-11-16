@@ -27,6 +27,13 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "ai_monthly_budget_inr": 0.0,
     "ai_price_input_per_m_inr": 26.0,
     "ai_price_output_per_m_inr": 210.0,
+    # WhatsApp campaigns: Meta's price per marketing message (shown to restaurants as an estimate, 0 = hidden),
+    # at most this many offers per guest per restaurant per week, and no sending in the quiet hours (IST).
+    "campaigns_enabled": True,
+    "campaign_message_cost_paise": 0,
+    "campaign_weekly_cap": 2,
+    "campaign_send_from_hour": 10,
+    "campaign_send_until_hour": 21,
     # Diner data privacy (DPDP Act 2023)
     "privacy_mask_for_admins": True,
     "privacy_request_sla_days": 30,
@@ -52,6 +59,18 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "billing_support_email": "",
 }
 
+# The plans' first wording (it promised commission rates and multi-outlet support HelloTable doesn't have). A plan
+# still carrying it word for word is moved to the current wording; anything an admin rewrote is left alone.
+LEGACY_PLAN_COPY: Dict[str, Dict[str, Any]] = {
+    "plan_free": {"features": ["Up to 8 tables with signed QR codes", "Live kitchen board and staff call alerts",
+                               "Manual UPI payment verification", "Daily sales reports"]},
+    "plan_pro": {"features": ["Up to 25 tables", "AI waiter with smart upsell", "Deals and promo codes",
+                              "Customer CRM with consent tracking", "Priority support"]},
+    "plan_enterprise": {"badge": "Multi-Outlet", "tagline": "High-volume venues and chains with the lowest commission.",
+                        "features": ["Up to 100 tables", "Everything in Growth Pro", "Lowest platform commission",
+                                     "Dedicated account manager"]},
+}
+
 DEFAULT_PLANS: List[Dict[str, Any]] = [
     {
         "_id": "plan_free",
@@ -60,10 +79,10 @@ DEFAULT_PLANS: List[Dict[str, Any]] = [
         "badge": "Starter",
         "tagline": "Launch a single outlet with QR ordering in minutes.",
         "features": [
-            "Up to 8 tables with signed QR codes",
-            "Live kitchen board and staff call alerts",
-            "Manual UPI payment verification",
-            "Daily sales reports",
+            "QR ordering with signed table codes",
+            "Live orders, kitchen display and table requests",
+            "UPI and cash payments, bills and KOT printing",
+            "Sales reports and order history",
         ],
         "price_monthly_paise": 0,
         "commission_rate": 5.0,
@@ -77,11 +96,7 @@ DEFAULT_PLANS: List[Dict[str, Any]] = [
         "badge": "Most Popular",
         "tagline": "AI waiter, deals and deeper analytics for busy floors.",
         "features": [
-            "Up to 25 tables",
-            "AI waiter with smart upsell",
-            "Deals and promo codes",
-            "Customer CRM with consent tracking",
-            "Priority support",
+            "Everything in Starter Free",
         ],
         "price_monthly_paise": 299900,
         "commission_rate": 3.5,
@@ -92,13 +107,10 @@ DEFAULT_PLANS: List[Dict[str, Any]] = [
         "_id": "plan_enterprise",
         "key": "enterprise",
         "name": "Enterprise Cloud",
-        "badge": "Multi-Outlet",
-        "tagline": "High-volume venues and chains with the lowest commission.",
+        "badge": "Large venues",
+        "tagline": "For large, high-volume restaurants: no limits on staff, AI or campaigns.",
         "features": [
-            "Up to 100 tables",
             "Everything in Growth Pro",
-            "Lowest platform commission",
-            "Dedicated account manager",
         ],
         "price_monthly_paise": 799900,
         "commission_rate": 2.0,

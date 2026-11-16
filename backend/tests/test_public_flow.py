@@ -353,9 +353,9 @@ async def test_upi_orders_tell_the_diner_whom_to_pay(client, world):
 
     item = str((await menu_item(db, world["cafe_a"]))["_id"])
     upi = (await client.post("/v1/public/orders", json=order_payload(item, payment_method="upi"))).json()
-    assert upi["upi"] == {"payee": "cafe@upi", "name": upi["cafeName"]}
+    assert upi["upi"] == {"payee": "cafe@okaxis", "name": upi["cafeName"]}
     tracked = (await client.get(f"/v1/public/orders/{upi['id']}", params={"token": upi["trackingToken"]})).json()
-    assert tracked["upi"]["payee"] == "cafe@upi"
+    assert tracked["upi"]["payee"] == "cafe@okaxis"
 
     # once a reference is sent, or for counter orders, there is nothing to pay by UPI
     paid = await client.post(f"/v1/public/orders/{upi['id']}/payment-submission", json={"token": upi["trackingToken"], "utr": "UTR123456"})

@@ -9,7 +9,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.modules.privacy import service as privacy
 from app.modules.platform.service import get_platform_settings
-from app.modules.platform.entitlements import gate
+from app.modules.platform.entitlements import feature_enabled, gate
 from app.database import get_database
 from app.modules.admin import analytics
 from app.modules.admin.models import (
@@ -32,6 +32,8 @@ from app.modules.bills.service import BillService, render_bill_html
 from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
 from app.modules.cafes.public import table_qr_url
 from app.modules.cafes.repository import CafeRepository
+from app.modules.cafes.upi import cafe_upi_id
+from app.modules.money.service import route_ready
 from app.modules.cart.repository import CartRepository
 from app.modules.menu.repository import MenuRepository
 from app.modules.orders.models import OrderResponse, OrderStatus, PaymentStatus, StatusHistoryEntry
@@ -93,7 +95,9 @@ def _build_cafe_response(
         address=cafe.get("address"),
         fssai_no=cafe.get("fssai_no"),
         gstin=cafe.get("gstin"),
-        upi_id=cafe.get("upi_id"),
+        upi_id=cafe_upi_id(cafe) or None,  # the sign-up placeholder is shown as "not provided"
+        payment_mode=cafe.get("payment_mode") or "pay_now",
+        pay_first_active=(cafe.get("payment_mode") or "pay_now") == "pay_now" and (bool(cafe_upi_id(cafe)) or route_ready(cafe)),
         bank_name=cafe.get("bank_name"),
         opening_time=cafe.get("opening_time"),
         closing_time=cafe.get("closing_time"),
@@ -392,7 +396,7 @@ async def update_cafe(
     current_user: StaffUserResponse = Depends(require_admin("restaurants.manage")),
     db=Depends(get_database),
 ):
-    """Change a cafe's plan, commission rate or lifecycle state."""
+    """Change a cafe's plan, commission rate, lifecycle state, or how its diners pay (payment mode and UPI ID)."""
     admin_repo = AdminCafeRepository(db)
     cafe = await admin_repo.get_cafe_by_id(cafe_id)
     if not cafe:
@@ -408,11 +412,15 @@ async def update_cafe(
         update_dict["plan"] = update_dict["plan"].lower().strip()
         if not await get_plan_by_key(db, update_dict["plan"]):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown plan '{updates.plan}'")
+    if update_dict.get("upi_id") is not None:
+        update_dict["upi_id"] = update_dict["upi_id"].strip()
     if update_dict:
         await admin_repo.update_cafe(str(cafe["_id"]), update_dict)
         from app.modules.platform.entitlements import invalidate_entitlements
 
         invalidate_entitlements(str(cafe["_id"]))
+        if {"payment_mode", "upi_id"} & set(update_dict):
+            await CafeRepository(db).bump_cache_version(str(cafe["_id"]))  # diners see the new way to pay at once
 
     if target_status is not None:
         await _apply_cafe_state(db, str(cafe["_id"]), CafeStatus(target_status))
@@ -674,7 +682,10 @@ async def get_reports_summary(
         start, end = parse_range(date_from, end=False), parse_range(date_to, end=True)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    return await analytics.report_summary(db, resolve_scope(current_user, cafe_id), start, end)
+    scope = resolve_scope(current_user, cafe_id)
+    # AI waiter, suggestion and guest insights follow the restaurant's plan (Growth insights); admins see all.
+    unlocked = current_user.role == UserRole.PLATFORM_ADMIN or not scope or await feature_enabled(db, scope, "advanced_analytics")
+    return await analytics.report_summary(db, scope, start, end, growth_unlocked=unlocked)
 
 
 # ----------------------------------------------------------------------------- customers

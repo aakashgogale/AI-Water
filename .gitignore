@@ -13,3 +13,8 @@ backend/uploads/
 
 
 config.bat
+
+# Secrets: never commit (each machine and server keeps its own)
+.env
+backend/.env
+frontend/.env.local

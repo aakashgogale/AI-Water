@@ -77,6 +77,8 @@ async def get_money_model(user: StaffUserResponse = Depends(require_admin("billi
 @router.put("/admin/money-model")
 async def set_platform_model(data: PlatformModel, user: StaffUserResponse = Depends(require_admin("settings.manage")), db=Depends(get_database)):
     """The default for every restaurant without its own choice. Takes effect on the next diner order."""
+    if data.model == "commission":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "HelloTable runs on monthly subscriptions only; there is no commission model.")
     before = (await get_platform_settings(db)).get("money_model")
     await update_platform_settings(db, {"money_model": data.model}, user.id)
     invalidate_settings_cache()
@@ -91,6 +93,8 @@ async def set_cafe_money(cafe_id: str, data: CafeMoney, user: StaffUserResponse 
     if not cafe:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
     fields = data.model_dump(exclude_unset=True)
+    if fields.get("override") == "commission":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "HelloTable runs on monthly subscriptions only; there is no commission model.")
     if "override" in fields:
         await db.cafes.update_one({"_id": cafe["_id"]}, {"$set": {"money_model": fields["override"]}})
     if "route_account_id" in fields:
