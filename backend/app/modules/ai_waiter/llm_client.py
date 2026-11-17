@@ -9,12 +9,50 @@ from app.modules.health.ai_usage import estimate_tokens, is_quota_error, note_ai
 
 # How long one model may take to start its reply (or pause mid-reply) before the next model is tried.
 # Overloaded models sometimes hang for a minute; diners should not watch "Thinking..." that long.
-ATTEMPT_TIMEOUT = httpx.Timeout(15.0, connect=8.0)
+# Gemini normally starts replying in 1-2.5 s (measured), so 8 s without a word means it is stuck: try the next one.
+ATTEMPT_TIMEOUT = httpx.Timeout(8.0, connect=5.0)
 # A model that just failed is tried last for this long, so each turn doesn't wait on it again. Used-up quota
 # (429, e.g. the free tier's daily limit) lasts much longer than a moment of high demand.
 COOLDOWN_S = 60
 QUOTA_COOLDOWN_S = 15 * 60
 BUSY_MESSAGE = "The AI waiter is busy right now. Please try again in a moment, or order from the menu."
+
+_GOOGLE_HOST = "generativelanguage.googleapis.com"
+# Gemini 3 models reject a tool call in the history that has no thought signature (400 "Function call is missing
+# a thought_signature"). That happens whenever an earlier step of the conversation was answered by a backup model
+# that does not send one. Google documents this placeholder for function calls the current model did not make.
+PLACEHOLDER_THOUGHT_SIGNATURE = "skip_thought_signature_validator"
+
+
+def messages_for_provider(base_url: str, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    The conversation in the shape this provider accepts. Gemini gets a thought signature on every earlier tool
+    call (the real one when the model sent it, the placeholder otherwise); other OpenAI-compatible providers get
+    no Google-only fields. The stored conversation is never changed.
+    """
+    google = _GOOGLE_HOST in (base_url or "")
+    out: List[Dict[str, Any]] = []
+    for message in messages:
+        calls = message.get("tool_calls")
+        if not calls:
+            out.append(message)
+            continue
+        adapted = []
+        for call in calls:
+            call = dict(call)
+            if google:
+                extra = dict(call.get("extra_content") or {})
+                google_extra = dict(extra.get("google") or {})
+                if not google_extra.get("thought_signature"):
+                    google_extra["thought_signature"] = PLACEHOLDER_THOUGHT_SIGNATURE
+                extra["google"] = google_extra
+                call["extra_content"] = extra
+            else:
+                call.pop("extra_content", None)
+            adapted.append(call)
+        out.append({**message, "tool_calls": adapted})
+    return out
+
 
 class EmptyReplyError(RuntimeError):
     """The model finished without text or a tool call."""
@@ -24,6 +62,25 @@ _clients: Dict[Tuple[str, str], AsyncOpenAI] = {}
 _down_until: Dict[str, float] = {}
 # Providers whose streaming API rejects `stream_options` (token usage on a stream); their usage is estimated.
 _no_stream_usage: set = set()
+# Models that rejected `reasoning_effort`; they are called without it from then on.
+_no_reasoning_effort: set = set()
+
+
+def reasoning_effort_for(base_url: str, model: str) -> Optional[str]:
+    """The `reasoning_effort` to send this model, or None to leave its default (see AI_REASONING_EFFORT)."""
+    setting = (settings.AI_REASONING_EFFORT or "auto").strip().lower()
+    if setting in ("", "off", "default"):
+        return None
+    if setting != "auto":
+        return setting
+    if _GOOGLE_HOST not in (base_url or ""):
+        return None
+    name = model.lower()
+    if name.startswith("gemini-3"):
+        return "minimal"  # Gemini 3 cannot switch thinking off; minimal is its fastest setting
+    if name.startswith("gemini-2.5-flash"):
+        return "none"  # 2.5 Flash thinks by default; Flash-Lite already does not
+    return None
 
 
 def model_cooldowns() -> Dict[str, float]:
@@ -116,7 +173,7 @@ class LLMClient:
             meter = {}
         kwargs: Dict[str, Any] = {
             "model": model,
-            "messages": messages,
+            "messages": messages_for_provider(base_url, messages),
             "stream": True,
         }
         if tools:
@@ -124,16 +181,25 @@ class LLMClient:
             kwargs["tool_choice"] = "auto"
         if base_url not in _no_stream_usage:
             kwargs["stream_options"] = {"include_usage": True}  # the last chunk then carries token usage
+        effort = reasoning_effort_for(base_url, model)
+        if effort and model not in _no_reasoning_effort:
+            kwargs["reasoning_effort"] = effort
 
         try:
             stream = await _client(base_url, api_key).chat.completions.create(**kwargs)
         except Exception as e:
-            if "stream_options" in kwargs and getattr(e, "status_code", None) == 400 and "stream" in str(e).lower():
+            text = str(e).lower()
+            if getattr(e, "status_code", None) != 400:
+                raise
+            if "reasoning_effort" in kwargs and ("reasoning" in text or "thinking" in text):
+                _no_reasoning_effort.add(model)  # this model does not take the setting: use its default
+                kwargs.pop("reasoning_effort")
+            elif "stream_options" in kwargs and "stream" in text:
                 _no_stream_usage.add(base_url)  # this provider does not support it: estimate instead
                 kwargs.pop("stream_options")
-                stream = await _client(base_url, api_key).chat.completions.create(**kwargs)
             else:
                 raise
+            stream = await _client(base_url, api_key).chat.completions.create(**kwargs)
 
         current_tool_calls: Dict[int, Dict[str, Any]] = {}
         said_something = False

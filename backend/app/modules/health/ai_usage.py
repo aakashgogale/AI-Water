@@ -55,30 +55,30 @@ async def note_ai_call(
     feature: Optional[str] = None,
     cafe_id: Optional[str] = None,
 ) -> None:
-    scope = _scope.get() or {}
-    db = db or scope.get("db")
-    if db is None:
-        try:
+    """Records one AI call. Never raises: usage tracking must not break the AI feature it measures."""
+    try:
+        scope = _scope.get() or {}
+        # Database objects refuse bool() (PyMongo raises NotImplementedError), so compare with None.
+        if db is None:
+            db = scope.get("db")
+        if db is None:
             from app.database import get_database
 
             db = get_database()
-        except Exception:
-            return
-    usage = usage or {}
-    doc = {
-        "feature": feature or scope.get("feature") or "other",
-        "cafe_id": cafe_id or scope.get("cafe_id"),
-        "model": model,
-        "ok": error is None,
-        "quota": bool(error is not None and is_quota_error(error)),
-        "error": f"{type(error).__name__}: {str(error)[:300]}" if error is not None else None,
-        "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-        "completion_tokens": int(usage.get("completion_tokens") or 0),
-        "estimated": estimated,
-        "latency_ms": int((time.monotonic() - started) * 1000),
-        "created_at": utcnow(),
-    }
-    try:
+        usage = usage or {}
+        doc = {
+            "feature": feature or scope.get("feature") or "other",
+            "cafe_id": cafe_id or scope.get("cafe_id"),
+            "model": model,
+            "ok": error is None,
+            "quota": bool(error is not None and is_quota_error(error)),
+            "error": f"{type(error).__name__}: {str(error)[:300]}" if error is not None else None,
+            "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+            "completion_tokens": int(usage.get("completion_tokens") or 0),
+            "estimated": estimated,
+            "latency_ms": int((time.monotonic() - started) * 1000),
+            "created_at": utcnow(),
+        }
         await db.ai_calls.insert_one(doc)
-    except Exception as exc:  # usage tracking must never break the AI feature itself
-        logger.warning(f"Could not record AI usage: {exc}")
+    except Exception as exc:
+        logger.warning(f"Could not record AI usage: {type(exc).__name__}: {exc}")
