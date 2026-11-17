@@ -624,6 +624,47 @@ export function useSendBrief() {
   });
 }
 
+// ----------------------------------------------------------------------------- online payments (own Razorpay)
+
+const GATEWAY_KEY = ['panel', 'payment-gateway'];
+const GATEWAY_GROUPS = [GATEWAY_KEY, panelKeys.cafe];
+
+export function usePaymentGateway(on = true) {
+  return useQuery({
+    queryKey: GATEWAY_KEY,
+    queryFn: () => panelFetch('/v1/cafes/payment-gateway', { noMock: true }),
+    enabled: enabled() && on,
+  });
+}
+
+export function useConnectGateway() {
+  return usePanelMutation((keys) => panelFetch('/v1/cafes/payment-gateway', { method: 'PUT', body: keys, noMock: true }), {
+    invalidate: GATEWAY_GROUPS,
+    success: 'Razorpay connected. Guests can now pay inside the menu.',
+  });
+}
+
+export function useSwitchGateway() {
+  return usePanelMutation((enabled) => panelFetch('/v1/cafes/payment-gateway', { method: 'PATCH', body: { enabled }, noMock: true }), {
+    invalidate: GATEWAY_GROUPS,
+    success: (_, on) => (on ? 'Online payment is on' : 'Online payment is paused'),
+  });
+}
+
+export function useCheckGateway() {
+  return usePanelMutation(() => panelFetch('/v1/cafes/payment-gateway/check', { method: 'POST', noMock: true }), {
+    invalidate: GATEWAY_GROUPS,
+    success: (r) => (r?.status === 'connected' ? 'Your keys work' : 'Razorpay did not accept the saved keys'),
+  });
+}
+
+export function useDisconnectGateway() {
+  return usePanelMutation(() => panelFetch('/v1/cafes/payment-gateway', { method: 'DELETE', noMock: true }), {
+    invalidate: GATEWAY_GROUPS,
+    success: 'Razorpay disconnected',
+  });
+}
+
 export function useUpdateCafe() {
   return usePanelMutation(
     (patch) => panelFetch('/v1/cafes/settings', { method: 'PATCH', body: patch }),

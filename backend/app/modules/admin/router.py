@@ -33,7 +33,7 @@ from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique
 from app.modules.cafes.public import cafe_logo, table_qr_url
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cafes.upi import cafe_upi_id
-from app.modules.money.service import route_ready
+from app.modules.money.cafe_gateway import gateway_connected, gateway_of, mode_of
 from app.modules.cart.repository import CartRepository
 from app.modules.menu.repository import MenuRepository
 from app.modules.orders.models import OrderResponse, OrderStatus, PaymentStatus, StatusHistoryEntry
@@ -98,7 +98,14 @@ def _build_cafe_response(
         gstin=cafe.get("gstin"),
         upi_id=cafe_upi_id(cafe) or None,  # the sign-up placeholder is shown as "not provided"
         payment_mode=cafe.get("payment_mode") or "pay_now",
-        pay_first_active=(cafe.get("payment_mode") or "pay_now") == "pay_now" and (bool(cafe_upi_id(cafe)) or route_ready(cafe)),
+        pay_first_active=(cafe.get("payment_mode") or "pay_now") == "pay_now" and (bool(cafe_upi_id(cafe)) or gateway_connected(cafe)),
+        # The restaurant's own Razorpay (never the keys): connected, paused or failing, and live or test.
+        online_payment={
+            "connected": bool(gateway_of(cafe).get("key_id")),
+            "active": gateway_connected(cafe),
+            "status": gateway_of(cafe).get("status"),
+            "mode": mode_of(gateway_of(cafe)["key_id"]) if gateway_of(cafe).get("key_id") else None,
+        },
         bank_name=cafe.get("bank_name"),
         opening_time=cafe.get("opening_time"),
         closing_time=cafe.get("closing_time"),

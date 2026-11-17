@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BellRing, CheckCircle2, ChefHat, ChevronRight, Clock, Wallet, XCircle } from 'lucide-react';
 import { cn } from '@/shared/utils/helpers';
 import { useUserCart } from '../context/UserCartContext';
 import { useLiveOrders, useTick } from '../hooks/useLiveOrders';
 import { TRACK_STEPS, describeOrder, isTrackable } from '../lib/orderProgress';
+import { NotifyMeButton } from './OrderAlerts';
 
 // Light card tinted by status: soft wash, coloured icon tile, matching bar and step dots.
 const TONE = {
@@ -59,21 +60,7 @@ export function LiveOrderTracker() {
   const { cartCount } = useUserCart();
   const tracked = orders.filter((o) => isTrackable(o, now));
 
-  // A short buzz when the food is ready, so a phone face-down on the table still tells the diner.
-  const lastStatus = useRef(new Map());
-  useEffect(() => {
-    tracked.forEach((o) => {
-      const before = lastStatus.current.get(o.id);
-      if (before && before !== o.orderStatus && o.orderStatus === 'ready') {
-        try {
-          navigator.vibrate?.([120, 60, 120]);
-        } catch {
-          // vibration is optional
-        }
-      }
-      lastStatus.current.set(o.id, o.orderStatus);
-    });
-  }, [tracked]);
+  // Sound, buzz and notifications on status changes are handled app-wide by <OrderAlerts />.
 
   if (tracked.length === 0) return null;
 
@@ -92,6 +79,11 @@ export function LiveOrderTracker() {
           cartCount > 0 ? 'bottom-[calc(8.75rem+env(safe-area-inset-bottom))]' : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]',
         )}
       >
+        {['awaiting_payment', 'new', 'preparing'].includes(view.status) && (
+          <div className="mb-2 flex justify-center">
+            <NotifyMeButton orders={tracked} />
+          </div>
+        )}
         <button
           type="button"
           onClick={() => navigate('/user/orders')}

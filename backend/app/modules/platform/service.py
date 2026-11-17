@@ -19,6 +19,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "emergency_pause_orders": False,
     "require_admin_2fa": False,  # off for now; switch on in Platform Settings when wanted
     "money_model": "subscription",
+    # Guests pay inside the menu on restaurants that connected their own payment gateway.
+    "diner_online_payments": True,
     # Platform health and alerts
     "alert_webhook_url": "",
     "stuck_order_minutes": 15,

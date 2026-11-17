@@ -71,11 +71,17 @@ export function describeOrder(order, now = Date.now()) {
       }
       within = 0.06;
       break;
-    case 'new':
+    case 'new': {
+      // The estimate comes from the dishes ordered; the kitchen's queue says how soon it starts.
+      const ahead = Number(order.ordersAhead) || 0;
       title = 'Order sent to the kitchen';
-      detail = `Waiting for the restaurant to accept · ${ago(inStage)}`;
+      detail = [
+        ahead > 0 ? `${ahead} order${ahead === 1 ? '' : 's'} ahead of yours` : `Sent ${ago(inStage)}`,
+        `about ${estimate} min to cook`,
+      ].join(' · ');
       within = 0.15;
       break;
+    }
     case 'preparing': {
       const left = estimate - inStage;
       title = 'Preparing your order';

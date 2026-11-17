@@ -1,37 +1,77 @@
 import { useCallback, useEffect, useState } from 'react';
 import { TERMINAL_ORDER_STATUSES, userApiService } from '../services/userApiService';
 
-const ACTIVE_POLL_MS = 4_000;
+const TICK_MS = 4_000;
 
-/**
- * This phone's orders at the current restaurant, kept live: shown from storage at once, then refreshed
- * every few seconds while any order is still with the kitchen, and again whenever the tab comes back.
+/*
+ * One poller for the whole diner app, shared by everything that shows or watches orders (the floating tracker,
+ * the order alerts): while any order on this phone is still with the kitchen its status is fetched every few
+ * seconds (only while the page is visible), and once more whenever the guest comes back to the tab.
  */
-export function useLiveOrders() {
-  const [orders, setOrders] = useState(() => userApiService.peekOrderHistory());
+const listeners = new Set();
+let latest = null;
+let inflight = null;
+let timer = null;
 
-  const refresh = useCallback(async () => {
-    try {
-      setOrders(await userApiService.refreshOrders());
-    } catch {
-      // offline for a moment: keep showing the last known status
-    }
+const signature = (orders) => (orders || []).map((o) => `${o.id}:${o.orderStatus}:${o.paymentStatus}`).join('|');
+const hasActive = (orders) => orders.some((o) => o.trackingToken && !TERMINAL_ORDER_STATUSES.includes(o.orderStatus));
+
+function emit(orders) {
+  latest = orders;
+  listeners.forEach((fn) => fn(orders));
+}
+
+function refreshShared() {
+  if (!inflight) {
+    inflight = userApiService
+      .refreshOrders()
+      .then(emit)
+      .catch(() => {}) // offline for a moment: keep showing the last known status
+      .finally(() => {
+        inflight = null;
+      });
+  }
+  return inflight;
+}
+
+function tick() {
+  // A newly placed order is in local storage at once; pick it up without waiting for a page change.
+  const local = userApiService.peekOrderHistory();
+  if (hasActive(local) && !document.hidden) refreshShared();
+  else if (signature(local) !== signature(latest)) emit(local);
+}
+
+function onVisible() {
+  if (!document.hidden) refreshShared();
+}
+
+function start() {
+  if (timer) return;
+  timer = setInterval(tick, TICK_MS);
+  document.addEventListener('visibilitychange', onVisible);
+}
+
+function stop() {
+  clearInterval(timer);
+  timer = null;
+  document.removeEventListener('visibilitychange', onVisible);
+}
+
+/** This phone's orders at the current restaurant, kept live. */
+export function useLiveOrders() {
+  const [orders, setOrders] = useState(() => latest || userApiService.peekOrderHistory());
+
+  useEffect(() => {
+    listeners.add(setOrders);
+    start();
+    refreshShared();
+    return () => {
+      listeners.delete(setOrders);
+      if (!listeners.size) stop();
+    };
   }, []);
 
-  useEffect(() => {
-    refresh();
-    const onVisible = () => !document.hidden && refresh();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [refresh]);
-
-  const hasActive = orders.some((o) => o.trackingToken && !TERMINAL_ORDER_STATUSES.includes(o.orderStatus));
-  useEffect(() => {
-    if (!hasActive) return undefined;
-    const timer = setInterval(() => !document.hidden && refresh(), ACTIVE_POLL_MS);
-    return () => clearInterval(timer);
-  }, [hasActive, refresh]);
-
+  const refresh = useCallback(() => refreshShared(), []);
   return { orders, refresh, setOrders };
 }
 

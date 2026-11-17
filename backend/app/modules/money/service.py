@@ -1,21 +1,22 @@
 """
-The money model, chosen by platform admins for the whole platform with a per-restaurant override:
+How diners pay. HelloTable runs on monthly subscriptions only: guests pay the restaurant directly and the
+platform takes no cut of any order.
 
-  subscription  Diners pay the restaurant directly (its own UPI, cash, card). The platform never holds diner
-                money and earns only the monthly plan fee. No commission, no payouts.
-  commission    Diners pay online through the platform's Razorpay account. Razorpay Route splits each payment
-                as it is captured: the commission stays with the platform and the rest is transferred to the
-                restaurant's Route linked account, which Razorpay pays out to its bank. No monthly plan fee.
-                Cash or card at the counter still goes straight to the restaurant and carries no commission.
+  online   The restaurant connects its own Razorpay account in Settings (see cafe_gateway). Guests pay by UPI,
+           card or net banking inside the menu; the money lands in the restaurant's account and the order is
+           marked paid on its own.
+  UPI      The restaurant's UPI ID: the guest's UPI app opens with the exact amount and staff confirm the UTR.
+  counter  Cash or card at the end of the meal.
 
-Every online diner payment is a row in `gateway_payments`: the ledger that settlements, commission reports
-and the dashboard read, so their numbers are the money that actually moved.
+Every online diner payment is a row in `gateway_payments`, so the order, the bill and reports agree on
+what was actually paid. (The fields for a platform commission split are kept for old rows only.)
 """
 from typing import Any, Dict, List, Optional
 from bson import ObjectId
 from app.logging import logger
 from app.modules.cafes.upi import cafe_upi_id
 from app.modules.billing.razorpay import BillingProviderError, get_provider
+from app.modules.money.cafe_gateway import cafe_provider, gateway_connected
 from app.modules.platform.service import get_platform_settings
 from app.timeutil import IST, utcnow
 
@@ -40,8 +41,13 @@ def route_ready(cafe: Dict[str, Any]) -> bool:
 
 
 def online_payments_ready(cafe: Dict[str, Any], platform: Dict[str, Any]) -> bool:
-    """Diners can pay this restaurant through the platform (and commission is taken) only when all is set up."""
-    return effective_model(cafe, platform) == "commission" and route_ready(cafe) and get_provider() is not None
+    """
+    Guests can pay inside the menu when the restaurant has connected its own payment gateway and switched it
+    on, unless the platform has switched in-app payment off for everyone.
+    """
+    if platform.get("diner_online_payments") is False:
+        return False
+    return gateway_connected(cafe)
 
 
 def pay_first_active(cafe: Dict[str, Any], platform: Dict[str, Any]) -> bool:
@@ -99,30 +105,26 @@ def period_of(when) -> str:
 # --------------------------------------------------------------------------- paying an order online
 
 async def gateway_checkout(db, order: Dict[str, Any], cafe: Dict[str, Any]) -> Dict[str, Any]:
-    """The Razorpay order the diner pays: made once per order (and again only if the amount changed)."""
-    provider = get_provider()
+    """
+    The Razorpay order the guest pays, on the restaurant's own account: made once per order (and again only
+    if the amount changed). The whole amount goes to the restaurant.
+    """
     platform = await get_platform_settings(db)
+    provider = cafe_provider(cafe)
     if not online_payments_ready(cafe, platform) or provider is None:
-        raise ValueError("Online payment is not available at this restaurant. Please pay at the counter.")
+        raise ValueError("Online payment is not available at this restaurant right now. Please pay by UPI or at the counter.")
     order_id = str(order["_id"])
     total = int(order["total_paise"])
-    existing = await db.gateway_payments.find_one({"order_id": order_id, "status": "created", "amount_paise": total})
+    key_id = provider.key_id
+    existing = await db.gateway_payments.find_one(
+        {"order_id": order_id, "status": "created", "amount_paise": total, "key_id": key_id})
     if not existing:
-        rate = float(cafe.get("commission_rate") or 0)
-        parts = split(total, rate)
-        account = cafe["route"]["account_id"]
         try:
             rp_order = await provider.create_order(
                 total,
                 receipt=order.get("order_no") or order_id,
-                notes={"kind": "diner_order", "cafe_id": str(cafe["_id"]), "order_id": order_id},
-                transfers=[{
-                    "account": account,
-                    "amount": parts["transfer_paise"],
-                    "currency": "INR",
-                    "notes": {"order_no": order.get("order_no") or order_id, "restaurant": (cafe.get("name") or "")[:60]},
-                    "on_hold": 0,
-                }],
+                notes={"kind": "diner_order", "cafe_id": str(cafe["_id"]), "order_id": order_id,
+                       "order_no": order.get("order_no") or "", "table": str(order.get("table_number") or "")},
             )
         except BillingProviderError as exc:
             raise ValueError(str(exc))
@@ -133,15 +135,17 @@ async def gateway_checkout(db, order: Dict[str, Any], cafe: Dict[str, Any]) -> D
             "order_id": order_id,
             "order_no": order.get("order_no"),
             "amount_paise": total,
-            "commission_rate": rate,
-            **parts,
-            "account_id": account,
+            "gateway": "cafe",
+            "key_id": key_id,
+            "commission_rate": 0.0,
+            "commission_paise": 0,
+            "transfer_paise": total,
             "status": "created",
             "created_at": utcnow(),
         }
         await db.gateway_payments.insert_one(dict(existing))
     return {
-        "key_id": provider.key_id,
+        "key_id": key_id,
         "razorpay_order_id": existing["_id"],
         "amount_paise": total,
         "currency": "INR",
@@ -150,14 +154,18 @@ async def gateway_checkout(db, order: Dict[str, Any], cafe: Dict[str, Any]) -> D
     }
 
 
-async def record_capture(db, payment: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """
     A diner's payment was captured: mark the order paid (no staff check needed, Razorpay confirmed it) and
-    book the split in the ledger. Safe to call more than once for the same payment.
+    book it in the ledger. Safe to call more than once for the same payment. With `cafe_id` (a restaurant's
+    own webhook or gateway), only that restaurant's payments are touched.
     """
     rp_order_id = payment.get("order_id")
     ledger = await db.gateway_payments.find_one({"_id": rp_order_id}) if rp_order_id else None
-    if not ledger:
+    if not ledger or (cafe_id and ledger.get("cafe_id") != cafe_id):
+        return None
+    if int(payment.get("amount") or 0) and int(payment["amount"]) < int(ledger["amount_paise"]):
+        logger.warning(f"Payment {payment.get('id')} is less than order {ledger.get('order_no')}; not marked paid")
         return None
     if payment.get("status") != "captured":
         if payment.get("status") == "failed":
@@ -179,7 +187,7 @@ async def record_capture(db, payment: Dict[str, Any]) -> Optional[Dict[str, Any]
         "fee_tax_paise": int(payment.get("tax") or 0),
         "captured_at": captured_at,
         "period": period_of(captured_at),
-        "transfer_status": "pending",
+        "transfer_status": "pending" if ledger.get("gateway") != "cafe" else "direct",
         "updated_at": now,
     }})
 

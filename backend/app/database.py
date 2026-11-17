@@ -190,6 +190,9 @@ INDEX_SPECS: List[IndexSpec] = [
     # Staff phone alerts: one record per browser, looked up by restaurant and alert kind.
     ("push_subscriptions", [("endpoint", 1)], {"unique": True}),
     ("push_subscriptions", [("cafe_id", 1), ("kinds", 1)], {}),
+    # Guest order alerts: tied to one order, deleted by MongoDB once they expire (a few hours).
+    ("guest_push_subscriptions", [("order_id", 1), ("endpoint", 1)], {"unique": True}),
+    ("guest_push_subscriptions", [("expires_at", 1)], {"expireAfterSeconds": 0}),
     # WhatsApp campaigns: one message per guest per campaign (a resumed send skips guests already handled),
     # receipts found by Meta's message id, the weekly cap and monthly quota by restaurant + guest + time.
     ("campaigns", [("status", 1), ("scheduled_at", 1)], {}),

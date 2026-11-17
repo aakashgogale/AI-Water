@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Minus, X } from 'lucide-react';
+import { Plus, Minus } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
+import { DishSheet } from './DishSheet';
 import { foodTypeOf, trackDish } from '../services/userApiService';
 import { useUserSession } from '../context/UserSessionContext';
 
@@ -63,30 +64,26 @@ export function FoodMark({ item }) {
 
 /**
  * Light "ADD +" button that turns into a "- 1 +" stepper of the same size, so the card doesn't shift.
- * Dishes with sizes (Half / Full) open a size sheet first.
+ * Dishes with choices (sizes like Half / Full, or add-ons) open the dish sheet to pick them first.
  */
 export function DishAddButton({ item, compact = false, source }) {
   const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
-  const [pickingSize, setPickingSize] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
-  // Cart lines of this dish (one per size / note); the stepper shows their total.
+  const hasChoices = hasSizes || (item.addOns || []).length > 0;
+  // Cart lines of this dish (one per size / add-ons / note); the stepper shows their total.
   const lines = getDishLines(item.id).filter((l) => (hasSizes ? l.variantId : !l.variantId));
   const quantity = hasSizes ? lines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
 
-  const addSize = (size) => {
-    addToCart({ ...item, itemId: item.id, variantId: size.id, name: `${item.name} (${size.name})`, price: size.price, source }, 1);
-    setPickingSize(false);
-  };
-
   const handleAdd = (e) => {
     e.stopPropagation();
-    if (hasSizes) setPickingSize(true);
+    if (hasChoices) setChoosing(true);
     else addToCart(source ? { ...item, source } : item, 1);
   };
 
   const handleIncrement = (e) => {
     e.stopPropagation();
-    if (hasSizes) setPickingSize(true);
+    if (hasChoices) setChoosing(true);
     else addToCart(item, 1);
   };
 
@@ -138,43 +135,30 @@ export function DishAddButton({ item, compact = false, source }) {
         </button>
       )}
 
-      {pickingSize && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center" role="dialog" aria-modal="true" aria-label={`Choose a size for ${item.name}`}>
-          <button type="button" aria-label="Close" className="absolute inset-0 bg-black/40 cursor-pointer" onClick={() => setPickingSize(false)} />
-          <div className="relative w-full max-w-md bg-white rounded-t-3xl p-5 pb-8 shadow-xl">
-            <div className="flex items-start justify-between gap-3 mb-4">
-              <div className="min-w-0">
-                <h4 className="text-base font-bold text-zinc-900 truncate">{item.name}</h4>
-                <p className="text-xs text-zinc-500 mt-0.5">Choose a size</p>
-              </div>
-              <button type="button" onClick={() => setPickingSize(false)} className="p-1 text-zinc-500 hover:text-zinc-900 cursor-pointer" aria-label="Close">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2">
-              {item.variants.map((size) => (
-                <button
-                  key={size.id}
-                  type="button"
-                  onClick={() => addSize(size)}
-                  className="w-full flex items-center justify-between rounded-2xl border border-zinc-200 px-4 py-3 text-left hover:border-zinc-900 transition-colors cursor-pointer"
-                >
-                  <span className="text-sm font-semibold text-zinc-900">{size.name}</span>
-                  <span className="text-sm font-extrabold text-zinc-950">{formatCurrency(size.price)}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      {choosing && <DishSheet item={item} source={source} onClose={() => setChoosing(false)} />}
     </>
   );
 }
 
 export function FoodCard({ item }) {
   const seenRef = useDishSeen(item.id);
+  const [open, setOpen] = useState(false);
   return (
-    <div ref={seenRef} className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all">
+    <>
+    <div
+      ref={seenRef}
+      role="button"
+      tabIndex={0}
+      aria-label={`${item.name}: see details`}
+      onClick={() => setOpen(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setOpen(true);
+        }
+      }}
+      className="bg-white border border-zinc-200/70 rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs hover:border-zinc-300 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+    >
       {/* Food Visual Thumbnail */}
       <div className="flex items-center gap-3.5 min-w-0 flex-1">
         <FoodImage
@@ -224,10 +208,12 @@ export function FoodCard({ item }) {
         </div>
       </div>
 
-      <div className="shrink-0">
+      <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
         <DishAddButton item={item} />
       </div>
     </div>
+    {open && <DishSheet item={item} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 

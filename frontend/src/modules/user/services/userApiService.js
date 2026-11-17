@@ -353,6 +353,14 @@ function mapItem(it) {
     stockLeft: it.stock_left ?? null,
     prepTime: it.preparation_time || '',
     variants: (it.variants || []).map((v) => ({ id: String(v.id), name: v.name, price: Number(v.price_paise || 0) / 100 })),
+    // Extras the restaurant offers on this dish ("Extra cheese +₹30"); the server prices them again at checkout.
+    addOns: (it.add_ons || []).map((a) => ({ id: String(a.id), name: a.name, price: Number(a.price_paise || 0) / 100 })),
+    // What the restaurant says the dish contains, and whether staff have confirmed it.
+    allergens: {
+      contains: (it.allergens?.contains || []).filter(Boolean),
+      verified: Boolean(it.allergens?.is_verified),
+      notes: it.allergens?.notes || '',
+    },
   };
 }
 
@@ -461,13 +469,16 @@ function applyTracking(order, live) {
     paymentMethod: live.paymentMethod ?? order.paymentMethod,
     totalAmount: live.totalAmount,
     upi: live.upi || null, // whom to pay while a UPI order is unpaid; gone once a reference is sent
-    payOnline: Boolean(live.payOnline), // paid online through the platform, still waiting for payment
+    payOnline: Boolean(live.payOnline), // pays online (restaurant's own Razorpay), still waiting for payment
     feedback: live.feedback ?? order.feedback ?? null,
     // Live tracking: when each kitchen stage started, and the restaurant's typical prep time.
     placedAt: live.placedAt ?? order.placedAt ?? null,
     timeline: live.timeline ?? order.timeline ?? [],
     stageSince: live.stageSince ?? order.stageSince ?? null,
     prepEstimateMinutes: live.prepEstimateMinutes ?? order.prepEstimateMinutes ?? null,
+    // Where the estimate comes from (the dishes' own prep times, the kitchen's history, or its usual time).
+    estimateSource: live.estimateSource ?? order.estimateSource ?? null,
+    ordersAhead: live.ordersAhead ?? 0,
     tableNumber: live.tableNumber ?? order.tableNumber,
     items: hasItems
       ? order.items
@@ -644,6 +655,8 @@ export const userApiService = {
       timeline: data.timeline || [],
       stageSince: data.stageSince || null,
       prepEstimateMinutes: data.prepEstimateMinutes ?? null,
+      estimateSource: data.estimateSource ?? null,
+      ordersAhead: data.ordersAhead ?? 0,
       // itemId: the dish, so "You ordered this before" suggestions can find it again.
       items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),
     };
@@ -654,6 +667,28 @@ export const userApiService = {
   /** The Razorpay checkout for an order paid online (again, if the diner closed it the first time). */
   async getGatewayCheckout(order) {
     return request(`/v1/public/orders/${order.id}/gateway-order`, { method: 'POST', body: { token: order.trackingToken } });
+  },
+
+  /** Live status of one order (also asks the restaurant's gateway whether a pending online payment went through). */
+  async trackOrder(order) {
+    const live = await request(`/v1/public/orders/${order.id}`, { query: { token: order.trackingToken } });
+    writeHistory(readHistory().map((o) => (o.id === order.id ? applyTracking(o, live) : o)));
+    return live;
+  },
+
+  /** The key a guest's browser needs to subscribe to order alerts. */
+  async getGuestPushKey() {
+    const data = await request('/v1/public/push/config');
+    return data.public_key;
+  },
+
+  /** Ties this phone's push subscription to one order: alerts when it is being prepared and when it is ready. */
+  async subscribeOrderAlerts(order, subscription) {
+    const json = subscription.toJSON ? subscription.toJSON() : subscription;
+    return request(`/v1/public/orders/${order.id}/alerts`, {
+      method: 'POST',
+      body: { token: order.trackingToken, endpoint: json.endpoint, keys: json.keys },
+    });
   },
 
   /** After Razorpay Checkout succeeds: the server checks the signature with Razorpay and marks the order paid. */
@@ -754,11 +789,18 @@ export const userApiService = {
   async getCart() {
     return mapCart(await request('/v1/cart', { session: true }));
   },
-  async addCartItem({ itemId, variantId, quantity = 1, note, source }) {
+  async addCartItem({ itemId, variantId, quantity = 1, note, addOnIds, source }) {
     return mapCart(await request('/v1/cart/items', {
       method: 'POST',
       session: true,
-      body: { item_id: itemId, variant_id: variantId || undefined, quantity, special_instructions: note || undefined, source: source || undefined },
+      body: {
+        item_id: itemId,
+        variant_id: variantId || undefined,
+        quantity,
+        selected_add_ons: addOnIds?.length ? addOnIds : undefined,
+        special_instructions: note || undefined,
+        source: source || undefined,
+      },
     }));
   },
   async updateCartLine(lineId, quantity) {

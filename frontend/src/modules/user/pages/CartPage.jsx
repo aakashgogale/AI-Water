@@ -7,6 +7,7 @@ import { MealSuggestions } from '../components/MealSuggestions';
 import { BrandLogo, UpiBadge } from '../components/PaymentLogos';
 import { UpiPay } from '../components/UpiPay';
 import { OnlinePay } from '../components/OnlinePay';
+import { NotifyMeButton } from '../components/OrderAlerts';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
@@ -177,7 +178,7 @@ export function CartPage() {
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [orderError, setOrderError] = useState('');
   const [upiAvailable, setUpiAvailable] = useState(true); // false when the restaurant has no UPI ID
-  const [onlineAvailable, setOnlineAvailable] = useState(false); // paid through the platform (commission model)
+  const [onlineAvailable, setOnlineAvailable] = useState(false); // the restaurant connected its own Razorpay
   const [paidOnline, setPaidOnline] = useState(false);
   const [upiSent, setUpiSent] = useState(false);
   const [orderingPaused, setOrderingPaused] = useState(false);
@@ -694,12 +695,22 @@ export function CartPage() {
             </div>
           </div>
 
+          {orderSuccess?.prepEstimateMinutes > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-zinc-50 px-3.5 py-2.5">
+              <p className="text-xs text-zinc-600">
+                Ready in about <strong className="text-zinc-900">{orderSuccess.prepEstimateMinutes} min</strong> once the kitchen starts
+                {orderSuccess.ordersAhead > 0 && ` · ${orderSuccess.ordersAhead} ahead of you`}
+              </p>
+              <NotifyMeButton orders={[orderSuccess]} />
+            </div>
+          )}
+
           {orderSuccess?.payOnline && !paidOnline ? (
             <div className="space-y-3 border-t border-zinc-100 pt-4">
               <p className="text-sm text-zinc-700">
                 Pay <strong className="text-zinc-950">{money(orderSuccess.totalAmount)}</strong> to {orderSuccess.cafeName || 'the restaurant'}
               </p>
-              <OnlinePay order={orderSuccess} guest={{ name: guestName, phone: phoneDigits }} onPaid={() => setPaidOnline(true)} />
+              <OnlinePay order={orderSuccess} guest={{ name: guestName, phone: phoneDigits }} onPaid={() => setPaidOnline(true)} autoStart />
             </div>
           ) : paidOnline ? (
             <p className="rounded-xl bg-emerald-50 px-3.5 py-3 text-sm font-medium text-emerald-700">

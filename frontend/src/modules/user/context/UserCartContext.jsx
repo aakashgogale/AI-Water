@@ -89,30 +89,34 @@ export function UserCartProvider({ children }) {
     const variantId = product.variantId || null;
     // "suggestion" when added from the cart's "Complete your meal" row (the restaurant's Growth report).
     const source = product.source === 'suggestion' ? 'suggestion' : undefined;
+    // From the dish sheet: chosen extras and a note for the kitchen make their own cart line.
+    const addOnIds = product.addOnIds || [];
+    const note = (product.note || '').trim();
+    const custom = addOnIds.length > 0 || Boolean(note);
     trackVisit('add_to_cart');
     trackDish('add', itemId);
     update((c) => {
-      const existing = plainLine(c.lines, itemId, variantId);
+      const existing = custom ? null : plainLine(c.lines, itemId, variantId);
       const lines = existing
         ? c.lines.map((l) => (l === existing ? { ...l, quantity: l.quantity + quantity } : l))
         : [
             ...c.lines,
             {
-              id: `local-${itemId}-${variantId || ''}`,
+              id: `local-${itemId}-${variantId || ''}-${custom ? Date.now() : ''}`,
               itemId,
               variantId,
               name: product.name,
               price: product.price,
               quantity,
               imageUrl: product.imageUrl,
-              note: '',
-              addOns: [],
+              note,
+              addOns: product.addOnNames || [],
               source,
             },
           ];
       return { ...c, lines };
     });
-    send(() => userApiService.addCartItem({ itemId, variantId, quantity, source }));
+    send(() => userApiService.addCartItem({ itemId, variantId, quantity, note, addOnIds, source }));
   };
 
   const updateQuantity = (lineId, newQty) => {

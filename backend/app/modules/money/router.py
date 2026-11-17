@@ -1,11 +1,17 @@
+import hashlib
+import json
 import re
+from datetime import timedelta
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
 from app.database import get_database
-from app.modules.auth_tenancy.dependencies import require_admin
-from app.modules.auth_tenancy.models import StaffUserResponse
-from app.modules.billing.razorpay import BillingProviderError, get_provider
+from app.logging import logger
+from app.modules.auth_tenancy.dependencies import require_admin, require_roles
+from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
+from app.modules.billing.razorpay import BillingProviderError, RazorpayProvider, get_provider
+from app.modules.money import cafe_gateway
 from app.modules.money.service import (
     MODELS,
     gateway_checkout,
@@ -17,6 +23,7 @@ from app.modules.money.service import (
 )
 from app.modules.platform.service import audit, current_period, get_platform_settings, invalidate_settings_cache, update_platform_settings
 from app.ratelimit import public_write_rate_limit
+from app.timeutil import utcnow
 
 router = APIRouter(prefix="/v1", tags=["Money model & split payments"])
 
@@ -30,6 +37,15 @@ class PlatformModel(BaseModel):
 class CafeMoney(BaseModel):
     override: Optional[str] = Field(default=None, pattern="^(subscription|commission)$")
     route_account_id: Optional[str] = Field(default=None, max_length=30)
+
+
+class GatewayKeys(BaseModel):
+    key_id: str = Field(min_length=8, max_length=60)
+    key_secret: str = Field(min_length=8, max_length=120)
+
+
+class GatewaySwitch(BaseModel):
+    enabled: bool
 
 
 class GatewayToken(BaseModel):
@@ -164,11 +180,13 @@ async def public_gateway_order(order_id: str, data: GatewayToken, db=Depends(get
 @router.post("/public/orders/{order_id}/gateway-verify", dependencies=[Depends(public_write_rate_limit)])
 async def public_gateway_verify(order_id: str, data: GatewayResult, db=Depends(get_database)):
     """Right after Razorpay Checkout succeeds; the payment.captured webhook does the same if this never arrives."""
-    from app.modules.orders.router import public_order_payload
+    from app.modules.orders.router import tracked_order_payload
 
     order = await _public_order(db, order_id, data.token)
-    provider = get_provider()
+    cafe = await db.cafes.find_one({"_id": oid(order["cafe_id"])})
     ledger = await db.gateway_payments.find_one({"_id": data.razorpay_order_id, "order_id": order_id})
+    # Payments on the restaurant's own account; older rows were made on the platform's account.
+    provider = cafe_gateway.cafe_provider(cafe) if (ledger or {}).get("gateway") == "cafe" else get_provider()
     if provider is None or not ledger:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This payment does not belong to this order.")
     if not provider.verify_order_payment(data.razorpay_order_id, data.razorpay_payment_id, data.razorpay_signature):
@@ -179,6 +197,114 @@ async def public_gateway_verify(order_id: str, data: GatewayResult, db=Depends(g
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
     if payment.get("order_id") != data.razorpay_order_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This payment does not belong to this order.")
-    updated = await record_capture(db, payment) or order
-    cafe = await db.cafes.find_one({"_id": oid(order["cafe_id"])})
-    return public_order_payload(updated, cafe)
+    payment = await cafe_gateway.settle(provider, payment)
+    updated = await record_capture(db, payment) or await db.orders.find_one({"_id": order["_id"]}) or order
+    return await tracked_order_payload(db, updated, cafe)
+
+
+@router.post("/public/payments/razorpay/{cafe_id}")
+async def cafe_payment_webhook(cafe_id: str, request: Request, db=Depends(get_database)):
+    """
+    Razorpay calls this for payments on a restaurant's own account (set up in their Razorpay Dashboard, Webhooks,
+    with the secret shown in HelloTable Settings). Confirms the order even if the guest closed the page.
+    """
+    body = await request.body()
+    cafe = await db.cafes.find_one({"_id": oid(cafe_id)})
+    secret = cafe_gateway.decrypt(cafe_gateway.gateway_of(cafe).get("webhook_secret_enc"))
+    provider = cafe_gateway.cafe_provider(cafe)
+    if not cafe or not secret or provider is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Online payments are not connected for this restaurant")
+    if not RazorpayProvider("", "", secret).verify_webhook(body, request.headers.get("x-razorpay-signature", "")):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid signature")
+    try:
+        data = json.loads(body)
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid JSON")
+    event = data.get("event", "")
+    event_id = f"cafe:{cafe_id}:" + (request.headers.get("x-razorpay-event-id") or hashlib.sha256(body).hexdigest())
+    try:
+        await db.billing_webhook_events.insert_one(
+            {"_id": event_id, "event": event, "cafe_id": cafe_id, "received_at": utcnow(), "processed": False})
+    except DuplicateKeyError:
+        return {"ok": True, "duplicate": True}  # Razorpay retries deliveries; each event is applied once
+    await db.cafes.update_one({"_id": cafe["_id"]}, {"$set": {"payment_gateway.last_webhook_at": utcnow()}})
+    payment = ((data.get("payload") or {}).get("payment") or {}).get("entity")
+    result = {"processed": True}
+    if payment and event in ("payment.captured", "payment.failed", "payment.authorized", "order.paid"):
+        try:
+            payment = await cafe_gateway.settle(provider, payment)
+            order = await record_capture(db, payment, cafe_id=cafe_id)
+            result["order_id"] = str(order["_id"]) if order else None
+        except Exception as exc:  # keep the event to look at; the guest's order tracker re-checks anyway
+            logger.error(f"Restaurant payment webhook {event} failed: {exc}")
+            result = {"processed": False, "error": str(exc)[:300]}
+    await db.billing_webhook_events.update_one({"_id": event_id}, {"$set": result})
+    return {"ok": True}
+
+
+# =========================================================================== the restaurant's own gateway
+
+owner_only = require_roles(UserRole.OWNER)
+
+
+async def _own_cafe(db, user: StaffUserResponse) -> dict:
+    cafe = await db.cafes.find_one({"_id": oid(user.cafe_id)})
+    if not cafe:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
+    return cafe
+
+
+async def _gateway_response(db, cafe: dict) -> dict:
+    platform = await get_platform_settings(db)
+    view = cafe_gateway.gateway_view(cafe, reveal_webhook_secret=True)
+    view["platform_allows"] = platform.get("diner_online_payments") is not False
+    since = utcnow() - timedelta(days=30)
+    view["last_30_days"] = await ledger_totals(db, {"cafe_id": str(cafe["_id"]), "gateway": "cafe", "captured_at": {"$gte": since}})
+    return view
+
+
+@router.get("/cafes/payment-gateway")
+async def get_payment_gateway(user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
+    return await _gateway_response(db, await _own_cafe(db, user))
+
+
+@router.put("/cafes/payment-gateway")
+async def connect_payment_gateway(data: GatewayKeys, user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
+    """Saves the restaurant's Razorpay keys once Razorpay accepts them. The secret is stored encrypted."""
+    cafe = await _own_cafe(db, user)
+    try:
+        cafe = await cafe_gateway.connect(db, cafe, data.key_id, data.key_secret)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+    key_id = data.key_id.strip()
+    await audit(db, user, "payment_gateway.connect", "cafe", str(cafe["_id"]), {"key_id": key_id, "mode": cafe_gateway.mode_of(key_id)})
+    return await _gateway_response(db, cafe)
+
+
+@router.patch("/cafes/payment-gateway")
+async def switch_payment_gateway(data: GatewaySwitch, user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
+    """Pause or resume in-menu payment without removing the keys."""
+    cafe = await _own_cafe(db, user)
+    if not cafe_gateway.gateway_of(cafe).get("key_id"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Connect your Razorpay account first.")
+    await db.cafes.update_one({"_id": cafe["_id"]}, {"$set": {"payment_gateway.enabled": data.enabled}})
+    await audit(db, user, "payment_gateway.switch", "cafe", str(cafe["_id"]), {"enabled": data.enabled})
+    return await _gateway_response(db, await _own_cafe(db, user))
+
+
+@router.post("/cafes/payment-gateway/check")
+async def check_payment_gateway(user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
+    """Tries the saved keys with Razorpay again."""
+    try:
+        cafe = await cafe_gateway.recheck(db, await _own_cafe(db, user))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+    return await _gateway_response(db, cafe)
+
+
+@router.delete("/cafes/payment-gateway")
+async def disconnect_payment_gateway(user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
+    cafe = await _own_cafe(db, user)
+    await db.cafes.update_one({"_id": cafe["_id"]}, {"$unset": {"payment_gateway": ""}})
+    await audit(db, user, "payment_gateway.disconnect", "cafe", str(cafe["_id"]), {})
+    return await _gateway_response(db, await _own_cafe(db, user))

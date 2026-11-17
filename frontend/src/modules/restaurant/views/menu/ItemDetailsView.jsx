@@ -278,7 +278,13 @@ export function ItemDetailsView() {
             <FormSection title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
               <div className="grid gap-4 sm:grid-cols-2">
                 <PriceField label="Base price" value={form.price} onChange={(v) => set({ price: v })} error={errors.price} required />
-                <Select label="Preparation time" optional value={form.preparationTime} onChange={(e) => set({ preparationTime: e.target.value })}>
+                <Select
+                  label="Preparation time"
+                  optional
+                  hint={"Guests see “ready in about … min” from this. Left unset, it is learned from your kitchen’s past orders."}
+                  value={form.preparationTime}
+                  onChange={(e) => set({ preparationTime: e.target.value })}
+                >
                   <option value="">Not set</option>
                   {[...new Set([...PREP_TIMES, form.preparationTime].filter(Boolean))].map((t) => (
                     <option key={t} value={t}>

@@ -76,6 +76,13 @@ class EventBus:
             task = asyncio.create_task(notify(self.db, cafe_id, event_type, data))
             _PENDING_TASKS.add(task)
             task.add_done_callback(_PENDING_TASKS.discard)
+        # Guests who asked for alerts hear when their order is being prepared and when it is ready.
+        if event_type == "order.status_changed" and (data or {}).get("order_status") in ("preparing", "ready"):
+            from app.modules.push.guest import notify_guest
+
+            task = asyncio.create_task(notify_guest(self.db, cafe_id, data))
+            _PENDING_TASKS.add(task)
+            task.add_done_callback(_PENDING_TASKS.discard)
 
         # 3. Local in-process fanout to active WebSocket connections
         for callback in list(EventBus._subscribers):

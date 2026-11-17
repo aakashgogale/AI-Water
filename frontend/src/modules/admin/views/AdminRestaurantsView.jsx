@@ -1124,7 +1124,15 @@ function DinerPaymentsCard({ cafe, canEdit, onSave }) {
       ? { tone: 'text-zinc-600 dark:text-zinc-300', text: 'Orders go straight to the kitchen; guests pay after the meal.' }
       : cafe.pay_first_active
         ? { tone: 'text-emerald-600', text: 'Pay first is on: the kitchen starts once the guest has paid.' }
-        : { tone: 'text-amber-600', text: 'Pay first is chosen but there is no UPI ID, so orders go straight to the kitchen. Add a UPI ID to turn it on.' };
+        : { tone: 'text-amber-600', text: 'Pay first is chosen but there is no online payment or UPI ID, so orders go straight to the kitchen.' };
+  const online = cafe.online_payment || {};
+  const onlineText = !online.connected
+    ? { tone: 'text-zinc-500', text: 'Not connected. The owner connects their own Razorpay in Settings.' }
+    : online.status === 'failed'
+      ? { tone: 'text-rose-600', text: 'Connected, but Razorpay is refusing the saved keys. The owner should update them in Settings.' }
+      : online.active
+        ? { tone: 'text-emerald-600', text: `On${online.mode === 'test' ? ' (test keys: no real money)' : ''}. Guests pay inside the menu; money goes to the restaurant.` }
+        : { tone: 'text-amber-600', text: 'Connected but paused by the owner.' };
 
   return (
     <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/80 dark:border-zinc-800 space-y-3">
@@ -1153,6 +1161,11 @@ function DinerPaymentsCard({ cafe, canEdit, onSave }) {
         ))}
       </div>
       <p className={`text-[11px] font-medium ${status.tone}`}>{status.text}</p>
+
+      <div>
+        <p className="text-[10px] uppercase text-zinc-400 font-semibold mb-1">Online payment (own Razorpay)</p>
+        <p className={`text-[11px] font-medium ${onlineText.tone}`}>{onlineText.text}</p>
+      </div>
 
       <div>
         <label htmlFor="admin-cafe-upi" className="text-[10px] uppercase text-zinc-400 font-semibold block mb-1">

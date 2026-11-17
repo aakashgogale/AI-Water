@@ -42,6 +42,7 @@ class PlatformSettings(BaseModel):
     ai_upsell_enabled: bool = True
     emergency_pause_orders: bool = False
     require_admin_2fa: bool = False
+    diner_online_payments: bool = True
     money_model: str = "subscription"
     alert_webhook_url: str = ""
     stuck_order_minutes: int = 15
@@ -83,6 +84,7 @@ class PlatformSettingsUpdate(BaseModel):
     ai_upsell_enabled: Optional[bool] = None
     emergency_pause_orders: Optional[bool] = None
     require_admin_2fa: Optional[bool] = None
+    diner_online_payments: Optional[bool] = None
     billing_trial_days: Optional[int] = Field(default=None, ge=0, le=90)
     billing_trial_plan: Optional[str] = Field(default=None, min_length=1, max_length=40)
     billing_auto_trial: Optional[bool] = None
