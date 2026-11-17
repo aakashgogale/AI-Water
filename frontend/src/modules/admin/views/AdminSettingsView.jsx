@@ -54,6 +54,7 @@ export function AdminSettingsView() {
         ai_upsell_enabled: settings.ai_upsell_enabled,
         emergency_pause_orders: settings.emergency_pause_orders,
         require_admin_2fa: settings.require_admin_2fa === true,
+        diner_online_payments: settings.diner_online_payments !== false,
       });
       setSettings(saved);
       showNotice('Platform settings saved.');
@@ -191,6 +192,26 @@ export function AdminSettingsView() {
                 }
                 className="w-20 px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 text-center font-bold"
               />
+            </div>
+
+            <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60">
+              <div>
+                <p className="font-bold text-xs text-zinc-800 dark:text-zinc-100">In-menu online payment</p>
+                <p className="text-[11px] text-zinc-400">
+                  Guests pay by UPI or card inside the menu at restaurants that connected their own Razorpay (Settings, Online
+                  payment). Money goes straight to the restaurant. Switch off to make every restaurant fall back to UPI and the counter.
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={settings.diner_online_payments !== false}
+                  onChange={(e) => handleChange('diner_online_payments', e.target.checked)}
+                  className="sr-only peer"
+                  aria-label="In-menu online payment"
+                />
+                <div className="w-11 h-6 bg-zinc-200 peer-focus:outline-none rounded-full peer dark:bg-zinc-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              </label>
             </div>
 
             <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800/60">

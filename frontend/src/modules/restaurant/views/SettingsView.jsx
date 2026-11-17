@@ -2,7 +2,8 @@
 import * as React from "react";
 import { cn } from "@/shared/lib/cn";
 import { usePanelAuth } from "../api/client";
-import { useCafe, useUpdateCafe } from "../api/hooks";
+import { useCafe, usePaymentGateway, useUpdateCafe } from "../api/hooks";
+import { OnlinePaymentsSection } from "../components/OnlinePaymentsSection";
 import { CUISINE_GROUPS, OTHER_CUISINE, isListedCuisine } from "@/shared/constants/cuisines";
 import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
 import { ImageInput } from "./StorefrontDesignerView";
@@ -96,7 +97,7 @@ const PAYMENT_MODES = [
   {
     id: "pay_now",
     label: "Pay first",
-    desc: "Diners pay by UPI and submit the UTR before the kitchen starts. Suits counter service and cafés.",
+    desc: "Diners pay before the kitchen starts: online in the menu, or by UPI. Suits counter service and cafés.",
   },
   {
     id: "pay_after",
@@ -146,6 +147,8 @@ function SettingsForm({ cafe }) {
   const upiEmpty = !form.upi_id.trim();
   const upiValid = upiEmpty ? !baseline.upi_id : /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
   const nameValid = form.name.trim().length >= 2;
+  // With Razorpay connected, guests pay inside the menu and the UPI ID is only a backup.
+  const onlineActive = Boolean(usePaymentGateway().data?.active);
 
   const handleSave = (e) => {
     e.preventDefault();
@@ -306,22 +309,30 @@ function SettingsForm({ cafe }) {
         </Card>
 
         <Card>
-          <CardHeader title="Ordering and payments" description="When diners pay and where UPI payments land." />
+          <CardHeader title="Ordering and payments" description="When diners pay, and how: online in the menu, or by UPI." />
           <div className="divide-y divide-border px-5">
             <FormSection title="When diners pay">
               <ChoiceGroup name="payment_mode" value={form.payment_mode} onChange={(v) => set("payment_mode", v)} options={PAYMENT_MODES} columns={2} />
             </FormSection>
-            <FormSection title="UPI ID" description="Diners get a one-tap payment link for the exact bill amount.">
+            <OnlinePaymentsSection />
+            <FormSection
+              title="UPI ID"
+              description={
+                onlineActive
+                  ? "Used when online payment is paused. While it is on, guests pay through Razorpay instead."
+                  : "Diners get a one-tap payment link for the exact bill amount and type the UTR; staff confirm it."
+              }
+            >
               <TextField
                 label="Merchant UPI ID"
-                required={form.payment_mode === "pay_now"}
+                required={form.payment_mode === "pay_now" && !onlineActive}
                 value={form.upi_id}
                 onChange={(e) => set("upi_id", e.target.value)}
                 placeholder="yourcafe@okhdfcbank"
                 error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example yourcafe@okhdfcbank.") : undefined}
                 hint={
-                  upiEmpty && form.payment_mode === "pay_now"
-                    ? "Pay first needs a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
+                  upiEmpty && form.payment_mode === "pay_now" && !onlineActive
+                    ? "Pay first needs online payment or a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
                     : "Payments go directly to this account."
                 }
               />

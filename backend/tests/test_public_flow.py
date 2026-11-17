@@ -420,7 +420,9 @@ async def test_order_tracking_shows_stage_times_and_prep_estimate(client, world)
     assert live["stageSince"] == live["timeline"][-1]["at"]
     assert live["stageSince"].endswith(("+00:00", "Z"))  # aware UTC, so phones compute ages correctly
 
-    # Once the restaurant has finished orders, the estimate is its typical preparing -> ready time.
+    # Once the restaurant has finished orders, a dish with no prep time of its own (and too little history of
+    # its own) is estimated at the restaurant's typical preparing -> ready time. An order keeps the estimate
+    # it was placed with, so the new time shows on the next order.
     start = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
     for minutes in (6, 8, 30):
         await db.orders.insert_one({
@@ -432,4 +434,6 @@ async def test_order_tracking_shows_stage_times_and_prep_estimate(client, world)
         })
     orders_router._prep_cache.clear()
     live = (await client.get(f"/v1/public/orders/{data['id']}", params={"token": data["trackingToken"]})).json()
-    assert live["prepEstimateMinutes"] == 8  # median of 6, 8, 30
+    assert live["prepEstimateMinutes"] == orders_router.DEFAULT_PREP_MINUTES  # unchanged for this order
+    later = (await client.post("/v1/public/orders", json=order_payload(item))).json()
+    assert later["prepEstimateMinutes"] == 8 and later["estimateSource"] == "typical"  # median of 6, 8, 30

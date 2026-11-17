@@ -47,6 +47,8 @@ from app.modules.cafes.upi import cafe_upi_id
 from app.ratelimit import public_write_rate_limit
 from app.modules.menu.stock import StockError, give_back, reserve_stock
 from app.modules.admin.analytics import prep_minutes
+from app.modules.money.cafe_gateway import reconcile as reconcile_online_payment
+from app.modules.orders.estimate import order_estimate, orders_ahead
 from app.timeutil import as_utc
 
 from app.modules.money.service import gateway_checkout, online_payments_ready, pay_first_active  # noqa: E402
@@ -147,6 +149,23 @@ async def cafe_prep_estimate(db, cafe_id: str) -> int:
         estimate = hit[1] if hit else DEFAULT_PREP_MINUTES
     _prep_cache[cafe_id] = (now, estimate)
     return estimate
+
+
+async def tracking_estimate(db, order: Dict[str, Any]) -> Dict[str, Any]:
+    """The order's time from its dishes (stored when it was placed; worked out now for older orders)."""
+    stored = order.get("prep_estimate")
+    if isinstance(stored, dict) and stored.get("minutes"):
+        return stored
+    return await order_estimate(db, order, await cafe_prep_estimate(db, order["cafe_id"]))
+
+
+async def tracked_order_payload(db, order: Dict[str, Any], cafe: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The diner's view of an order with the live extras: its time estimate and the orders ahead of it."""
+    estimate = await tracking_estimate(db, order)
+    payload = public_order_payload(order, cafe, estimate["minutes"])
+    payload["estimateSource"] = estimate.get("source")
+    payload["ordersAhead"] = await orders_ahead(db, order)
+    return payload
 
 
 def order_timeline(order: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -579,6 +598,8 @@ async def create_public_table_order(
         "created_at": now,
         "updated_at": now,
     }
+    # Fixed when ordered (from its dishes), so the guest's countdown never jumps around.
+    order_doc["prep_estimate"] = await order_estimate(db, order_doc, await cafe_prep_estimate(db, cafe_id))
     try:
         order_doc["stock_lines"] = await reserve_stock(db, cafe_id, snapshots)
     except StockError as e:
@@ -629,7 +650,7 @@ async def create_public_table_order(
             data={"order_id": str(order_id), "table_number": order_doc["table_number"], "utr": utr, "amount_paise": order_doc["total_paise"]},
         )
 
-    payload = public_order_payload(order_doc, cafe, await cafe_prep_estimate(db, cafe_id))
+    payload = await tracked_order_payload(db, order_doc, cafe)
     payload["trackingToken"] = order_doc["public_token"]
     if method == "online":
         try:
@@ -659,7 +680,10 @@ async def track_public_order(
     """Live status for the diner's own order; the unguessable tracking token acts as the credential."""
     order = await _load_public_order(db, order_id, token)
     cafe = await CafeRepository(db).get_by_id(order["cafe_id"])
-    return public_order_payload(order, cafe, await cafe_prep_estimate(db, order["cafe_id"]))
+    if order.get("payment_method") == "online" and order.get("payment_status") not in ("paid", "verified"):
+        # Paid but the confirmation got lost (page closed, no webhook)? Ask the restaurant's gateway.
+        order = await reconcile_online_payment(db, order, cafe) or order
+    return await tracked_order_payload(db, order, cafe)
 
 
 @router.post("/public/orders/{order_id}/payment-submission", dependencies=[Depends(public_write_rate_limit)])
@@ -690,7 +714,7 @@ async def submit_public_payment(
             "amount_paise": updated.get("total_paise"),
         },
     )
-    return public_order_payload(updated)
+    return await tracked_order_payload(db, updated, await CafeRepository(db).get_by_id(order["cafe_id"]))
 
 
 @router.get("/public/orders/{order_id}/bill")

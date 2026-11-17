@@ -3,6 +3,7 @@ import { PrivacyPage } from '../pages/PrivacyPage';
 import { Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useLenis } from '@/core/providers/SmoothScrollProvider';
 import { SessionEndedNotice } from '../components/SessionEndedNotice';
+import { OrderAlerts } from '../components/OrderAlerts';
 import { useUserSession } from '../context/UserSessionContext';
 
 const pages = {
@@ -77,6 +78,8 @@ function DinerShell() {
     <>
       <Outlet />
       <SessionEndedNotice />
+      {/* Chime, buzz and phone notification when an order starts cooking or is ready, on every diner page. */}
+      {!pathname.startsWith('/user/preview') && <OrderAlerts />}
     </>
   );
 }

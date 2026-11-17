@@ -11,7 +11,8 @@ import { Button } from '../../components/ui';
 
 /** Helpers shared by the menu screens (menu, item details, categories). */
 
-export const PREP_TIMES = ['10-20 mins', '20-25 mins', '25-35 mins', '35-45 mins'];
+// Guests' "ready in about" time uses the upper end; a dish left unset is learned from the kitchen's own orders.
+export const PREP_TIMES = ['2-5 mins', '5-10 mins', '10-15 mins', '10-20 mins', '15-20 mins', '20-25 mins', '25-35 mins', '35-45 mins', '45-60 mins'];
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 

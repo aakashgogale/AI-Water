@@ -40,6 +40,7 @@ from app.modules.printing.router import agent_router as print_agent_router, rout
 from app.modules.menu.stock_router import router as stock_router
 from app.modules.floor.router import router as floor_router
 from app.modules.push.router import router as push_router
+from app.modules.push.guest import router as guest_push_router
 from app.modules.growth.router import router as growth_router
 from app.modules.bills.router import router as bills_router
 from app.modules.cafes.router import router as cafes_router
@@ -193,6 +194,7 @@ app.include_router(pos_router)
 app.include_router(stock_router)
 app.include_router(floor_router)
 app.include_router(push_router)
+app.include_router(guest_push_router)
 app.include_router(campaigns_router)
 app.include_router(printing_router)
 app.include_router(print_agent_router)

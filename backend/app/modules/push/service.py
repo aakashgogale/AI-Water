@@ -163,29 +163,30 @@ def _send_sync(subscription: Dict[str, Any], payload: str, vapid: Vapid02, urgen
         return 0
 
 
-async def send_to(db, subscriptions: List[Dict[str, Any]], note: Dict[str, Any]) -> Dict[str, int]:
+async def send_to(db, subscriptions: List[Dict[str, Any]], note: Dict[str, Any], collection: str = "push_subscriptions") -> Dict[str, int]:
     """Sends one notification to these devices; forgets devices the push service says are gone."""
     if not subscriptions:
         return {"sent": 0, "failed": 0, "removed": 0}
     vapid, _ = await vapid_keys(db)
     payload = json.dumps({**note, "sent_at": datetime.now(timezone.utc).isoformat()}, ensure_ascii=False)
     gate = asyncio.Semaphore(SEND_CONCURRENCY)
+    store = db[collection]
 
     async def one(sub):
         async with gate:
             code = await asyncio.to_thread(_send_sync, sub, payload, vapid, bool(note.get("urgent")))
         now = datetime.now(timezone.utc)
         if 200 <= code < 300:
-            await db.push_subscriptions.update_one({"_id": sub["_id"]}, {"$set": {"last_ok_at": now, "fail_count": 0}})
+            await store.update_one({"_id": sub["_id"]}, {"$set": {"last_ok_at": now, "fail_count": 0}})
             return "sent"
         if code in (404, 410):  # unsubscribed or expired on the phone
-            await db.push_subscriptions.delete_one({"_id": sub["_id"]})
+            await store.delete_one({"_id": sub["_id"]})
             return "removed"
-        updated = await db.push_subscriptions.find_one_and_update(
+        updated = await store.find_one_and_update(
             {"_id": sub["_id"]}, {"$inc": {"fail_count": 1}, "$set": {"last_error_at": now, "last_error_code": code}}, return_document=True,
         )
         if updated and updated.get("fail_count", 0) >= MAX_FAILURES:
-            await db.push_subscriptions.delete_one({"_id": sub["_id"]})
+            await store.delete_one({"_id": sub["_id"]})
             return "removed"
         return "failed"
 

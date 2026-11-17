@@ -70,6 +70,141 @@ async def test_an_empty_reply_is_answered_by_the_next_model(monkeypatch):
     assert await collect(client) == answer and calls == ["main", "backup"]
 
 
+# ----------------------------------------------------------------------------- usage tracking never breaks a reply
+
+class StrictDatabase:
+    """Behaves like a real PyMongo/Motor database: it refuses bool(), which mongomock does not."""
+
+    def __init__(self, fail_insert=False):
+        self.docs = []
+        self.fail_insert = fail_insert
+        outer = self
+
+        class Calls:
+            async def insert_one(self, doc):
+                if outer.fail_insert:
+                    raise ConnectionError("database unreachable")
+                outer.docs.append(doc)
+
+        self.ai_calls = Calls()
+
+    def __bool__(self):
+        raise NotImplementedError("Database objects do not implement truth value testing or bool()")
+
+
+@pytest.mark.asyncio
+async def test_a_reply_finishes_and_is_recorded_with_a_real_database_object(monkeypatch):
+    db = StrictDatabase()
+    client = LLMClient()
+    client.providers = [("u", "k", "main"), ("u", "k", "backup")]
+    client.usage_meta = {"db": db, "feature": "ai_waiter", "cafe_id": "c1"}
+    hello = [{"type": "text_delta", "content": "Hello!"}, {"type": "finish"}]
+    fake_models(monkeypatch, {"main": RuntimeError("503 high demand"), "backup": hello})
+
+    assert await collect(client) == hello  # the backup still answers after the failed attempt is recorded
+    assert [(d["model"], d["ok"], d["feature"], d["cafe_id"]) for d in db.docs] == [
+        ("main", False, "ai_waiter", "c1"), ("backup", True, "ai_waiter", "c1")]
+
+
+@pytest.mark.asyncio
+async def test_usage_tracking_that_cannot_write_does_not_break_the_reply(monkeypatch):
+    client = LLMClient()
+    client.providers = [("u", "k", "main")]
+    client.usage_meta = {"db": StrictDatabase(fail_insert=True), "feature": "ai_waiter", "cafe_id": "c1"}
+    hello = [{"type": "text_delta", "content": "Hello!"}, {"type": "finish"}]
+    fake_models(monkeypatch, {"main": hello})
+    assert await collect(client) == hello
+
+
+# ----------------------------------------------------------------------------- Gemini thought signatures
+
+def tool_turn(call):
+    return [{"role": "user", "content": "Add 1 Extra Shot"},
+            {"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": call["id"], "content": "{}"}]
+
+
+def test_gemini_gets_a_thought_signature_on_every_earlier_tool_call():
+    unsigned = {"id": "a", "type": "function", "function": {"name": "add_item", "arguments": "{}"}}
+    signed = {**unsigned, "id": "b", "extra_content": {"google": {"thought_signature": "real-sig"}}}
+    history = tool_turn(unsigned) + tool_turn(signed)
+    gemini = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+    sent = llm_module.messages_for_provider(gemini, history)
+    signatures = [m["tool_calls"][0]["extra_content"]["google"]["thought_signature"] for m in sent if m.get("tool_calls")]
+    # a call made by a backup model gets the placeholder; a model's own signature is kept
+    assert signatures == [llm_module.PLACEHOLDER_THOUGHT_SIGNATURE, "real-sig"]
+    assert "extra_content" not in unsigned  # the stored conversation is not changed
+
+    other = llm_module.messages_for_provider("https://ai.example/", history)
+    assert all("extra_content" not in m["tool_calls"][0] for m in other if m.get("tool_calls"))
+
+
+# ----------------------------------------------------------------------------- reply speed
+
+GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+def test_thinking_is_turned_down_on_gemini_and_can_be_overridden(monkeypatch):
+    effort = llm_module.reasoning_effort_for
+    monkeypatch.setattr(llm_module.settings, "AI_REASONING_EFFORT", "auto")
+    assert effort(GEMINI, "gemini-3.1-flash-lite") == "minimal"
+    assert effort(GEMINI, "gemini-2.5-flash") == "none" and effort(GEMINI, "gemini-2.5-flash-lite") == "none"
+    assert effort("https://ai.example/", "gemini-3.1-flash-lite") is None  # other providers keep their defaults
+    monkeypatch.setattr(llm_module.settings, "AI_REASONING_EFFORT", "off")
+    assert effort(GEMINI, "gemini-3.1-flash-lite") is None
+    monkeypatch.setattr(llm_module.settings, "AI_REASONING_EFFORT", "low")
+    assert effort(GEMINI, "gemini-2.5-flash") == "low"
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_rejects_the_thinking_setting_is_called_without_it(monkeypatch):
+    from types import SimpleNamespace
+
+    sent = []
+
+    class Rejected(Exception):
+        status_code = 400
+
+    async def chunks():
+        yield SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=SimpleNamespace(content="Hello!", tool_calls=None))])
+
+    class Completions:
+        async def create(self, **kwargs):
+            sent.append("reasoning_effort" in kwargs)
+            if "reasoning_effort" in kwargs:
+                raise Rejected("Error code: 400 - reasoning_effort is not supported for this model")
+            return chunks()
+
+    monkeypatch.setattr(llm_module, "_client", lambda base_url, api_key: SimpleNamespace(chat=SimpleNamespace(completions=Completions())))
+    monkeypatch.setattr(llm_module, "_no_reasoning_effort", set())
+    monkeypatch.setattr(llm_module.settings, "AI_REASONING_EFFORT", "auto")
+
+    events = [e async for e in LLMClient()._stream_once(GEMINI, "k", "gemini-9-test", [{"role": "user", "content": "hi"}], None)]
+    assert events[0] == {"type": "text_delta", "content": "Hello!"} and sent == [False]  # unknown model: nothing sent
+
+    events = [e async for e in LLMClient()._stream_once(GEMINI, "k", "gemini-3-test", [{"role": "user", "content": "hi"}], None)]
+    assert events[0]["content"] == "Hello!" and sent == [False, True, False]  # rejected once, then retried without it
+    assert "gemini-3-test" in llm_module._no_reasoning_effort
+
+
+@pytest.mark.asyncio
+async def test_the_prompt_starts_the_same_for_every_table_so_it_can_be_cached(world):
+    from app.modules.ai_waiter.context import build_context
+    from app.modules.cart.router import get_cart_service
+
+    db = world["db"]
+    tables = (await db.tables.find({"cafe_id": world["cafe_a"]}).to_list(length=None))[:2]
+    prompts = [
+        (await build_context(db, world["cafe_a"], f"s-{t['number']}", str(t["_id"]), str(t["number"]), [], get_cart_service(db))).prompt
+        for t in tables
+    ]
+    assert len(prompts) == 2 and prompts[0] != prompts[1]
+    shared = prompts[0].split("\nTABLE\n")[0]
+    assert prompts[1].startswith(shared) and "MENU" in shared and "TODAY'S OFFERS" in shared
+    assert f"Table {tables[1]['number']}" in prompts[1].split("\nTABLE\n")[1]
+
+
 # ----------------------------------------------------------------------------- the menu the waiter sees
 
 @pytest.mark.asyncio

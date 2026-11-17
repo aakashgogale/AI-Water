@@ -2,8 +2,12 @@
 Builds the AI waiter's system prompt for one request. Ordered from what never changes to what changes every
 turn, so providers that cache a repeated prompt start (Gemini does) can reuse most of it:
 
-    rules -> menu list -> today's offers -> the guest's food choices -> current cart -> orders placed this session
+    rules -> menu list -> today's offers -> table -> the guest's food choices -> current cart -> orders placed
+
+Everything up to the offers is the same for every guest of a restaurant, so nothing guest-specific (not even the
+table number) may appear before it.
 """
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Dict, List
 from app.modules.ai_waiter.menu_index import MenuIndex, _rupees, load_menu_index
@@ -105,14 +109,19 @@ async def build_context(
     preferences: List[str],
     cart_service: CartService,
 ) -> WaiterContext:
-    cafe = await CafeRepository(db).get_by_id(cafe_id) or {}
-    menu = await load_menu_index(MenuRepository(db), cafe_id)
-    deals = await DealRepository(db).get_active_deals(cafe_id)
-    cart = await cart_service.refresh(cafe_id, session_id, table_id)
-    orders = await db.orders.find({"cafe_id": cafe_id, "session_id": session_id}).sort("created_at", 1).to_list(length=20)
+    # Independent reads, fetched together: one after another they cost ~11 database round trips per message.
+    cafe, menu, deals, cart, orders, platform = await asyncio.gather(
+        CafeRepository(db).get_by_id(cafe_id),
+        load_menu_index(MenuRepository(db), cafe_id),
+        DealRepository(db).get_active_deals(cafe_id),
+        cart_service.refresh(cafe_id, session_id, table_id),
+        db.orders.find({"cafe_id": cafe_id, "session_id": session_id}).sort("created_at", 1).to_list(length=20),
+        get_platform_settings(db),
+    )
+    cafe = cafe or {}
 
     upsell = str(cafe.get("upsell_level", "normal"))
-    if not (await get_platform_settings(db))["ai_upsell_enabled"]:
+    if not platform["ai_upsell_enabled"]:
         upsell = "off"
     guest_rules = "\n".join(f"- {PREFERENCES[p]}" for p in preferences if p in PREFERENCES) or "- None given."
     if menu.fits_in_prompt:
@@ -126,7 +135,7 @@ async def build_context(
             "Use search_menu to find dishes; it returns them in the same format with their codes."
         )
 
-    prompt = f"""You are the AI waiter for {cafe.get('name') or 'the restaurant'}, serving Table {table_number}.
+    prompt = f"""You are the AI waiter for {cafe.get('name') or 'the restaurant'}.
 Help the guest discover dishes, answer questions about them, build their cart and get them ready to order.
 
 RULES
@@ -150,6 +159,9 @@ MENU
 
 TODAY'S OFFERS
 {_offers_text(deals)}
+
+TABLE
+You are serving Table {table_number}.
 
 THIS GUEST'S FOOD CHOICES (always respect them)
 {guest_rules}

@@ -58,6 +58,7 @@ export const initialAdminSettings = {
   ai_upsell_enabled: true,
   emergency_pause_orders: false,
   require_admin_2fa: false,
+  diner_online_payments: true,
 };
 
 const cache = {

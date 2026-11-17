@@ -71,11 +71,22 @@ class RazorpayProvider:
 
     # ----- diner payments with Route (split payments)
 
-    async def create_order(self, amount_paise: int, receipt: str, notes: Dict[str, str], transfers: list) -> Dict[str, Any]:
-        """A Razorpay order whose captured payment is split: `transfers` go to restaurants' linked accounts."""
-        return await self._call("POST", "/orders", {
-            "amount": amount_paise, "currency": "INR", "receipt": receipt[:40], "notes": notes, "transfers": transfers,
-        })
+    async def create_order(self, amount_paise: int, receipt: str, notes: Dict[str, str], transfers: Optional[list] = None) -> Dict[str, Any]:
+        """A Razorpay order the guest pays. Captured automatically; `transfers` (Route splits) only when given."""
+        body: Dict[str, Any] = {"amount": amount_paise, "currency": "INR", "receipt": receipt[:40], "notes": notes, "payment_capture": 1}
+        if transfers:
+            body["transfers"] = transfers
+        return await self._call("POST", "/orders", body)
+
+    async def fetch_order_payments(self, order_id: str) -> Dict[str, Any]:
+        return await self._call("GET", f"/orders/{order_id}/payments")
+
+    async def capture_payment(self, payment_id: str, amount_paise: int) -> Dict[str, Any]:
+        return await self._call("POST", f"/payments/{payment_id}/capture", {"amount": amount_paise, "currency": "INR"})
+
+    async def ping(self) -> None:
+        """A cheap call that only succeeds with valid keys."""
+        await self._call("GET", "/orders?count=1")
 
     async def fetch_payment(self, payment_id: str) -> Dict[str, Any]:
         return await self._call("GET", f"/payments/{payment_id}")

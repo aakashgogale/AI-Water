@@ -69,6 +69,7 @@ class AdminCafeResponse(BaseModel):
     # actually applies (it needs a real UPI ID or online payments, otherwise orders go straight to the kitchen).
     payment_mode: str = "pay_now"
     pay_first_active: bool = False
+    online_payment: Optional[Dict[str, Any]] = None
     bank_name: Optional[str] = None
     opening_time: Optional[str] = None
     closing_time: Optional[str] = None
