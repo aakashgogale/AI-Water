@@ -6,6 +6,7 @@ import json
 import time
 import uuid
 from typing import Any, AsyncGenerator, Dict, List, Optional
+from app.logging import logger
 from app.modules.ai_waiter import history
 from app.modules.ai_waiter.context import PREFERENCES, build_context
 from app.modules.ai_waiter.llm_client import LLMClient
@@ -136,6 +137,9 @@ class AIWaiterService:
                         yield _event("ui.checkout", {"total_paise": outcome.cart.total_paise, "item_count": sum(l.quantity for l in outcome.cart.items)})
                     chat.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_result_json(outcome)})
         finally:
-            await history.save_chat(self.db, session_id, chat)
+            try:
+                await history.save_chat(self.db, session_id, chat)
+            except Exception as exc:  # the diner already has the reply; a lost save must not cut it off
+                logger.error(f"Could not save AI waiter chat for session {session_id}: {exc}")
 
         yield _event("message.end", {"message_id": message_id, "status": "completed"})

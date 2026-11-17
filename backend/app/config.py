@@ -103,6 +103,10 @@ class Settings(BaseSettings):
     AI_FALLBACK_BASE_URL: Optional[str] = None
     AI_FALLBACK_API_KEY: Optional[str] = None
     AI_FALLBACK_MODEL: Optional[str] = "gemini-2.5-flash,gemini-2.5-flash-lite"
+    # How long a model "thinks" before it replies. The waiter's replies are short, so thinking mostly adds delay.
+    # "auto" turns it down on Gemini (minimal on Gemini 3, off on 2.5 Flash); "off" keeps each model's default;
+    # or force one of none / minimal / low / medium / high.
+    AI_REASONING_EFFORT: str = "auto"
     # Menu import: AI photos for imported dishes and categories (Gemini image model; needs a paid Google AI plan).
     AI_IMAGE_MODEL: str = "gemini-2.5-flash-image"
     MENU_IMPORT_IMAGES_ENABLED: bool = True
