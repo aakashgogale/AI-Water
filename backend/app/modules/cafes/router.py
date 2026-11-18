@@ -67,6 +67,11 @@ async def update_cafe_settings(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only the owner can change these settings",
         )
+    if current_user.role == UserRole.STAFF and "pause_ordering" not in (current_user.permissions or []):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You don't have access to Pause ordering. Ask the owner to give you access in Staff.",
+        )
 
     if update_data.get("ordering_hours"):
         # Keep the old display text (shown on the diner menu) in step with the hours that are enforced.

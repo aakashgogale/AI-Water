@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Optional
+from typing import List, Optional
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -24,6 +24,8 @@ class StaffUserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     role: UserRole = UserRole.STAFF
     cafe_id: Optional[str] = None
+    # Staff only: what this login may use (see auth_tenancy.permissions). Left out: everything staff can do.
+    permissions: Optional[List[str]] = Field(default=None, max_length=20)
 
 
 class StaffUserUpdate(BaseModel):
@@ -31,6 +33,7 @@ class StaffUserUpdate(BaseModel):
     role: Optional[UserRole] = None
     is_active: Optional[bool] = None
     phone: Optional[str] = Field(default=None, max_length=20)
+    permissions: Optional[List[str]] = Field(default=None, max_length=20)
 
 
 class PasswordResetRequest(BaseModel):
@@ -74,6 +77,7 @@ class StaffUserResponse(BaseModel):
     admin_role: Optional[str] = None  # platform admins only: super_admin, support or finance
     read_only: bool = False  # a support "View as restaurant" session
     view_as_session: Optional[str] = None
+    permissions: Optional[List[str]] = None  # staff: what the owner ticked; owners and admins: None (everything)
 
 
 class TokenResponse(BaseModel):

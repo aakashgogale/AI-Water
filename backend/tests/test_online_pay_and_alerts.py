@@ -301,12 +301,16 @@ async def test_guest_gets_a_phone_alert_when_the_order_is_ready(client, world, m
     assert wrong.status_code == 404
     assert (await client.post(f"/v1/public/orders/{order['id']}/alerts", json=sub)).status_code == 200
 
+    import asyncio
     from app.modules.push.guest import notify_guest
+    from app.modules.realtime import event_bus
 
     h = bearer(world["owner_a"])
     for step in ("preparing", "ready"):
         assert (await client.post(f"/v1/orders/{order['id']}/transition", json={"to_status": step}, headers=h)).status_code == 200
         await notify_guest(db, world["cafe_a"], {"order_id": order["id"], "order_status": step})  # no-op if the bus already sent it
+        # The bus sends in the background: it may have marked the alert sent and still be delivering it.
+        await asyncio.gather(*list(event_bus._PENDING_TASKS), return_exceptions=True)
     titles = [n["title"] for n in sent]
     assert titles.count("Your order is being prepared") == 1 and titles.count("Your order is ready!") == 1
     assert "Table 3" in [n for n in sent if n["title"] == "Your order is ready!"][0]["body"]

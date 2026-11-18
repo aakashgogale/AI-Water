@@ -159,6 +159,11 @@ async def update_menu_item(
     upd_dict = updates.model_dump(exclude_unset=True)
     if not upd_dict:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No update fields specified")
+    if current_user.permissions is not None and "menu_edit" not in current_user.permissions \
+            and not set(upd_dict) <= {"is_available", "sold_out_today"}:
+        # A staff login trusted with "Mark dishes sold out" switches dishes in and out of stock, nothing more.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="You can mark dishes sold out, but not edit them. Ask the owner for 'Edit the menu'.")
     if "special_today" in upd_dict:
         upd_dict["special_on"] = today_ist() if upd_dict.pop("special_today") else None
     if "special_note" in upd_dict:

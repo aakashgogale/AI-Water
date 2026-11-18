@@ -23,6 +23,7 @@ from app.modules.auth_tenancy.security import (
     verify_qr_token,
 )
 from app.modules.auth_tenancy.sessions import open_session
+from app.modules.auth_tenancy import permissions as staff_permissions
 from app.modules.admin_security.service import password_sign_in as admin_password_sign_in
 from app.modules.platform.service import get_platform_settings
 from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
@@ -242,6 +243,10 @@ async def create_staff(
         "is_active": True,
         "created_at": datetime.now(timezone.utc),
     }
+    granted = None
+    if data.role == UserRole.STAFF:
+        granted = staff_permissions.to_save(data.permissions)
+        doc["permissions"] = granted
     try:
         result = await db.staff_users.insert_one(doc)
     except DuplicateKeyError:
@@ -254,7 +259,25 @@ async def create_staff(
         cafe_id=doc["cafe_id"],
         is_active=True,
         created_at=doc["created_at"],
+        permissions=granted,
     )
+
+
+@router.get("/auth/me")
+async def who_am_i(current_user: StaffUserResponse = Depends(get_current_user)):
+    """
+    The signed-in panel user and what they may use: the panel hides what a staff login can't open (the server
+    refuses it anyway). `permissions` is null for owners (everything). `catalog` lists every staff permission.
+    """
+    return {
+        "id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "role": current_user.role.value,
+        "cafe_id": current_user.cafe_id,
+        "permissions": current_user.permissions,
+        "catalog": [{"key": k, "label": label, "description": d} for k, label, d in staff_permissions.STAFF_PERMISSIONS],
+    }
 
 
 @router.post("/sessions", response_model=CustomerSessionResponse)
