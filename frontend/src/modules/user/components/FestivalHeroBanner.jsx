@@ -1,11 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, MapPin, ShoppingBag, Search, Mic, Sparkles, Tag, Users } from 'lucide-react';
+import { ChevronLeft, MapPin, ShoppingBag, Search, Mic, Sparkles, Tag, Users, Clock, X, ArrowRight } from 'lucide-react';
 import { Modal } from '@/shared/components/Modal';
+import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
 import { useGroupOrder } from '../context/GroupOrderContext';
 import { getTableSession } from '../services/userApiService';
+import { FoodImage } from './FoodImage';
+import { DishAddButton, FoodMark } from './FoodCard';
+import {
+  smartSearchMenu,
+  getDynamicQuickChips,
+  getRecentSearches,
+  addRecentSearch,
+  removeRecentSearch,
+  clearRecentSearches,
+} from '../lib/smartSearch';
 
 const SpeechRecognitionApi =
   typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : undefined;
@@ -20,7 +31,17 @@ const dealDetail = (deal) =>
  * (no text over it); tapping it opens the banner link, or the active offers when there is no link. Without a
  * banner, the restaurant's real active deals (or its name) are shown on the accent background.
  */
-export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', storefront = null, onSearch, onToggleVegMode, isVegMode }) {
+export function FestivalHeroBanner({
+  deals = [],
+  cafeName = '',
+  tagline = '',
+  storefront = null,
+  menuItems = [],
+  categories = [],
+  onSearch,
+  onToggleVegMode,
+  isVegMode,
+}) {
   const navigate = useNavigate();
   const { session } = useUserSession();
   const { cartCount, applyDealCode } = useUserCart();
@@ -28,8 +49,53 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
   const canUseGroup = !session?.isPreview && Boolean(getTableSession());
   const [offersOpen, setOffersOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [recentSearches, setRecentSearches] = useState(() => getRecentSearches(session?.cafeId));
   const [isListening, setIsListening] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
+  const searchWrapRef = useRef(null);
+
+  useEffect(() => {
+    setRecentSearches(getRecentSearches(session?.cafeId));
+  }, [session?.cafeId]);
+
+  useEffect(() => {
+    if (!searchFocused) return undefined;
+    const onDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setSearchFocused(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setSearchFocused(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [searchFocused]);
+
+  const quickChips = useMemo(
+    () => getDynamicQuickChips(menuItems, categories, 6),
+    [menuItems, categories],
+  );
+
+  const liveSearch = useMemo(() => {
+    if (!searchInput.trim()) return { items: [], meta: { hint: '' } };
+    return smartSearchMenu(menuItems, searchInput);
+  }, [menuItems, searchInput]);
+
+  const commitSearch = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean) return;
+    setRecentSearches(addRecentSearch(session?.cafeId, clean));
+    setSearchFocused(false);
+    if (onSearch) onSearch(clean);
+  };
 
   useEffect(() => {
     if (deals.length <= 1) return undefined;
@@ -39,7 +105,7 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    if (onSearch) onSearch(searchInput);
+    commitSearch(searchInput);
   };
 
   const handleMicClick = () => {
@@ -50,7 +116,7 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
       setSearchInput(transcript);
-      if (onSearch) onSearch(transcript);
+      commitSearch(transcript);
     };
     recognition.onerror = () => setIsListening(false);
     recognition.onend = () => setIsListening(false);
@@ -258,7 +324,7 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
         </div>
       </Modal>
 
-      <div className="relative -mt-6 sm:-mt-7 px-4 sm:px-6 z-30">
+      <div ref={searchWrapRef} className="relative -mt-6 sm:-mt-7 px-4 sm:px-6 z-30">
         <div className="flex items-center gap-2">
           <form
             onSubmit={handleSearchSubmit}
@@ -267,22 +333,37 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
             <Search className="w-4 h-4 text-zinc-400 shrink-0 mr-2.5" />
             <input
               type="text"
-              placeholder={isListening ? 'Listening... speak now' : 'Search the menu...'}
+              placeholder={isListening ? 'Listening... speak now' : 'Search dish, "thanda", "panir"...'}
               value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                if (!searchFocused) setSearchFocused(true);
+              }}
               className="w-full bg-transparent text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none font-medium"
             />
-            {SpeechRecognitionApi && (
+            {searchInput ? (
               <button
                 type="button"
-                onClick={handleMicClick}
-                aria-label="Voice search"
-                className={`p-1 rounded-full transition shrink-0 cursor-pointer ${
-                  isListening ? 'bg-red-500 text-white animate-pulse' : 'text-zinc-400 hover:text-zinc-700'
-                }`}
+                onClick={() => setSearchInput('')}
+                aria-label="Clear search"
+                className="p-1 text-zinc-400 hover:text-zinc-700 shrink-0 cursor-pointer"
               >
-                <Mic className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
               </button>
+            ) : (
+              SpeechRecognitionApi && (
+                <button
+                  type="button"
+                  onClick={handleMicClick}
+                  aria-label="Voice search"
+                  className={`p-1 rounded-full transition shrink-0 cursor-pointer ${
+                    isListening ? 'bg-red-500 text-white animate-pulse' : 'text-zinc-400 hover:text-zinc-700'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+              )
             )}
           </form>
 
@@ -308,6 +389,152 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
             </div>
           </button>
         </div>
+
+        {/* Live Smart Search Popover: Recent Searches, Dynamic Mood Chips & Instant Results */}
+        {searchFocused && !session?.isPreview && (
+          <div className="absolute left-4 right-4 sm:left-6 sm:right-6 top-[calc(100%+0.5rem)] z-40 rounded-2xl border border-zinc-200 bg-white shadow-xl overflow-hidden">
+            {!searchInput.trim() ? (
+              <div className="p-3.5 space-y-3">
+                {recentSearches.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                        Recent searches
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setRecentSearches(clearRecentSearches(session?.cafeId))}
+                        className="text-[10px] font-semibold text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {recentSearches.map((term) => (
+                        <span
+                          key={term}
+                          className="inline-flex items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 pl-2.5 pr-1.5 py-1 text-[11px] font-semibold text-zinc-700"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchInput(term);
+                              commitSearch(term);
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-zinc-950 cursor-pointer"
+                          >
+                            <Clock className="w-3 h-3 text-zinc-400" />
+                            <span>{term}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRecentSearches(removeRecentSearch(session?.cafeId, term))}
+                            aria-label={`Remove ${term} from recent searches`}
+                            className="p-0.5 text-zinc-400 hover:text-zinc-700 rounded-full cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {quickChips.length > 0 && (
+                  <div className="space-y-2">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                      Try searching
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {quickChips.map((chipItem) => (
+                        <button
+                          key={chipItem.query}
+                          type="button"
+                          onClick={() => {
+                            setSearchInput(chipItem.label);
+                            commitSearch(chipItem.query);
+                          }}
+                          className="rounded-full border border-zinc-200 bg-white hover:bg-zinc-50 hover:border-zinc-300 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 transition cursor-pointer"
+                        >
+                          {chipItem.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : liveSearch.items.length === 0 ? (
+              <div className="p-4 text-center space-y-2">
+                <p className="text-xs font-semibold text-zinc-700">
+                  No matches for &ldquo;{searchInput.trim()}&rdquo;
+                </p>
+                {quickChips.length > 0 && (
+                  <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                    {quickChips.slice(0, 4).map((chipItem) => (
+                      <button
+                        key={chipItem.query}
+                        type="button"
+                        onClick={() => setSearchInput(chipItem.label)}
+                        className="rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-semibold text-zinc-700 cursor-pointer"
+                      >
+                        {chipItem.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                {liveSearch.meta.hint && (
+                  <div className="px-3.5 py-2 bg-zinc-50 border-b border-zinc-100 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600">
+                    <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
+                    <span className="truncate">{liveSearch.meta.hint}</span>
+                  </div>
+                )}
+                <div className="divide-y divide-zinc-100 max-h-72 overflow-y-auto">
+                  {liveSearch.items.slice(0, 5).map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => commitSearch(item.name)}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 hover:bg-zinc-50 transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <FoodImage
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="w-10 h-10 rounded-xl object-cover bg-zinc-100 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <FoodMark item={item} />
+                            <span className="text-xs font-bold text-zinc-900 truncate">{item.name}</span>
+                          </div>
+                          <span className="text-[11px] font-semibold text-zinc-500 block mt-0.5">
+                            {formatCurrency(item.price)}
+                            {item.category ? ` · ${item.category}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <DishAddButton item={item} compact />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => commitSearch(searchInput)}
+                  className="w-full px-3.5 py-2.5 bg-zinc-50 hover:bg-zinc-100 border-t border-zinc-100 flex items-center justify-center gap-1.5 text-xs font-bold text-zinc-900 transition cursor-pointer"
+                >
+                  <span>
+                    See all {liveSearch.items.length} {liveSearch.items.length === 1 ? 'result' : 'results'}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
