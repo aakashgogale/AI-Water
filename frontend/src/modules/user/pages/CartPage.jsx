@@ -18,7 +18,7 @@ import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
 import { useGroupOrder, colorFor, initialsFor } from '../context/GroupOrderContext';
 import { formatCurrency } from '@/shared/utils/formatters';
-import { userApiService, buildDietNote, estimateDealDiscount, estimateBill } from '../services/userApiService';
+import { userApiService, buildDietNote, estimateDealDiscount, estimateBill, trackVisit } from '../services/userApiService';
 
 // The bill shows paise, unlike the rounded prices elsewhere.
 const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
@@ -328,6 +328,7 @@ export function CartPage() {
 
   const handleProceedPayment = () => {
     setOrderError('');
+    if (!session.isPreview) trackVisit('checkout_open');
     setPaymentModalOpen(true);
   };
 
