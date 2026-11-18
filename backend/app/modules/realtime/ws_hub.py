@@ -19,12 +19,14 @@ class WSClientConnection:
         role: str,
         session_id: Optional[str] = None,
         user_id: Optional[str] = None,
+        table_id: Optional[str] = None,
     ):
         self.websocket = websocket
         self.cafe_id = cafe_id
         self.role = role
         self.session_id = session_id
         self.user_id = user_id
+        self.table_id = table_id
         self.known_order_ids: Set[str] = set()
 
     async def send_json(self, data: Dict[str, Any]) -> bool:
@@ -57,6 +59,7 @@ class WebSocketHub:
         role = payload.get("role")
         session_id = payload.get("session_id")
         user_id = payload.get("user_id")
+        table_id = payload.get("table_id")
 
         if not cafe_id or not role:
             await websocket.close(code=4002, reason="Missing ticket scope")
@@ -69,6 +72,7 @@ class WebSocketHub:
             role=role,
             session_id=session_id,
             user_id=user_id,
+            table_id=table_id,
         )
         self.connections.append(conn)
         logger.info(f"WS client connected: cafe={cafe_id}, role={role}, session={session_id}")
@@ -166,10 +170,15 @@ class WebSocketHub:
         if conn.role in ("staff", "owner", "platform_admin", "support_view"):
             return True
 
-        # Customer: only receive events for their own session or orders
+        # Customer: receive events for their own session, their group, their table's group announcements, or their orders
         if conn.role == "customer":
             event_session = data.get("session_id")
             if event_session and event_session == conn.session_id:
+                return True
+            target_sessions = data.get("target_sessions")
+            if target_sessions and conn.session_id and conn.session_id in target_sessions:
+                return True
+            if event_type in ("group.started", "group.closed") and conn.table_id and data.get("table_id") == conn.table_id:
                 return True
             order_id = data.get("order_id")
             if order_id and order_id in conn.known_order_ids:

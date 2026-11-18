@@ -3,6 +3,7 @@ import {
   SESSION_ENDED_EVENT,
   SESSION_STARTED_EVENT,
   getTableSession,
+  getTableSessionId,
   mapCart,
   trackDish,
   trackVisit,
@@ -10,24 +11,33 @@ import {
 } from '../services/userApiService';
 
 /**
- * The diner's cart. It lives on the server for the table session and is shared with the AI waiter, so a dish
- * the waiter adds shows up here and the waiter sees what the diner tapped. Changes show at once (optimistic)
- * and are sent one after another; the server's answer then replaces the local copy.
+ * The diner's cart. It lives on the server for the table session and is shared with the AI waiter (and with
+ * everyone at the table when a Group Order is active). Changes show at once (optimistic) and are sent one after
+ * another; the server's answer then replaces the local copy.
  *
  * Without a table session (only the demo menu) the cart is kept in memory and sent with the order.
  */
-const EMPTY_CART = { lines: [], dealCode: null, removed: [], aiAssisted: false };
+const EMPTY_CART = { lines: [], dealCode: null, removed: [], aiAssisted: false, groupId: null, locked: false };
 
 const UserCartContext = createContext(null);
 
 const sameDish = (line, itemId, variantId) => line.itemId === itemId && (line.variantId || null) === (variantId || null);
+
 // The plain line of a dish (no note or add-ons) is where taps on the menu land; the server merges the same way.
-const plainLine = (lines, itemId, variantId) =>
-  lines.find((l) => sameDish(l, itemId, variantId) && !l.note && !(l.addOns || []).length);
+// In a group cart, only merge into the current diner's own line so each person's items stay attributed to them.
+const plainLine = (lines, itemId, variantId, isGroup, mySessionId) =>
+  lines.find(
+    (l) =>
+      sameDish(l, itemId, variantId) &&
+      !l.note &&
+      !(l.addOns || []).length &&
+      (!isGroup || !mySessionId || l.addedBySessionId === mySessionId),
+  );
 
 export function UserCartProvider({ children }) {
   const [cart, setCart] = useState(EMPTY_CART);
   const [cartError, setCartError] = useState('');
+  const [mySessionId, setMySessionId] = useState(() => getTableSessionId());
   const cartRef = useRef(cart);
   const queue = useRef(Promise.resolve());
 
@@ -39,6 +49,7 @@ export function UserCartProvider({ children }) {
 
   /** Fetches the server cart. Returns the names of lines it dropped (dish gone or sold out). */
   const refreshCart = useCallback(async () => {
+    setMySessionId(getTableSessionId());
     if (!getTableSession()) return [];
     try {
       const fresh = await userApiService.getCart();
@@ -51,8 +62,14 @@ export function UserCartProvider({ children }) {
 
   useEffect(() => {
     refreshCart();
-    const onStart = () => refreshCart();
-    const onEnd = () => apply(EMPTY_CART);
+    const onStart = () => {
+      setMySessionId(getTableSessionId());
+      refreshCart();
+    };
+    const onEnd = () => {
+      setMySessionId(null);
+      apply(EMPTY_CART);
+    };
     window.addEventListener(SESSION_STARTED_EVENT, onStart);
     window.addEventListener(SESSION_ENDED_EVENT, onEnd);
     return () => {
@@ -79,10 +96,15 @@ export function UserCartProvider({ children }) {
     [apply, refreshCart],
   );
 
-  // Optimistic edits address a line by dish + size + note, so an edit made before the server has answered an
-  // earlier add still reaches the right line once the server's ids arrive.
+  // Optimistic edits address a line by dish + size + note (+ owner in group mode), so an edit made before the
+  // server has answered an earlier add still reaches the right line once the server's ids arrive.
   const serverLineFor = (line) =>
-    cartRef.current.lines.find((l) => sameDish(l, line.itemId, line.variantId) && (l.note || '') === (line.note || '')) || line;
+    cartRef.current.lines.find(
+      (l) =>
+        sameDish(l, line.itemId, line.variantId) &&
+        (l.note || '') === (line.note || '') &&
+        (l.addedBySessionId || null) === (line.addedBySessionId || null),
+    ) || line;
 
   const addToCart = (product, quantity = 1) => {
     const itemId = product.itemId || product.id;
@@ -93,16 +115,18 @@ export function UserCartProvider({ children }) {
     const addOnIds = product.addOnIds || [];
     const note = (product.note || '').trim();
     const custom = addOnIds.length > 0 || Boolean(note);
+    const sid = getTableSessionId();
     trackVisit('add_to_cart');
     trackDish('add', itemId);
     update((c) => {
-      const existing = custom ? null : plainLine(c.lines, itemId, variantId);
+      const isGroup = Boolean(c.groupId);
+      const existing = custom ? null : plainLine(c.lines, itemId, variantId, isGroup, sid);
       const lines = existing
         ? c.lines.map((l) => (l === existing ? { ...l, quantity: l.quantity + quantity } : l))
         : [
             ...c.lines,
             {
-              id: `local-${itemId}-${variantId || ''}-${custom ? Date.now() : ''}`,
+              id: `local-${itemId}-${variantId || ''}-${custom ? Date.now() : sid || ''}`,
               itemId,
               variantId,
               name: product.name,
@@ -112,6 +136,8 @@ export function UserCartProvider({ children }) {
               note,
               addOns: product.addOnNames || [],
               source,
+              addedBySessionId: isGroup ? sid : null,
+              addedByName: isGroup ? 'You' : null,
             },
           ];
       return { ...c, lines };
@@ -132,7 +158,7 @@ export function UserCartProvider({ children }) {
   const removeFromCart = (lineId) => updateQuantity(lineId, 0);
 
   const clearCart = () => {
-    update(() => EMPTY_CART);
+    update((c) => ({ ...EMPTY_CART, groupId: c.groupId, locked: c.locked }));
     send(() => userApiService.clearCart());
   };
 
@@ -150,12 +176,21 @@ export function UserCartProvider({ children }) {
   /** A cart the server sent some other way (the AI waiter's `ui.cart` event). */
   const setServerCart = useCallback((raw) => apply(mapCart(raw)), [apply]);
 
-  /** After an order: the server has already emptied the session cart. */
-  const resetAfterOrder = () => apply(EMPTY_CART);
+  /** After an order: the server has already emptied the session/group cart. */
+  const resetAfterOrder = useCallback(() => {
+    update((c) => ({ ...EMPTY_CART, groupId: c.groupId, locked: false }));
+  }, [update]);
 
   const items = cart.lines;
+  const isGroupCart = Boolean(cart.groupId);
+  const isCartLocked = Boolean(cart.locked);
   const cartCount = useMemo(() => items.reduce((n, l) => n + l.quantity, 0), [items]);
   const cartTotal = useMemo(() => items.reduce((n, l) => n + l.price * l.quantity, 0), [items]);
+
+  const isOwnLine = useCallback(
+    (line) => !isGroupCart || !line.addedBySessionId || !mySessionId || line.addedBySessionId === mySessionId,
+    [isGroupCart, mySessionId],
+  );
 
   const value = {
     items,
@@ -165,10 +200,19 @@ export function UserCartProvider({ children }) {
     clearCart,
     cartCount,
     cartTotal,
-    /** Quantity of a dish without sizes, across its lines. */
+    isGroupCart,
+    isCartLocked,
+    mySessionId,
+    isOwnLine,
+    /** Quantity of a dish without sizes, across all lines in the cart. */
     getItemQuantity: (itemId) => items.filter((l) => sameDish(l, itemId, null)).reduce((n, l) => n + l.quantity, 0),
+    /** Quantity of a dish without sizes added by THIS phone (equals getItemQuantity in solo mode). */
+    getMyItemQuantity: (itemId) =>
+      items.filter((l) => sameDish(l, itemId, null) && isOwnLine(l)).reduce((n, l) => n + l.quantity, 0),
     /** Lines of one dish across all its sizes, most recently added last. */
     getDishLines: (itemId) => items.filter((l) => l.itemId === itemId),
+    /** Lines of one dish added by THIS phone (equals getDishLines in solo mode). */
+    getMyDishLines: (itemId) => items.filter((l) => l.itemId === itemId && isOwnLine(l)),
     refreshCart,
     setServerCart,
     resetAfterOrder,
@@ -193,8 +237,14 @@ export function PreviewUserCartProvider({ children }) {
     clearCart: noop,
     cartCount: 0,
     cartTotal: 0,
+    isGroupCart: false,
+    isCartLocked: false,
+    mySessionId: null,
+    isOwnLine: () => true,
     getItemQuantity: () => 0,
+    getMyItemQuantity: () => 0,
     getDishLines: () => [],
+    getMyDishLines: () => [],
     refreshCart: async () => [],
     setServerCart: noop,
     resetAfterOrder: noop,

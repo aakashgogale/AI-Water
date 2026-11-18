@@ -6,8 +6,53 @@ import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
 import { getTableSession, userApiService } from '../services/userApiService';
+import { DishAddButton, FoodMark } from '../components/FoodCard';
+import { FoodImage } from '../components/FoodImage';
 
-const STARTERS = ['What do you recommend?', 'Show me vegetarian options', 'Anything under ₹200?', 'What deals are on today?'];
+const STARTERS = ["What's popular?", 'Show veg starters', 'Anything under ₹200?', 'What deals are on today?'];
+
+/** Quick replies after each answer, so the guest taps instead of typing; with a cart, ordering comes first. */
+function quickReplies({ cartCount, lastDishes, vegOnly }) {
+  const chips = [];
+  if (cartCount > 0) chips.push("That's all, I'd like to order", "What's in my cart?");
+  if (lastDishes?.length) chips.push(`Tell me more about the ${lastDishes[0].name}`);
+  chips.push("What's popular?", vegOnly ? 'Something spicy' : 'Show veg starters', 'Recommend a drink', 'Something sweet');
+  return [...new Set(chips)].slice(0, 5);
+}
+
+/**
+ * Dishes the waiter named, as cards with the menu's own ADD button (sizes and extras open the dish sheet), so a
+ * chat ends in the cart. A dish that is no longer on the menu says so instead of offering ADD.
+ */
+function DishCards({ cards, menuById }) {
+  if (!cards?.length) return null;
+  return (
+    <div className="mt-2 space-y-1.5" aria-label="Dishes mentioned">
+      {cards.map((card) => {
+        const item = menuById.get(card.id);
+        return (
+          <div key={card.id} className="flex items-center gap-2.5 rounded-xl border border-zinc-200 bg-white p-2">
+            {item?.imageUrl ? (
+              <FoodImage src={item.imageUrl} alt={item.name} className="h-11 w-11 shrink-0 rounded-lg bg-zinc-100 object-cover" />
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-zinc-900">
+                {item && <FoodMark item={item} />}
+                <span className="truncate">{item?.name || card.name}</span>
+              </p>
+              <p className="text-[11px] font-semibold text-zinc-500">{rupees(item?.price ?? card.price)}</p>
+            </div>
+            {item ? (
+              <DishAddButton item={item} compact source="ai" />
+            ) : (
+              <span className="shrink-0 text-[10px] font-semibold text-zinc-400">Not available now</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 const GENERIC_ERROR = 'The assistant could not answer just now. You can still order from the menu.';
 
 const rupees = (value) => `₹${Number(value || 0).toFixed(2).replace(/\.00$/, '')}`;
@@ -34,6 +79,7 @@ export function AiWaiterPage() {
   const [showCart, setShowCart] = useState(false); // the waiter changed the cart in this visit
   const [checkout, setCheckout] = useState(null); // the waiter handed the cart over: {total_paise, item_count}
   const [error, setError] = useState('');
+  const [menuById, setMenuById] = useState(() => new Map());
 
   const abortRef = useRef(null);
   const busyRef = useRef(false);
@@ -42,6 +88,11 @@ export function AiWaiterPage() {
   useEffect(() => {
     let active = true;
     userApiService.getPlatformStatus().then((s) => active && setAiEnabled(s.ai_waiter_enabled !== false));
+    // The menu (photos, sizes, extras) for the dish cards the waiter's replies come with.
+    userApiService
+      .getMenuOverview()
+      .then((menu) => active && setMenuById(new Map((menu?.items || []).map((i) => [i.id, i]))))
+      .catch(() => {});
     // The conversation is kept on the server for the table session, so it survives reloads and other tabs.
     if (hasSession) {
       userApiService.getChatHistory().then((list) => active && setMessages(list)).catch(() => {});
@@ -93,6 +144,7 @@ export function AiWaiterPage() {
               setShowCart(true);
             },
             onCheckout: setCheckout,
+            onDishes: (items) => setMessages((list) => list.map((m) => (m.id === replyId ? { ...m, dishes: items } : m))),
             onError: (message) => setError(message || GENERIC_ERROR),
           },
           controller.signal,
@@ -205,9 +257,30 @@ export function AiWaiterPage() {
                       }`}
                     >
                       <RichText text={m.content} />
+                      {m.role === 'assistant' && <DishCards cards={m.dishes} menuById={menuById} />}
                     </div>
                   </div>
                 ),
+              )}
+
+              {/* Tap instead of type: what to ask next, with ordering first once the cart has something */}
+              {!streaming && messages.length > 0 && (
+                <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="Suggested replies">
+                  {quickReplies({
+                    cartCount: cartItems.length,
+                    lastDishes: [...messages].reverse().find((m) => m.role === 'assistant')?.dishes,
+                    vegOnly: (session.dietaryPreferences || []).includes('veg_only'),
+                  }).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => send(q)}
+                      className="shrink-0 rounded-full border border-zinc-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               )}
 
               {/* A tool running after the reply has started (e.g. adding to the cart) */}

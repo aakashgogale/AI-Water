@@ -100,6 +100,7 @@ def create_ws_ticket(
     role: str,
     session_id: Optional[str] = None,
     user_id: Optional[str] = None,
+    table_id: Optional[str] = None,
 ) -> str:
     """Single-use signed WebSocket ticket with short expiry (e.g. 60 seconds)."""
     expire = datetime.now(timezone.utc) + timedelta(seconds=settings.WS_TICKET_EXPIRE_SECONDS)
@@ -110,6 +111,7 @@ def create_ws_ticket(
         "role": role,
         "session_id": session_id,
         "user_id": user_id,
+        "table_id": table_id,
         "exp": expire,
     }
     return jwt.encode(data, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)

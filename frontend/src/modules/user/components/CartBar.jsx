@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Play, ShoppingBag } from 'lucide-react';
+import { Play, ShoppingBag, Users } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
+import { useGroupOrder } from '../context/GroupOrderContext';
 
 const EXIT_MS = 250;
 
@@ -13,6 +14,7 @@ const EXIT_MS = 250;
 export function CartBar() {
   const navigate = useNavigate();
   const { cartCount, cartTotal } = useUserCart();
+  const { isInGroup, participants } = useGroupOrder();
   const [visible, setVisible] = useState(cartCount > 0);
   const [leaving, setLeaving] = useState(false);
   const [bump, setBump] = useState(0);
@@ -66,14 +68,19 @@ export function CartBar() {
       >
         <span className="flex items-center gap-3 min-w-0">
           <span className="w-10 h-10 shrink-0 rounded-xl bg-diner/15 flex items-center justify-center">
-            <ShoppingBag className="w-5 h-5 text-zinc-900" />
+            {isInGroup ? <Users className="w-5 h-5 text-zinc-900" /> : <ShoppingBag className="w-5 h-5 text-zinc-900" />}
           </span>
           <span className="min-w-0 text-left leading-tight">
-            <span className="block text-[15px] font-extrabold">
+            <span className="flex items-center gap-1.5 text-[15px] font-extrabold">
               <span key={cartCount} className="inline-block motion-safe:animate-badge-pop">
                 {label}
               </span>{' '}
-              added
+              {isInGroup ? 'in group' : 'added'}
+              {isInGroup && participants.length > 0 && (
+                <span className="rounded-full bg-zinc-900 text-white px-1.5 py-0.5 text-[9px] font-bold leading-none">
+                  {participants.length}
+                </span>
+              )}
             </span>
             <span className="block mt-0.5 text-xs font-medium text-zinc-500">{formatCurrency(cartTotal)} · plus taxes</span>
           </span>

@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Minus } from 'lucide-react';
+import { Plus, Minus, Lock } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
+import { useGroupOrder } from '../context/GroupOrderContext';
 import { FoodImage } from './FoodImage';
 import { DishSheet } from './DishSheet';
+import { HeartButton } from './HeartButton';
 import { foodTypeOf, trackDish } from '../services/userApiService';
 import { useUserSession } from '../context/UserSessionContext';
 
@@ -67,35 +69,56 @@ export function FoodMark({ item }) {
  * Dishes with choices (sizes like Half / Full, or add-ons) open the dish sheet to pick them first.
  */
 export function DishAddButton({ item, compact = false, source }) {
-  const { addToCart, updateQuantity, getItemQuantity, getDishLines } = useUserCart();
+  const { addToCart, updateQuantity, getMyItemQuantity, getMyDishLines, getDishLines, isGroupCart } = useUserCart();
+  const { isLocked, isHost } = useGroupOrder();
   const [choosing, setChoosing] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
   const hasChoices = hasSizes || (item.addOns || []).length > 0;
-  // Cart lines of this dish (one per size / add-ons / note); the stepper shows their total.
-  const lines = getDishLines(item.id).filter((l) => (hasSizes ? l.variantId : !l.variantId));
-  const quantity = hasSizes ? lines.reduce((n, l) => n + l.quantity, 0) : getItemQuantity(item.id);
+  const lockedForMe = isGroupCart && isLocked && !isHost;
+
+  // In group mode each diner controls their own lines on the menu card, while still seeing if friends added it.
+  const myLines = getMyDishLines(item.id).filter((l) => (hasSizes ? l.variantId : !l.variantId));
+  const quantity = hasSizes ? myLines.reduce((n, l) => n + l.quantity, 0) : getMyItemQuantity(item.id);
+  const totalInGroup = isGroupCart
+    ? getDishLines(item.id).filter((l) => (hasSizes ? l.variantId : !l.variantId)).reduce((n, l) => n + l.quantity, 0)
+    : quantity;
+  const friendsQty = Math.max(0, totalInGroup - quantity);
 
   const handleAdd = (e) => {
     e.stopPropagation();
+    if (lockedForMe) return;
     if (hasChoices) setChoosing(true);
     else addToCart(source ? { ...item, source } : item, 1);
   };
 
   const handleIncrement = (e) => {
     e.stopPropagation();
+    if (lockedForMe) return;
     if (hasChoices) setChoosing(true);
     else addToCart(item, 1);
   };
 
   const handleDecrement = (e) => {
     e.stopPropagation();
-    const last = lines[lines.length - 1];
+    if (lockedForMe) return;
+    const last = myLines[myLines.length - 1];
     if (last) updateQuantity(last.id, last.quantity - 1);
   };
 
   return (
-    <>
-      {quantity > 0 ? (
+    <div className="flex flex-col items-center gap-0.5">
+      {lockedForMe ? (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          title="Host has locked the group cart while placing the order"
+          className={`flex items-center justify-center gap-1 border border-amber-200 bg-amber-50 text-amber-700 font-bold ${
+            compact ? 'w-[68px] h-7 rounded-lg text-[10px]' : 'w-[84px] h-9 rounded-xl text-[11px]'
+          }`}
+        >
+          <Lock className="w-3 h-3" />
+          <span>Locked</span>
+        </div>
+      ) : quantity > 0 ? (
         <div
           className={`flex items-center justify-between border border-emerald-600/25 bg-emerald-50 text-emerald-700 font-extrabold ${
             compact ? 'w-[68px] h-7 rounded-lg text-xs' : 'w-[84px] h-9 rounded-xl text-sm shadow-[0_2px_8px_-2px_rgba(0,0,0,0.1)]'
@@ -135,8 +158,14 @@ export function DishAddButton({ item, compact = false, source }) {
         </button>
       )}
 
+      {friendsQty > 0 && (
+        <span className="text-[9px] font-bold text-zinc-500 whitespace-nowrap leading-none">
+          +{friendsQty} by group
+        </span>
+      )}
+
       {choosing && <DishSheet item={item} source={source} onClose={() => setChoosing(false)} />}
-    </>
+    </div>
   );
 }
 
@@ -174,6 +203,7 @@ export function FoodCard({ item }) {
             <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
               {item.name}
             </h4>
+            <HeartButton itemId={item.id} name={item.name} className="-my-1 ml-auto" />
           </div>
 
           {item.isSpecialToday && (

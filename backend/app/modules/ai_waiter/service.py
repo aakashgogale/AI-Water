@@ -18,6 +18,14 @@ from app.modules.platform.service import record_ai_conversation
 MAX_MODEL_CALLS = 6
 
 
+def dish_cards(menu, text: str) -> List[Dict[str, Any]]:
+    """The orderable dishes a reply names, as {id, name, price} cards (the app fills in photos and sizes)."""
+    return [
+        {"id": str(item["_id"]), "name": item.get("name"), "price": round(int(item.get("price_paise") or 0) / 100, 2)}
+        for item in menu.mentions(text)
+    ]
+
+
 def _event(name: str, data: Any) -> Dict[str, str]:
     return {"event": name, "data": json.dumps(data, default=str, ensure_ascii=False)}
 
@@ -106,7 +114,13 @@ class AIWaiterService:
 
                 if not tool_calls:
                     if text.strip():
-                        chat.append({"role": "assistant", "content": text})
+                        reply = {"role": "assistant", "content": text}
+                        # Dishes the reply names become cards with an ADD button (kept with the message for reloads).
+                        dishes = dish_cards(context.menu, log["ai_response"])
+                        if dishes:
+                            reply["dishes"] = dishes
+                            yield _event("ui.dishes", {"items": dishes})
+                        chat.append(reply)
                     break
 
                 # One assistant message carrying every call (OpenAI / Gemini shape), then one result per call.

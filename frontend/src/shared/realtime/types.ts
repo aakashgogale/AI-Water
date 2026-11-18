@@ -17,6 +17,12 @@ export const WSEventTypeSchema = z.enum([
   'payment.rejected',
   'staff.called',
   'staff_call.updated',
+  'group.started',
+  'group.updated',
+  'group.cart_updated',
+  'group.order_placed',
+  'group.kicked',
+  'group.closed',
   'pong',
 ]);
 

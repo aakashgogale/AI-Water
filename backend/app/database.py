@@ -83,6 +83,12 @@ INDEX_SPECS: List[IndexSpec] = [
     ("carts", [("session_id", 1)], {"unique": True}),
     ("carts", [("cafe_id", 1), ("session_id", 1)], {}),
     ("carts", [("updated_at", 1)], {"expireAfterSeconds": 86400}),
+    # Group orders (shared table carts)
+    ("group_orders", [("group_id", 1)], {"unique": True}),
+    ("group_orders", [("cafe_id", 1), ("table_id", 1), ("status", 1)], {}),
+    ("group_orders", [("cafe_id", 1), ("code", 1)], {}),
+    ("group_orders", [("cafe_id", 1), ("participants.session_id", 1), ("status", 1)], {}),
+    ("group_orders", [("expires_at", 1)], {"expireAfterSeconds": 0}),
     # Orders
     ("orders", [("cafe_id", 1), ("order_status", 1), ("created_at", -1)], {}),
     ("orders", [("cafe_id", 1), ("table_id", 1), ("created_at", -1)], {}),

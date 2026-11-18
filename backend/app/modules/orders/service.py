@@ -105,8 +105,18 @@ class OrderService:
         cafe = await self.cafe_repo.get_by_id(cafe_id)
         await self.assert_accepting_orders(cafe)
 
-        # 2. Fetch cart
-        cart_data = await self.cart_repo.get_cart(cafe_id, session_id)
+        # 2. Fetch cart (resolve shared group cart if diner is in an active group)
+        from app.modules.group_orders.service import find_active_group_for_session
+
+        group = await find_active_group_for_session(self.order_repo.db, cafe_id, session_id)
+        if group and group["host_session_id"] != session_id:
+            host_name = next(
+                (p["name"] for p in group.get("participants") or [] if p["session_id"] == group["host_session_id"]),
+                "the host",
+            )
+            raise PermissionError(f"Only {host_name} (the host) can place the group order.")
+        effective_cart_id = group["cart_session_id"] if group else session_id
+        cart_data = await self.cart_repo.get_cart(cafe_id, effective_cart_id)
         if not cart_data or not cart_data.get("items"):
             raise ValueError("Cart is empty. Please add items before placing an order.")
 
@@ -174,6 +184,13 @@ class OrderService:
         # Only store the key when present: the unique index is partial on string values.
         if idempotency_key:
             order_doc["idempotency_key"] = idempotency_key
+        if group:
+            order_doc["group_order"] = {
+                "group_id": group["group_id"],
+                "code": group["code"],
+                "participant_count": len(group.get("participants") or []),
+                "participants": [p["name"] for p in group.get("participants") or []],
+            }
 
         order_doc["stock_lines"] = await reserve_stock(self.order_repo.db, cafe_id, order_doc["items"])
         try:
@@ -189,8 +206,8 @@ class OrderService:
             raise
         order_doc["_id"] = str(order_id)
 
-        # 6. Clear session cart
-        await self.cart_repo.clear_cart(cafe_id, session_id)
+        # 6. Clear session/group cart
+        await self.cart_repo.clear_cart(cafe_id, effective_cart_id)
 
         return order_doc
 
@@ -215,6 +232,7 @@ class OrderService:
                 "special_instructions": cart_item.special_instructions,
                 "line_total_paise": priced.unit_price_paise * cart_item.quantity,
                 "source": cart_item.source if cart_item.source == "suggestion" else None,
+                **({"added_by_name": cart_item.added_by_name} if cart_item.added_by_name else {}),
             })
         await check_stock(self.menu_repo.db, cafe_id, lines)
         return lines
