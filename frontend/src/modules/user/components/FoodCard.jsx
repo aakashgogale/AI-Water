@@ -49,6 +49,27 @@ const FOOD_MARK = {
   'non-veg': { label: 'Non-Veg', box: 'border-rose-600 bg-rose-50', dot: 'bg-rose-600' },
 };
 
+const SPICE_META = {
+  mild: { label: 'Mild', icon: '🌶', tone: 'bg-amber-50 text-amber-800 border-amber-200/70' },
+  medium: { label: 'Medium', icon: '🌶🌶', tone: 'bg-orange-50 text-orange-800 border-orange-200/70' },
+  hot: { label: 'Hot', icon: '🌶🌶🌶', tone: 'bg-rose-50 text-rose-700 border-rose-200/70' },
+};
+
+/** Subtle spice level indicator (hidden when unset so coffee/desserts stay spotless). */
+export function SpiceBadge({ level }) {
+  const meta = level ? SPICE_META[String(level).toLowerCase()] : null;
+  if (!meta) return null;
+  return (
+    <span
+      className={`inline-flex items-center gap-0.5 rounded-md border px-1.5 py-0.5 text-[10px] font-bold leading-none ${meta.tone}`}
+      title={`Spice level: ${meta.label}`}
+    >
+      <span aria-hidden="true">{meta.icon}</span>
+      <span>{meta.label}</span>
+    </span>
+  );
+}
+
 /** Veg / Egg / Non-Veg mark, as on Indian menus. */
 export function FoodMark({ item }) {
   const mark = FOOD_MARK[foodTypeOf(item)];
@@ -206,22 +227,43 @@ export function FoodCard({ item }) {
             <HeartButton itemId={item.id} name={item.name} className="-my-1 ml-auto" />
           </div>
 
-          {item.isSpecialToday && (
-            <p className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
-              <span aria-hidden="true">★</span>
-              <span className="truncate">Today&apos;s special{item.specialNote ? ` · ${item.specialNote}` : ''}</span>
-            </p>
+          {(item.isSpecialToday || item.isChefsSpecial || item.isNew) && (
+            <div className="mt-1 flex items-center gap-1 flex-wrap">
+              {item.isSpecialToday && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
+                  <span aria-hidden="true">★</span>
+                  <span className="truncate">Today&apos;s special{item.specialNote ? ` · ${item.specialNote}` : ''}</span>
+                </span>
+              )}
+              {item.isChefsSpecial && (
+                <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-50/90 border border-amber-200/70 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                  <span aria-hidden="true">★</span>
+                  <span>Chef&apos;s special</span>
+                </span>
+              )}
+              {item.isNew && (
+                <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200/70 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                  New
+                </span>
+              )}
+            </div>
           )}
           <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
             {item.description}
           </p>
-          <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+          <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="text-sm font-extrabold text-zinc-950">
               {formatCurrency(item.price)}
             </span>
             {item.originalPrice && item.originalPrice > item.price && (
               <span className="text-xs text-zinc-400 line-through">
                 {formatCurrency(item.originalPrice)}
+              </span>
+            )}
+            <SpiceBadge level={item.spiceLevel} />
+            {item.calories > 0 && (
+              <span className="text-[10px] text-zinc-500 font-medium bg-zinc-100 px-1.5 py-0.5 rounded-md tabular-nums">
+                {item.calories} kcal
               </span>
             )}
             {item.stockLeft > 0 && (

@@ -1,6 +1,7 @@
 import { env } from '@/shared/config/env';
 import { storage } from '@/shared/utils/storage';
 import { SHARED_STORAGE_KEYS, DIETARY_PREFERENCES } from '@/shared/constants';
+import { smartSearchMenu } from '../lib/smartSearch';
 
 /**
  * Diner (QR table) data layer. All prices, availability and payment state are decided by the server;
@@ -393,6 +394,10 @@ function mapItem(it) {
     foodType: it.foodType || (it.isVeg === false ? 'non-veg' : 'veg'),
     isVeg: it.foodType ? it.foodType === 'veg' : it.isVeg !== false,
     isPopular: Boolean(it.isPopular),
+    spiceLevel: it.spiceLevel || it.spice_level || null,
+    isChefsSpecial: Boolean(it.isChefsSpecial ?? it.is_chefs_special),
+    isNew: Boolean(it.isNew ?? it.is_new),
+    calories: it.calories != null ? Number(it.calories) : null,
     // Marked by the restaurant as today's special (it ends at midnight on its own), with an optional note.
     isSpecialToday: Boolean(it.isSpecialToday),
     specialNote: it.specialNote || '',
@@ -612,16 +617,24 @@ async function* readSse(response) {
   }
 }
 
-function filterMenu({ items: all, categories }, category, search) {
+function filterMenuDetailed({ items: all, categories }, category, search) {
+  if (search && search.trim()) {
+    // Search across the entire menu so diners never miss a dish just because another category pill is active.
+    const activeLabel =
+      category && category !== 'all'
+        ? (categories || []).find((c) => c.id === category)?.label || category
+        : null;
+    return smartSearchMenu(all, search, { activeCategory: activeLabel });
+  }
   let items = all;
   if (category && category !== 'all') {
     items = items.filter((item) => matchesCategory(item, category, categories));
   }
-  if (search && search.trim()) {
-    const q = search.toLowerCase().trim();
-    items = items.filter((item) => item.name.toLowerCase().includes(q) || item.description.toLowerCase().includes(q));
-  }
-  return items;
+  return { items, meta: { hint: '', correctedTerm: null, synonymLabel: null, priceCap: null } };
+}
+
+function filterMenu(menu, category, search) {
+  return filterMenuDetailed(menu, category, search).items;
 }
 
 /** The menu already loaded for this restaurant (even if due a refresh), so a page can draw it at once. */
@@ -632,6 +645,15 @@ function cachedMenu() {
 export const userApiService = {
   async getMenu(category = 'all', search = '') {
     return filterMenu(await menuOrDemo(), category, search);
+  },
+
+  async searchMenuDetailed(category = 'all', search = '') {
+    return filterMenuDetailed(await menuOrDemo(), category, search);
+  },
+
+  peekSearchMenuDetailed(category = 'all', search = '') {
+    const menu = cachedMenu();
+    return menu ? filterMenuDetailed(menu, category, search) : null;
   },
 
   async getCategories() {

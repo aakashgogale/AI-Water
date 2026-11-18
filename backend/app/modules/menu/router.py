@@ -1,6 +1,7 @@
 import re
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
 from app.modules.platform.entitlements import feature_enabled, gate
 from app.database import get_database
@@ -129,6 +130,32 @@ async def get_menu(
         "items": [normalize_item(i) for i in items],
         "deals": [normalize_doc_id(d) for d in deals],
     }
+
+
+class DishMetaSuggestRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    category: Optional[str] = Field(default="", max_length=80)
+    description: Optional[str] = Field(default="", max_length=500)
+    food_type: Optional[str] = Field(default="", max_length=20)
+
+
+@router.post("/menu/items/suggest-meta")
+async def suggest_menu_item_meta(
+    data: DishMetaSuggestRequest,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF)),
+    db=Depends(get_database),
+):
+    """AI-assisted spice level and typical calorie estimate for one dish (reviewed by owner before saving)."""
+    from app.modules.menu.ai_meta import suggest_dish_meta
+
+    return await suggest_dish_meta(
+        db=db,
+        cafe_id=current_user.cafe_id,
+        name=data.name,
+        category=data.category or "",
+        description=data.description or "",
+        food_type=data.food_type or "",
+    )
 
 
 @router.post("/menu/items", response_model=MenuItemResponse)

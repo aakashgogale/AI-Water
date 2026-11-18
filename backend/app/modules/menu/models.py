@@ -51,6 +51,12 @@ class MenuItemStatus(str, Enum):
     REJECTED = "rejected"
 
 
+class SpiceLevel(str, Enum):
+    MILD = "mild"
+    MEDIUM = "medium"
+    HOT = "hot"
+
+
 class MenuItemBase(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=500)
@@ -58,6 +64,10 @@ class MenuItemBase(BaseModel):
     price_paise: int = Field(ge=0, le=10_000_000, description="Price in Indian Paise (e.g., 25000 = Rs 250.00)")
     is_available: bool = True
     is_promoted: bool = False
+    spice_level: Optional[SpiceLevel] = None  # mild | medium | hot (None = not applicable / unset)
+    is_chefs_special: bool = False
+    is_new: bool = False
+    calories: Optional[int] = Field(default=None, ge=0, le=10000, description="Optional calories per serving (kcal)")
     dietary_tags: List[str] = Field(default_factory=list)  # ["veg", "vegan", "non-veg", "jain"]
     allergens: AllergenInfo = Field(default_factory=AllergenInfo)
     add_ons: List[AddOnOption] = Field(default_factory=list)
@@ -86,6 +96,10 @@ class MenuItemUpdate(BaseModel):
     price_paise: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     is_available: Optional[bool] = None
     is_promoted: Optional[bool] = None
+    spice_level: Optional[SpiceLevel] = None
+    is_chefs_special: Optional[bool] = None
+    is_new: Optional[bool] = None
+    calories: Optional[int] = Field(default=None, ge=0, le=10000)
     dietary_tags: Optional[List[str]] = None
     allergens: Optional[AllergenInfo] = None
     add_ons: Optional[List[AddOnOption]] = None

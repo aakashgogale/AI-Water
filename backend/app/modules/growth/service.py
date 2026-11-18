@@ -15,7 +15,7 @@ from app.modules.menu.repository import MenuRepository, hidden_category_names
 from app.timeutil import IST, as_utc, month_bounds, utcnow
 
 EXCLUDED_STATUSES = ["cancelled", "expired"]
-EVENT_TYPES = ("scan", "menu_view", "add_to_cart")
+EVENT_TYPES = ("scan", "menu_view", "add_to_cart", "checkout_open")
 WINDOW_DAYS = 30
 DAILY_DAYS = 60
 MAX_ORDERS = 50_000
@@ -24,8 +24,16 @@ FUNNEL_STEPS = [
     ("scan", "Opened the table link"),
     ("menu_view", "Browsed the menu"),
     ("add_to_cart", "Added a dish"),
+    ("checkout_open", "Opened checkout"),
     ("ordered", "Placed an order"),
 ]
+
+DROP_OFF_TIPS = {
+    ("scan", "menu_view"): "Guests scanned the QR but left before browsing the menu — check table Wi-Fi and welcome screen speed.",
+    ("menu_view", "add_to_cart"): "Guests browsed the menu without adding a dish — add clear dish photos, Chef's Special badges, and appealing descriptions.",
+    ("add_to_cart", "checkout_open"): "Guests added dishes to the cart but didn't open checkout — review prices, taxes, or try a welcome offer.",
+    ("checkout_open", "ordered"): "Guests reached payment but didn't complete the order — check UPI/online payment options or consider pay-after mode.",
+}
 
 ORDER_FIELDS = {
     "created_at": 1, "total_paise": 1, "discount_paise": 1, "applied_deal_code": 1, "source": 1,
@@ -112,25 +120,69 @@ async def _guests(db, cafe_id: str, window: List[Dict[str, Any]], window_start: 
     }
 
 
-async def _funnel(db, cafe_id: str, window: List[Dict[str, Any]], window_start: datetime) -> Dict[str, Any]:
+async def _funnel(db, cafe_id: str, window: List[Dict[str, Any]], window_start: datetime, funnel_days: int = WINDOW_DAYS) -> Dict[str, Any]:
     rows = await db.diner_events.aggregate([
         {"$match": {"cafe_id": cafe_id, "created_at": {"$gte": window_start}}},
         {"$group": {"_id": "$type", "visitors": {"$addToSet": "$visitor_id"}}},
     ]).to_list(length=None)
     seen = {r["_id"]: set(r["visitors"]) for r in rows}
-    visitors = {step: len(ids) for step, ids in seen.items()}
-    # Only guests who opened the link in this window, so the funnel narrows step by step (an order from a guest
-    # whose visit began before tracking, or before the window, is not counted here).
-    visitors["ordered"] = len({o["visitor_id"] for o in window if o.get("visitor_id")} & seen.get("scan", set()))
+    scan_set = seen.get("scan", set())
+
+    # Strictly monotonic funnel scoped to guests who opened the link in this window:
+    # every later step implies the earlier steps, so percentages never exceed 100%.
+    ordered_set = {o["visitor_id"] for o in window if o.get("visitor_id")} & scan_set
+    checkout_set = (seen.get("checkout_open", set()) & scan_set) | ordered_set
+    cart_set = (seen.get("add_to_cart", set()) & scan_set) | checkout_set
+    menu_set = (seen.get("menu_view", set()) & scan_set) | cart_set
+
+    counts = {
+        "scan": len(scan_set),
+        "menu_view": len(menu_set),
+        "add_to_cart": len(cart_set),
+        "checkout_open": len(checkout_set),
+        "ordered": len(ordered_set),
+    }
+
     first = await db.diner_events.find_one({"cafe_id": cafe_id}, {"created_at": 1}, sort=[("created_at", 1)])
-    top = visitors.get("scan", 0)
+    top = counts["scan"]
+    steps = []
+    biggest_drop = None
+
+    for idx, (key, label) in enumerate(FUNNEL_STEPS):
+        v = counts[key]
+        prev_key, prev_label = FUNNEL_STEPS[idx - 1] if idx > 0 else (None, None)
+        prev_v = counts[prev_key] if prev_key else None
+        dropped = max(0, prev_v - v) if prev_v is not None else 0
+        pct_of_prev = round(v / prev_v * 100, 1) if prev_v else None
+        drop_pct = round(dropped / prev_v * 100, 1) if prev_v else None
+
+        steps.append({
+            "key": key,
+            "label": label,
+            "visitors": v,
+            "pct_of_first": round(v / top * 100, 1) if top else None,
+            "pct_of_prev": pct_of_prev,
+            "dropped_from_prev": dropped,
+        })
+
+        if prev_key and dropped > 0:
+            if biggest_drop is None or dropped > biggest_drop["dropped"]:
+                biggest_drop = {
+                    "from_key": prev_key,
+                    "from_label": prev_label,
+                    "to_key": key,
+                    "to_label": label,
+                    "dropped": dropped,
+                    "drop_pct": drop_pct,
+                    "tip": DROP_OFF_TIPS.get((prev_key, key), ""),
+                }
+
     return {
+        "days": funnel_days,
         "tracking_since": as_utc(first["created_at"]) if first else None,
-        "steps": [
-            {"key": key, "label": label, "visitors": visitors.get(key, 0),
-             "pct_of_first": round(visitors.get(key, 0) / top * 100, 1) if top else None}
-            for key, label in FUNNEL_STEPS
-        ],
+        "conversion_pct": round(counts["ordered"] / top * 100, 1) if top else None,
+        "biggest_drop": biggest_drop,
+        "steps": steps,
     }
 
 
@@ -151,7 +203,7 @@ async def _items(db, cafe_id: str, now_window: List[Dict[str, Any]], prev_window
     return {"rising": rising, "falling": falling, "not_ordered_count": len(unsold), "not_ordered": unsold[:8]}
 
 
-async def growth_summary(db, cafe_id: str, months: int = 6) -> Dict[str, Any]:
+async def growth_summary(db, cafe_id: str, months: int = 6, funnel_days: int = WINDOW_DAYS) -> Dict[str, Any]:
     now = utcnow()
     local_now = now.astimezone(IST)
     cafe = await CafeRepository(db).get_by_id(cafe_id) or {}
@@ -162,7 +214,7 @@ async def growth_summary(db, cafe_id: str, months: int = 6) -> Dict[str, Any]:
     started_at = as_utc(first["created_at"]) if first else as_utc(cafe.get("created_at"))
 
     month_keys = _months_back(local_now, months)
-    since = min(month_bounds(*month_keys[0])[0], now - timedelta(days=max(DAILY_DAYS, 2 * WINDOW_DAYS)))
+    since = min(month_bounds(*month_keys[0])[0], now - timedelta(days=max(DAILY_DAYS, 2 * WINDOW_DAYS, funnel_days)))
     orders = await db.orders.find(
         {"cafe_id": cafe_id, "created_at": {"$gte": since}, "order_status": {"$nin": EXCLUDED_STATUSES}}, ORDER_FIELDS
     ).to_list(length=MAX_ORDERS)
@@ -249,7 +301,13 @@ async def growth_summary(db, cafe_id: str, months: int = 6) -> Dict[str, Any]:
         "daily": daily,
         "attribution": attribution,
         "guests": await _guests(db, cafe_id, window, window_start),
-        "funnel": await _funnel(db, cafe_id, window, window_start),
+        "funnel": await _funnel(
+            db,
+            cafe_id,
+            _between(orders, now - timedelta(days=funnel_days), now),
+            now - timedelta(days=funnel_days),
+            funnel_days=funnel_days,
+        ),
         "items": await _items(db, cafe_id, window, prev_window),
     }
 
