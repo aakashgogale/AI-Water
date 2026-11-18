@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, ArrowRight, BellRing, CheckCircle2, ChevronDown, Clock, Receipt, UserRound, Users } from 'lucide-react';
 import { Button } from '@/shared/components/Button';
 import { BottomNav } from '../components/BottomNav';
+import { RatePrompt } from '../components/RatePrompt';
 import { UpiPay } from '../components/UpiPay';
 import { useUserSession } from '../context/UserSessionContext';
 import { userApiService } from '../services/userApiService';
@@ -174,6 +175,7 @@ export function TableBillPage() {
           {bill && bill.rounds.length > 0 && (
             <>
               <StatusNote bill={bill} />
+              <RatePrompt />
 
               {shared && (
                 <p className="flex items-center gap-2 px-1 text-xs text-zinc-500">

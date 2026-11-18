@@ -7,6 +7,8 @@ import { FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
 import { CartBar } from '../components/CartBar';
 import { LiveOrderTracker } from '../components/LiveOrderTracker';
+import { RatePrompt } from '../components/RatePrompt';
+import { useFavourites, usualsFrom } from '../lib/favourites';
 import { WifiCard } from '../components/WifiCard';
 import { useUserCart } from '../context/UserCartContext';
 import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf, trackVisit } from '../services/userApiService';
@@ -20,6 +22,7 @@ export function MenuHomePage() {
   const navigate = useNavigate();
   const { session, updateSession, toggleDietaryPreference } = useUserSession();
   const { cartCount } = useUserCart();
+  const favourites = useFavourites();
   // A menu already loaded (e.g. on the Menu tab) is drawn at once and refreshed quietly below.
   const [menu, setMenu] = useState(() => (session.isPreview ? null : userApiService.peekMenuOverview()));
   const [loading, setLoading] = useState(() => !menu);
@@ -70,6 +73,8 @@ export function MenuHomePage() {
   const specials = showSpecials ? (hasTodaysSpecials ? todaysSpecials : visible.filter((item) => item.isPopular)) : [];
   const specialIds = new Set(specials.map((i) => i.id));
   const fromMenu = visible.filter((item) => !specialIds.has(item.id)).slice(0, 8);
+  // Your usuals: the dishes you hearted, then what you order most here (in Veg Mode, only veg ones).
+  const usuals = session.isPreview ? [] : usualsFrom(visible, favourites, 4);
   // Only sections with something to show (in Veg Mode, a section of only non-veg dishes is left out).
   const categories = (menu?.categories ?? []).filter((c) => visible.some((i) => norm(i.category) === norm(c.label)));
   const cafeName = menu?.cafeName || session.cafeName || '';
@@ -156,6 +161,22 @@ export function MenuHomePage() {
             />
           ) : (
             <>
+              {!session.isPreview && <RatePrompt />}
+
+              {usuals.length > 0 && (
+                <section className="space-y-2.5" aria-label="Your usuals">
+                  <div className="flex items-baseline justify-between">
+                    <h3 className="text-sm font-bold text-zinc-900 tracking-tight">Your usuals</h3>
+                    <span className="text-[11px] text-zinc-400">Favourites and what you order most</span>
+                  </div>
+                  <div className="space-y-2.5">
+                    {usuals.map((item) => (
+                      <FoodCard key={`usual-${item.id}`} item={item} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {specials.length > 0 && (
                 <section className="space-y-2.5">
                   {sectionHeader(hasTodaysSpecials ? "Today's Special" : 'Recommended', vegBadge)}

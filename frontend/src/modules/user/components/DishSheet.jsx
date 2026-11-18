@@ -5,6 +5,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
 import { FoodMark } from './FoodCard';
+import { HeartButton } from './HeartButton';
 
 const NOTE_MAX = 200;
 const NOTE_IDEAS = ['Less spicy', 'Extra spicy', 'No onion', 'No garlic', 'Less oil'];
@@ -155,6 +156,7 @@ export function DishSheet({ item, onClose, source }) {
                   <FoodMark item={item} />
                 </span>
                 <h3 className="text-lg font-black leading-tight tracking-tight text-zinc-950">{item.name}</h3>
+                <HeartButton itemId={item.id} name={item.name} className="ml-auto -mt-0.5 [&_svg]:h-5 [&_svg]:w-5" />
               </div>
               {item.isSpecialToday && (
                 <p className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChefHat, Clock, CheckCircle2, XCircle, ChevronLeft, ArrowRight, Receipt, Printer } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ChefHat, Clock, CheckCircle2, XCircle, ChevronLeft, ArrowRight, Receipt, Printer, RotateCcw } from 'lucide-react';
 import { TERMINAL_ORDER_STATUSES, userApiService } from '../services/userApiService';
+import { useUserCart } from '../context/UserCartContext';
 import { formatCurrency, formatDate } from '@/shared/utils/formatters';
 import { BottomNav } from '../components/BottomNav';
 import { Button } from '@/shared/components/Button';
@@ -86,6 +87,10 @@ const needsPayment = (ord) =>
 
 export function OrdersPage() {
   const navigate = useNavigate();
+  // From the "How was your meal?" prompt: ?rate=<order id>&stars=<1-5> opens that order's rating with the stars set.
+  const [params] = useSearchParams();
+  const rateId = params.get('rate');
+  const rateStars = Number(params.get('stars')) || 0;
   // Orders saved on this phone show at once; live status is pulled right after.
   const [orders, setOrders] = useState(() => userApiService.peekOrderHistory());
   const [loading, setLoading] = useState(false);
@@ -97,6 +102,52 @@ export function OrdersPage() {
   const [billLoading, setBillLoading] = useState(false);
   // Orders rated on this visit keep their card open to show the thank-you (and the Google link).
   const [ratedHere, setRatedHere] = useState(() => new Set());
+  const { addToCart } = useUserCart();
+  const [reorderNote, setReorderNote] = useState({}); // order id -> what could not be added again
+  const [reordering, setReordering] = useState('');
+
+  // Coming from the rating prompt: bring that order's rating card into view.
+  useEffect(() => {
+    if (!rateId) return undefined;
+    const t = setTimeout(() => document.getElementById(`rate-${rateId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+    return () => clearTimeout(t);
+  }, [rateId, orders.length]);
+
+  /**
+   * "Order again": the same dishes, sizes, extras and notes go back in the cart, priced from today's menu.
+   * Anything no longer on the menu (or a size it no longer has) is left out and named.
+   */
+  const orderAgain = async (ord) => {
+    setReordering(ord.id);
+    try {
+      const menu = await userApiService.getMenuOverview().catch(() => null);
+      const byId = new Map((menu?.items || []).map((i) => [i.id, i]));
+      const missing = [];
+      let added = 0;
+      (ord.items || []).forEach((line) => {
+        const dish = byId.get(line.itemId);
+        const sizeOk = dish && (!line.variantId || (dish.variants || []).some((v) => v.id === line.variantId));
+        if (!sizeOk) {
+          missing.push(line.name);
+          return;
+        }
+        addToCart({ ...dish, name: line.name, price: line.price, variantId: line.variantId || null, addOnIds: line.addOnIds || [], note: line.note || '' }, line.quantity || 1);
+        added += 1;
+      });
+      if (added && !missing.length) {
+        navigate('/user/cart');
+      } else {
+        setReorderNote((n) => ({
+          ...n,
+          [ord.id]: added
+            ? { text: `Added to your cart. Not available now: ${missing.join(', ')}.`, cart: true }
+            : { text: 'None of these dishes can be ordered right now.', cart: false },
+        }));
+      }
+    } finally {
+      setReordering('');
+    }
+  };
   const now = useTick(15_000);
 
   const refresh = useCallback(async () => {
@@ -258,18 +309,46 @@ export function OrdersPage() {
                       <span className="font-black text-zinc-950 text-sm">{formatCurrency(ord.totalAmount)}</span>
                     </div>
 
-                    {canShowBill(ord) && (
-                      <button
-                        type="button"
-                        onClick={() => openBill(ord)}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-700 hover:text-zinc-950 cursor-pointer"
-                      >
-                        <Receipt className="w-3.5 h-3.5" /> View bill
-                      </button>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      {canShowBill(ord) && (
+                        <button
+                          type="button"
+                          onClick={() => openBill(ord)}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-bold text-zinc-700 hover:text-zinc-950 cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5" /> View bill
+                        </button>
+                      )}
+                      {(ord.items || []).some((i) => i.itemId) && (
+                        <button
+                          type="button"
+                          onClick={() => orderAgain(ord)}
+                          disabled={reordering === ord.id}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 hover:text-emerald-900 disabled:opacity-50 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> {reordering === ord.id ? 'Adding...' : 'Order again'}
+                        </button>
+                      )}
+                    </div>
+                    {reorderNote[ord.id] && (
+                      <p role="status" className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] font-medium text-amber-800">
+                        {reorderNote[ord.id].text}{' '}
+                        {reorderNote[ord.id].cart && (
+                          <button type="button" onClick={() => navigate('/user/cart')} className="font-bold underline cursor-pointer">
+                            Go to cart
+                          </button>
+                        )}
+                      </p>
                     )}
 
                     {ord.trackingToken && (ord.feedback?.canRate || ratedHere.has(ord.id)) ? (
-                      <FeedbackCard order={ord} onRated={() => setRatedHere((s) => new Set(s).add(ord.id))} />
+                      <div id={`rate-${ord.id}`} className="scroll-mt-4">
+                        <FeedbackCard
+                          order={ord}
+                          initialRating={ord.id === rateId ? rateStars : 0}
+                          onRated={() => setRatedHere((s) => new Set(s).add(ord.id))}
+                        />
+                      </div>
                     ) : ord.feedback?.rating ? (
                       <p className="text-[11px] font-semibold text-zinc-500">You rated this meal {ord.feedback.rating}★. Thank you!</p>
                     ) : null}

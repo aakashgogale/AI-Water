@@ -3,9 +3,10 @@ The orderable menu as the AI waiter sees it. Each dish gets a short code (the la
 the model copies 6 characters instead of a 24-character ObjectId; codes stay the same for the whole session
 because they come from the id, not from the dish's position in the list.
 """
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from app.modules.cafes.hours import unorderable_sections
 from app.modules.menu.stock import is_sold_out, today_ist
 from app.modules.menu.repository import MenuRepository
@@ -51,6 +52,35 @@ class MenuIndex:
     def find(self, code_or_id: Any) -> Optional[Dict[str, Any]]:
         """A dish by its short code or full id, or None when it is not on the orderable menu."""
         return self._by_code.get(str(code_or_id or "").strip())
+
+    def mentions(self, text: str, limit: int = 4) -> List[Dict[str, Any]]:
+        """
+        The dishes a reply names, in the order it names them (at most `limit`): "Try the Paneer Tikka Roll or a
+        Cold Coffee" gives those two. Longer names are matched first, so "Cold Coffee" is not also read as
+        "Coffee"; a name must stand as whole words, so "Tea" never matches inside "Steak".
+        """
+        lowered = (text or "").lower()
+        if not lowered.strip():
+            return []
+        taken: List[range] = []
+        found: List[Tuple[int, Dict[str, Any]]] = []
+        for item in sorted(self.items, key=lambda i: -len(str(i.get("name") or ""))):
+            name = " ".join(str(item.get("name") or "").lower().split())
+            if len(name) < 3:
+                continue
+            for match in re.finditer(rf"(?<![\w]){re.escape(name)}(?![\w])", lowered):
+                span = range(match.start(), match.end())
+                if any(span.start < t.stop and t.start < span.stop for t in taken):
+                    continue
+                taken.append(span)
+                found.append((match.start(), item))
+                break
+        seen, ordered = set(), []
+        for _, item in sorted(found, key=lambda f: f[0]):
+            if str(item["_id"]) not in seen:
+                seen.add(str(item["_id"]))
+                ordered.append(item)
+        return ordered[:limit]
 
     def sections(self) -> List[str]:
         return sorted({(i.get("category") or "").strip() for i in self.items if (i.get("category") or "").strip()})

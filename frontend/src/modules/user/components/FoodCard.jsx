@@ -4,6 +4,7 @@ import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
 import { DishSheet } from './DishSheet';
+import { HeartButton } from './HeartButton';
 import { foodTypeOf, trackDish } from '../services/userApiService';
 import { useUserSession } from '../context/UserSessionContext';
 
@@ -174,6 +175,7 @@ export function FoodCard({ item }) {
             <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
               {item.name}
             </h4>
+            <HeartButton itemId={item.id} name={item.name} className="-my-1 ml-auto" />
           </div>
 
           {item.isSpecialToday && (
