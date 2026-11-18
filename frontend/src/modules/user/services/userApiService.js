@@ -492,6 +492,12 @@ function writeHistory(list) {
 
 function applyTracking(order, live) {
   const hasItems = Array.isArray(order.items) && order.items.length > 0;
+  // Staff took dishes off (not available): the server's lines are the truth, keeping what the phone knew about each.
+  const changed = (live.unavailableItems || []).length > 0;
+  const liveItems = (live.items || []).map((i, idx) => {
+    const local = (order.items || []).find((o) => o.itemId === i.itemId || o.id === i.itemId || o.name === i.name);
+    return { ...(local || {}), id: local?.id ?? `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price };
+  });
   return {
     ...order,
     status: live.status,
@@ -511,9 +517,10 @@ function applyTracking(order, live) {
     estimateSource: live.estimateSource ?? order.estimateSource ?? null,
     ordersAhead: live.ordersAhead ?? 0,
     tableNumber: live.tableNumber ?? order.tableNumber,
-    items: hasItems
-      ? order.items
-      : (live.items || []).map((i, idx) => ({ id: `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price })),
+    items: hasItems && !changed ? order.items : liveItems,
+    // Dishes the kitchen couldn't make, and the money coming back for them ({amount, method, state}).
+    unavailableItems: live.unavailableItems ?? [],
+    refund: live.refund ?? null,
   };
 }
 

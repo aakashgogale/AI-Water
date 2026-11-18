@@ -2,7 +2,7 @@ import secrets
 import time
 from datetime import datetime, timezone
 from statistics import median
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from bson import ObjectId
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
@@ -52,7 +52,8 @@ from app.modules.orders.estimate import order_estimate, orders_ahead
 from app.timeutil import as_utc
 
 from app.modules.money.service import gateway_checkout, online_payments_ready, pay_first_active  # noqa: E402
-from app.modules.platform.service import get_platform_settings  # noqa: E402
+from app.modules.platform.service import audit, get_platform_settings  # noqa: E402
+from app.modules.orders import unavailable  # noqa: E402
 
 router = APIRouter(prefix="/v1", tags=["Orders & Kanban"])
 
@@ -208,6 +209,12 @@ def public_order_payload(
         "placedAt": as_utc(order.get("created_at")),
         "timeline": timeline,
         "stageSince": timeline[-1]["at"] if timeline else as_utc(order.get("created_at")),
+        # Dishes the kitchen couldn't make, taken off the order by the staff, and the money coming back for them.
+        "unavailableItems": [
+            {"name": u.get("name"), "quantity": u.get("quantity"), "reason": u.get("reason")}
+            for u in order.get("unavailable_items") or []
+        ],
+        "refund": unavailable.refund_summary(order),
     }
     if prep_estimate is not None:
         payload["prepEstimateMinutes"] = prep_estimate
@@ -400,6 +407,70 @@ async def transition_order(
         },
     )
 
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
+
+
+class UnavailableLine(BaseModel):
+    index: int = Field(ge=0, le=200, description="Position of the line in the order's items")
+    quantity: int = Field(ge=1, le=500, description="Portions of that line the kitchen can't make")
+
+
+class UnavailableRequest(BaseModel):
+    lines: List[UnavailableLine] = Field(min_length=1, max_length=60)
+    reason: Optional[str] = Field(default=None, max_length=120)
+    # Also switch the dish off on the menu: for the rest of today, or until someone switches it back on.
+    sold_out: Optional[Literal["today", "until_back"]] = None
+
+
+def _actor(user: StaffUserResponse) -> Dict[str, str]:
+    return {"id": user.id, "name": user.name or user.email}
+
+
+@router.post("/orders/{order_id}/unavailable", response_model=OrderResponse)
+async def mark_items_unavailable(
+    order_id: str,
+    data: UnavailableRequest,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.STAFF, UserRole.OWNER)),
+    db=Depends(get_database),
+):
+    """
+    The kitchen can't make some of what was ordered: those portions come off the order, its total is worked out
+    again, anything paid for them is refunded, and the guest is told. Nothing left cancels the order.
+    """
+    cafe = await CafeRepository(db).get_by_id(current_user.cafe_id)
+    picks: Dict[int, int] = {}
+    for line in data.lines:
+        picks[line.index] = picks.get(line.index, 0) + line.quantity
+    try:
+        updated = await unavailable.mark_unavailable(
+            db, cafe or {"_id": current_user.cafe_id}, order_id, picks,
+            reason=data.reason, sold_out=data.sold_out, actor=_actor(current_user),
+        )
+    except unavailable.OrderChangeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    await audit(db, current_user, "order.items_unavailable", "order", order_id, {
+        "lines": [line.model_dump() for line in data.lines], "sold_out": data.sold_out,
+        "refunds": len(updated.get("refunds") or []), "total_paise": updated.get("total_paise"),
+    })
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
+
+
+@router.post("/orders/{order_id}/refunds/{refund_id}/done", response_model=OrderResponse)
+async def complete_refund(
+    order_id: str,
+    refund_id: str,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.STAFF, UserRole.OWNER)),
+    db=Depends(get_database),
+):
+    """Cash / UPI / card refund handed back to the guest; for an online refund Razorpay refused, tries it again."""
+    cafe = await CafeRepository(db).get_by_id(current_user.cafe_id)
+    try:
+        updated = await unavailable.finish_refund(db, cafe or {"_id": current_user.cafe_id}, order_id, refund_id, _actor(current_user))
+    except unavailable.OrderChangeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    await audit(db, current_user, "order.refund_completed", "order", order_id, {"refund_id": refund_id})
     updated["id"] = str(updated["_id"])
     return OrderResponse(**updated)
 

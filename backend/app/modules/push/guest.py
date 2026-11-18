@@ -105,18 +105,38 @@ async def notify_guest(db, cafe_id: str, data: Dict[str, Any]) -> Optional[Dict[
     order_id = str(data.get("order_id") or "")
     if status_name not in ALERT_STATUSES or not order_id:
         return None
+
+    async def build(order, cafe_name):
+        return message_for_guest(order, status_name, cafe_name)
+
+    return await _send_once(db, cafe_id, order_id, status_name, build)
+
+
+async def notify_guest_change(db, cafe_id: str, order_id: str, key: str, message: Dict[str, str]) -> Optional[Dict[str, int]]:
+    """
+    Tells the guest about a change staff made to their order (a dish not available, a refund), once per `key`.
+    `message` is {title, body}; it is urgent, since it may change what the guest wants to do.
+    """
+    async def build(order, cafe_name):
+        return {**message, "url": "/user/orders", "tag": f"guest-order-{order['_id']}-change", "urgent": True}
+
+    return await _send_once(db, cafe_id, order_id, key, build)
+
+
+async def _send_once(db, cafe_id: str, order_id: str, key: str, build) -> Optional[Dict[str, int]]:
+    """Sends `build(order, cafe name)` to the order's subscribed phones that have not had `key` yet."""
     try:
-        subs = await db[COLLECTION].find({"order_id": order_id, "sent": {"$ne": status_name}, "expires_at": {"$gt": utcnow()}}).to_list(length=MAX_DEVICES_PER_ORDER)
+        subs = await db[COLLECTION].find({"order_id": order_id, "sent": {"$ne": key}, "expires_at": {"$gt": utcnow()}}).to_list(length=MAX_DEVICES_PER_ORDER)
         if not subs:
             return None
         order = await db.orders.find_one({"_id": ObjectId(order_id)}) if ObjectId.is_valid(order_id) else None
         if not order or order.get("cafe_id") != cafe_id:
             return None
         cafe = await db.cafes.find_one({"_id": ObjectId(cafe_id)}, {"name": 1}) if ObjectId.is_valid(cafe_id) else None
-        note = message_for_guest(order, status_name, (cafe or {}).get("name"))
+        note = await build(order, (cafe or {}).get("name"))
         if not note:
             return None
-        await db[COLLECTION].update_many({"_id": {"$in": [s["_id"] for s in subs]}}, {"$addToSet": {"sent": status_name}})
+        await db[COLLECTION].update_many({"_id": {"$in": [s["_id"] for s in subs]}}, {"$addToSet": {"sent": key}})
         return await service.send_to(db, subs, note, collection=COLLECTION)
     except Exception as exc:  # an alert must never break the request that changed the order
         logger.warning(f"Guest alert for order {order_id} failed: {exc}")

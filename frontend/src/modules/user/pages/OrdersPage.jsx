@@ -43,6 +43,40 @@ const PAYMENT_LABEL = {
 
 const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
 
+const REFUND_STATE = {
+  processing: 'is being refunded',
+  on_its_way: 'is on its way back to your account (usually 5-7 working days)',
+  due: 'will be returned to you by the staff',
+  refunded: 'has been refunded',
+};
+
+/** The kitchen couldn't make some dishes: what came off, and where the money for them stands. */
+function UnavailableNotice({ order }) {
+  const refund = order.refund;
+  return (
+    <div className="rounded-xl bg-rose-50 p-3 text-xs text-rose-900">
+      <p className="font-bold">Not available, taken off your order</p>
+      <ul className="mt-1 space-y-0.5">
+        {order.unavailableItems.map((u, i) => (
+          <li key={i} className="text-rose-800">
+            <span className="line-through">
+              {u.quantity}x {u.name}
+            </span>
+            {u.reason && u.reason !== 'Not available right now' ? <span className="text-rose-700/80"> · {u.reason}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {refund ? (
+        <p className="mt-1.5 font-semibold">
+          {money(refund.amount)} {REFUND_STATE[refund.state] || REFUND_STATE.processing}.
+        </p>
+      ) : (
+        order.orderStatus !== 'cancelled' && <p className="mt-1.5 font-semibold">You pay only for what is left: {money(order.totalAmount)}.</p>
+      )}
+    </div>
+  );
+}
+
 const canShowBill = (ord) => Boolean(ord.id && ord.trackingToken) && !['cancelled', 'expired'].includes(ord.orderStatus);
 
 const needsPayment = (ord) =>
@@ -216,6 +250,8 @@ export function OrdersPage() {
                         </div>
                       ))}
                     </div>
+
+                    {(ord.unavailableItems || []).length > 0 && <UnavailableNotice order={ord} />}
 
                     <div className="border-t border-zinc-100 pt-2 flex items-center justify-between text-xs">
                       <span className="font-bold text-zinc-900">Total</span>

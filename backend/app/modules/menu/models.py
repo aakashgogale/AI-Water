@@ -99,11 +99,14 @@ class MenuItemUpdate(BaseModel):
     stock_daily: Optional[int] = Field(default=None, ge=0, le=100_000)
     special_today: Optional[bool] = None  # on: special for today (IST); off: not a special
     special_note: Optional[str] = Field(default=None, max_length=60)
+    # True: sold out for the rest of today only; the dish is back on by itself tomorrow (IST).
+    sold_out_today: Optional[bool] = None
 
 
 class MenuItemResponse(MenuItemBase):
     id: str
     special_today: bool = False
+    available_again_on: Optional[str] = None  # "sold out today": the IST date it comes back on
     cafe_id: str
     created_at: datetime
     updated_at: datetime

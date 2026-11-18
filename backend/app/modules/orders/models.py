@@ -103,6 +103,9 @@ class OrderResponse(OrderBase):
     id: str
     payments: List[PaymentAttempt] = Field(default_factory=list)
     status_history: List[StatusHistoryEntry] = Field(default_factory=list)
+    # Portions taken off because the kitchen couldn't make them, and the money returned for them.
+    unavailable_items: List[Dict[str, Any]] = Field(default_factory=list)
+    refunds: List[Dict[str, Any]] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
 
