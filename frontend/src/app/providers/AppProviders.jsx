@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/shared/components/ErrorBoundary';
 import { UserSessionProvider } from '@/modules/user/context/UserSessionContext';
 import { UserCartProvider } from '@/modules/user/context/UserCartContext';
+import { GroupOrderProvider } from '@/modules/user/context/GroupOrderContext';
 import { ThemeProvider } from '@/core/providers/ThemeProvider';
 import { SmoothScrollProvider } from '@/core/providers/SmoothScrollProvider';
 import { ToastContainer } from '@/shared/ui/toast';
@@ -29,7 +30,9 @@ export function AppProviders({ children }) {
               <ToastContainer>
                 <UserSessionProvider>
                   <UserCartProvider>
-                    {children}
+                    <GroupOrderProvider>
+                      {children}
+                    </GroupOrderProvider>
                   </UserCartProvider>
                 </UserSessionProvider>
               </ToastContainer>

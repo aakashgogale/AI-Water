@@ -184,6 +184,7 @@ export async function startTableSession(slug, table, { allowNew = true } = {}) {
   const created = await request('/v1/public/sessions', { method: 'POST', body: { cafe_slug: slug, table_number: String(table) } });
   const session = {
     token: created.session_token,
+    sessionId: created.session_id || null,
     slug,
     table: String(table),
     expiresAt: created.expires_at ? Date.parse(created.expires_at) : Date.now() + 4 * 60 * 60 * 1000,
@@ -198,6 +199,22 @@ export async function startTableSession(slug, table, { allowNew = true } = {}) {
   }
   window.dispatchEvent(new Event(SESSION_STARTED_EVENT));
   return session;
+}
+
+/** Returns the current table session's server id (works even for sessions saved before sessionId was stored). */
+export function getTableSessionId() {
+  const s = getTableSession();
+  if (!s) return null;
+  if (s.sessionId) return s.sessionId;
+  try {
+    const part = String(s.token || '').split('.')[1];
+    if (!part) return null;
+    const base64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(base64));
+    return payload?.session_id || null;
+  } catch {
+    return null;
+  }
 }
 
 async function request(path, { method = 'GET', body, query, session = false, signal, raw = false } = {}) {
@@ -501,6 +518,7 @@ function orderLine(i) {
     variantName: i.variantName || null,
     addOnIds: i.addOnIds || [],
     note: i.note || '',
+    addedByName: i.addedByName || null,
   };
 }
 
@@ -535,6 +553,7 @@ function applyTracking(order, live) {
     // Dishes the kitchen couldn't make, and the money coming back for them ({amount, method, state}).
     unavailableItems: live.unavailableItems ?? [],
     refund: live.refund ?? null,
+    groupOrder: live.groupOrder ?? order.groupOrder ?? null,
   };
 }
 
@@ -554,10 +573,14 @@ export function mapCart(c) {
       imageUrl: assetUrl(l.image_url),
       note: l.special_instructions || '',
       addOns: (l.selected_add_ons || []).map((a) => a.name),
+      addedBySessionId: l.added_by_session_id || null,
+      addedByName: l.added_by_name || null,
     })),
     dealCode: c?.applied_deal_code || null,
     removed: c?.removed || [],
     aiAssisted: Boolean(c?.ai_assisted),
+    groupId: c?.group_id || null,
+    locked: Boolean(c?.locked),
   };
 }
 
@@ -993,6 +1016,127 @@ export const userApiService = {
         notes: notes || undefined,
       },
     });
+  },
+
+  // --------------------------------------------------------------------------- group ordering & live socket
+
+  /** Fetches a single-use customer WebSocket ticket for real-time table/group sync. */
+  async getCustomerWsTicket() {
+    if (!getTableSession()) return null;
+    try {
+      const data = await request('/v1/customer/ws-ticket', { method: 'POST', session: true });
+      return data?.ticket ? { ticket: data.ticket } : null;
+    } catch (err) {
+      if (err?.status === 401 || err?.status === 403) return { unauthorized: true };
+      return null;
+    }
+  },
+
+  /** Saves a placed group order (received via realtime event or group state) into local order history for live tracking. */
+  saveGroupOrderToHistory(placed) {
+    if (!placed?.id || !placed?.trackingToken) return null;
+    const existing = readHistory();
+    if (existing.some((o) => o.id === placed.id)) return existing.find((o) => o.id === placed.id);
+    const record = {
+      id: placed.id,
+      orderId: placed.orderId,
+      trackingToken: placed.trackingToken,
+      status: placed.status || 'Received',
+      orderStatus: placed.orderStatus || 'new',
+      paymentStatus: placed.paymentStatus || 'unpaid',
+      paymentMethod: placed.paymentMethod || 'counter',
+      totalAmount: placed.totalAmount || 0,
+      discount: placed.discount || 0,
+      dealCode: placed.dealCode || null,
+      tableNumber: placed.tableNumber,
+      cafeName: placed.cafeName || '',
+      cafeSlug: getActiveCafe() || '',
+      upi: placed.upi || null,
+      payOnline: Boolean(placed.payOnline),
+      feedback: placed.feedback || null,
+      groupOrder: placed.groupOrder || null,
+      createdAt: placed.createdAt || new Date().toISOString(),
+      placedAt: placed.placedAt || placed.createdAt || new Date().toISOString(),
+      timeline: placed.timeline || [],
+      stageSince: placed.stageSince || placed.placedAt || new Date().toISOString(),
+      prepEstimateMinutes: placed.prepEstimateMinutes ?? null,
+      estimateSource: placed.estimateSource ?? null,
+      ordersAhead: placed.ordersAhead ?? 0,
+      items: (placed.items || []).map((i, idx) => ({ id: `${placed.id}-${idx}`, ...orderLine(i), addedByName: i.addedByName || null })),
+    };
+    writeHistory([record, ...existing]);
+    return record;
+  },
+
+  async getGroupState() {
+    return request('/v1/group-order/current', { session: true });
+  },
+
+  async startGroupOrder(name) {
+    return request('/v1/group-order', { method: 'POST', session: true, body: { name } });
+  },
+
+  async joinGroupOrder({ name, code, mergeCart = true }) {
+    return request('/v1/group-order/join', {
+      method: 'POST',
+      session: true,
+      body: { name, code: code || undefined, merge_cart: mergeCart },
+    });
+  },
+
+  async updateGroupMe({ name, isReady }) {
+    const body = {};
+    if (name !== undefined) body.name = name;
+    if (isReady !== undefined) body.is_ready = Boolean(isReady);
+    return request('/v1/group-order/me', { method: 'PATCH', session: true, body });
+  },
+
+  async leaveGroupOrder({ removeMyItems = false } = {}) {
+    return request('/v1/group-order/leave', { method: 'POST', session: true, body: { remove_my_items: removeMyItems } });
+  },
+
+  async lockGroupOrder(locked) {
+    return request('/v1/group-order/lock', { method: 'POST', session: true, body: { locked: Boolean(locked) } });
+  },
+
+  async transferGroupHost(targetSessionId) {
+    return request('/v1/group-order/transfer-host', {
+      method: 'POST',
+      session: true,
+      body: { target_session_id: targetSessionId },
+    });
+  },
+
+  async removeGroupParticipant(targetSessionId, { removeItems = false } = {}) {
+    return request(`/v1/group-order/participants/${encodeURIComponent(targetSessionId)}`, {
+      method: 'DELETE',
+      session: true,
+      query: { remove_items: removeItems ? 'true' : 'false' },
+    });
+  },
+
+  async closeGroupOrder() {
+    return request('/v1/group-order', { method: 'DELETE', session: true });
+  },
+
+  /** Shareable link that opens the exact table and prompts the friend to join the group in 1 tap. */
+  groupInviteUrl(cafeSlug, tableNumber, code) {
+    const url = new URL('/user/welcome', window.location.origin);
+    if (cafeSlug) url.searchParams.set('cafe', cafeSlug);
+    if (tableNumber) url.searchParams.set('table', String(tableNumber));
+    if (code) url.searchParams.set('group', String(code).toUpperCase());
+    return url.toString();
+  },
+
+  groupWhatsAppUrl({ cafeName, cafeSlug, tableNumber, code, hostName }) {
+    const link = this.groupInviteUrl(cafeSlug, tableNumber, code);
+    const lines = [
+      `Join our group order at *${cafeName || 'the table'}* (Table ${tableNumber})!`,
+      `${hostName ? `${hostName} started a shared cart — ` : ''}add your dishes from your own phone.`,
+      `Group code: *${code}*`,
+      link,
+    ];
+    return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
   },
 };
 

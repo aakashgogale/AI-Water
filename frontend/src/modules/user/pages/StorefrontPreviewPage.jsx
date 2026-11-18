@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { storefrontThemeStyle } from '@/shared/constants/storefrontThemes';
 import { PreviewUserSessionProvider } from '../context/UserSessionContext';
 import { PreviewUserCartProvider } from '../context/UserCartContext';
+import { PreviewGroupOrderProvider } from '../context/GroupOrderContext';
 import { mapStorefront } from '../services/userApiService';
 import { MenuHomePage } from './MenuHomePage';
 import { WelcomeTablePage } from './WelcomeTablePage';
@@ -49,10 +50,12 @@ export function StorefrontPreviewPage() {
   return (
     <PreviewUserSessionProvider session={session}>
       <PreviewUserCartProvider>
-        {/* Theme variables on the wrapper win over any theme the diner app set on <html>. */}
-        <div style={storefrontThemeStyle(storefront?.theme_color)} className="pointer-events-none select-none" aria-hidden="true">
-          {screen === 'welcome' ? <WelcomeTablePage /> : <MenuHomePage />}
-        </div>
+        <PreviewGroupOrderProvider>
+          {/* Theme variables on the wrapper win over any theme the diner app set on <html>. */}
+          <div style={storefrontThemeStyle(storefront?.theme_color)} className="pointer-events-none select-none" aria-hidden="true">
+            {screen === 'welcome' ? <WelcomeTablePage /> : <MenuHomePage />}
+          </div>
+        </PreviewGroupOrderProvider>
       </PreviewUserCartProvider>
     </PreviewUserSessionProvider>
   );

@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt, User as UserIcon, Phone, MessageSquareText } from 'lucide-react';
+import { Plus, ChevronRight, CheckCircle2, CreditCard, Banknote, ShieldCheck, AlertCircle, Tag, Receipt, User as UserIcon, Phone, MessageSquareText, Crown, Lock, Users } from 'lucide-react';
 import { UserHeader } from '../components/UserHeader';
 import { CartItemRow } from '../components/CartItemRow';
 import { MealSuggestions } from '../components/MealSuggestions';
+import { GroupOrderBanner } from '../components/GroupOrderBanner';
 import { BrandLogo, UpiBadge } from '../components/PaymentLogos';
 import { UpiPay } from '../components/UpiPay';
 import { OnlinePay } from '../components/OnlinePay';
@@ -15,6 +16,7 @@ import { Input } from '@/shared/components/Input';
 import { validators } from '@/shared/utils/validators';
 import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
+import { useGroupOrder, colorFor, initialsFor } from '../context/GroupOrderContext';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { userApiService, buildDietNote, estimateDealDiscount, estimateBill } from '../services/userApiService';
 
@@ -159,6 +161,21 @@ export function CartPage() {
     cartError,
   } = useUserCart();
   const { session, updateSession } = useUserSession();
+  const {
+    activeGroup,
+    isInGroup,
+    isHost,
+    isLocked,
+    participants,
+    myParticipant,
+    mySessionId,
+    participantMap,
+    canEditLine,
+    updateMe,
+    actionBusy: groupActionBusy,
+    refreshGroupState,
+  } = useGroupOrder();
+  const [groupViewMode, setGroupViewMode] = useState('by_person'); // 'by_person' | 'all'
 
   const [deals, setDeals] = useState(null); // null until the menu has loaded
   const [charges, setCharges] = useState(null); // GST / service charge rates, null until the menu has loaded
@@ -186,11 +203,53 @@ export function CartPage() {
   const [syncNotice, setSyncNotice] = useState('');
 
   // Asked here, just before ordering, not when the diner arrives. Remembered on this phone for next time.
-  const [guestName, setGuestName] = useState(session.guestName || '');
+  const [guestName, setGuestName] = useState(session.guestName || myParticipant?.name || '');
   const [guestPhone, setGuestPhone] = useState(String(session.phone || '').replace(/\D/g, '').slice(-10));
   const [detailsError, setDetailsError] = useState({});
   const phoneDigits = guestPhone.replace(/\D/g, '');
   const hasValidPhone = phoneDigits.length === 10 && validators.isValidIndianPhone(phoneDigits);
+
+  // Sync guestName if user started/joined a group with a display name
+  useEffect(() => {
+    if (!guestName && myParticipant?.name) setGuestName(myParticipant.name);
+  }, [myParticipant?.name]);
+
+  // Group cart items by person for the "By person" view
+  const groupedSections = useMemo(() => {
+    if (!isInGroup) return [];
+    const buckets = new Map();
+    items.forEach((item) => {
+      const ownerId = item.addedBySessionId || activeGroup?.host_session_id || 'unknown';
+      if (!buckets.has(ownerId)) {
+        const p = participantMap.get(ownerId);
+        buckets.set(ownerId, {
+          ownerId,
+          name: p?.name || item.addedByName || 'Member',
+          colorIndex: p?.color_index ?? 0,
+          isHost: ownerId === activeGroup?.host_session_id,
+          isMe: ownerId === mySessionId,
+          isReady: Boolean(p?.is_ready),
+          lines: [],
+          itemCount: 0,
+          subtotal: 0,
+        });
+      }
+      const b = buckets.get(ownerId);
+      b.lines.push(item);
+      b.itemCount += item.quantity;
+      b.subtotal += item.price * item.quantity;
+    });
+    // Put current user first, then host, then everyone else
+    return [...buckets.values()].sort((a, b) => {
+      if (a.isMe !== b.isMe) return a.isMe ? -1 : 1;
+      if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+      return 0;
+    });
+  }, [isInGroup, items, participantMap, activeGroup?.host_session_id, mySessionId]);
+
+  const nonHostParticipants = participants.filter((p) => !p.is_host);
+  const readyNonHosts = nonHostParticipants.filter((p) => p.is_ready).length;
+  const lockedForMe = isInGroup && isLocked && !isHost;
 
   useEffect(() => {
     userApiService.getPlatformStatus().then((s) => setOrderingPaused(Boolean(s.ordering_paused)));
@@ -299,6 +358,7 @@ export function CartPage() {
         dealCode: dealCodeToSend,
       });
       resetAfterOrder();
+      if (isInGroup) refreshGroupState();
       changeOrderNote(''); // sent with this order; the next one starts blank
       setUpiSent(false);
       setPaidOnline(false);
@@ -318,11 +378,22 @@ export function CartPage() {
     <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
       <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col justify-between p-5 sm:p-7 pb-28">
         <div>
-          {/* Top Bar: Back, "Your Cart", Trash Icon */}
+          {/* Top Bar: Back, "Your Cart", Trash Icon (host-only in group mode) */}
           <UserHeader
             variant="cart"
-            onClearCart={items.length > 0 ? () => setClearConfirmOpen(true) : undefined}
+            onClearCart={items.length > 0 && (!isInGroup || isHost) ? () => setClearConfirmOpen(true) : undefined}
           />
+
+          <div className="mt-2">
+            <GroupOrderBanner compact />
+          </div>
+
+          {lockedForMe && (
+            <div role="status" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>{activeGroup?.host_name || 'The host'} has locked the group cart while reviewing and placing the order.</span>
+            </div>
+          )}
 
           {orderingPaused && (
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-800">
@@ -356,17 +427,105 @@ export function CartPage() {
             </div>
           ) : (
             <div className="space-y-4 pt-3">
-              {/* Cart Items List */}
-              <div className="space-y-3">
-                {items.map((item) => (
-                  <CartItemRow
-                    key={item.id}
-                    item={item}
-                    onUpdateQuantity={updateQuantity}
-                    onRemove={removeFromCart}
-                  />
-                ))}
-              </div>
+              {/* Group View Switcher when multiple people added items */}
+              {isInGroup && groupedSections.length > 1 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Shared items ({cartCount})
+                  </span>
+                  <div className="inline-flex rounded-lg bg-zinc-100 p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setGroupViewMode('by_person')}
+                      className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                        groupViewMode === 'by_person' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-500'
+                      }`}
+                    >
+                      By person
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGroupViewMode('all')}
+                      className={`rounded-md px-2.5 py-1 transition cursor-pointer ${
+                        groupViewMode === 'all' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-500'
+                      }`}
+                    >
+                      All items
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Cart Items List (grouped by person in Group Mode, or flat list) */}
+              {isInGroup && groupViewMode === 'by_person' && groupedSections.length > 0 ? (
+                <div className="space-y-4">
+                  {groupedSections.map((sec) => {
+                    const c = colorFor(sec.colorIndex);
+                    return (
+                      <section key={sec.ownerId} className="space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[10px] font-extrabold ${c.bg} ${c.text}`}
+                            >
+                              {initialsFor(sec.name)}
+                            </span>
+                            <span className="text-xs font-extrabold text-zinc-900 truncate">
+                              {sec.name}
+                              {sec.isMe && <span className="text-zinc-400 font-semibold"> (You)</span>}
+                            </span>
+                            {sec.isHost && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800">
+                                <Crown className="w-2.5 h-2.5" />
+                                Host
+                              </span>
+                            )}
+                            {!sec.isHost && sec.isReady && (
+                              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700">
+                                Ready ✓
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-bold text-zinc-500 tabular-nums shrink-0">
+                            {sec.itemCount} · {formatCurrency(sec.subtotal)}
+                          </span>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {sec.lines.map((item) => (
+                            <CartItemRow
+                              key={item.id}
+                              item={item}
+                              onUpdateQuantity={updateQuantity}
+                              onRemove={removeFromCart}
+                              canEdit={canEditLine(item)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {items.map((item) => {
+                    const owner = item.addedBySessionId ? participantMap.get(item.addedBySessionId) : null;
+                    const isMe = item.addedBySessionId && item.addedBySessionId === mySessionId;
+                    const c = colorFor(owner?.color_index ?? 0);
+                    return (
+                      <CartItemRow
+                        key={item.id}
+                        item={item}
+                        onUpdateQuantity={updateQuantity}
+                        onRemove={removeFromCart}
+                        canEdit={canEditLine(item)}
+                        addedByLabel={isInGroup ? (isMe ? 'You' : owner?.name || item.addedByName || 'Member') : null}
+                        badgeClass={c.soft}
+                      />
+                    );
+                  })}
+                </div>
+              )}
 
               <MealSuggestions />
 
@@ -500,27 +659,63 @@ export function CartPage() {
           )}
         </div>
 
-        {/* Sticky Bottom Bar: Total Amount & Proceed to Payment */}
+        {/* Sticky Bottom Bar: Host places the order; non-host friends mark Ready */}
         {items.length > 0 && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] max-w-md mx-auto flex items-center gap-4 shadow-xl">
-            <button
-              type="button"
-              onClick={() => document.getElementById('bill-details')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-              className="shrink-0 text-left pl-1 cursor-pointer"
-            >
-              <span className="block text-lg font-black text-zinc-950 tabular-nums leading-tight">{money(bill.total)}</span>
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">View bill</span>
-            </button>
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-zinc-200/80 px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] max-w-md mx-auto shadow-xl space-y-2">
+            {isInGroup && !isHost && (
+              <p className="text-[11px] font-semibold text-zinc-600 text-center flex items-center justify-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-zinc-500" />
+                <span>
+                  {isLocked
+                    ? `${activeGroup?.host_name || 'Host'} is placing the order now...`
+                    : `Only ${activeGroup?.host_name || 'the host'} can place the group order`}
+                </span>
+              </p>
+            )}
+            {isInGroup && isHost && nonHostParticipants.length > 0 && (
+              <p className="text-[11px] font-semibold text-zinc-500 text-center">
+                {readyNonHosts === nonHostParticipants.length
+                  ? 'Everyone at the table is ready ✓'
+                  : `${readyNonHosts} of ${nonHostParticipants.length} ${nonHostParticipants.length === 1 ? 'friend' : 'friends'} marked ready (you can still place anytime)`}
+              </p>
+            )}
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => document.getElementById('bill-details')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                className="shrink-0 text-left pl-1 cursor-pointer"
+              >
+                <span className="block text-lg font-black text-zinc-950 tabular-nums leading-tight">{money(bill.total)}</span>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">View bill</span>
+              </button>
 
-            <Button
-              variant="primary"
-              size="full"
-              onClick={handleProceedPayment}
-              disabled={orderingPaused}
-              className="flex-1 rounded-full shadow-md text-sm font-bold py-3.5"
-            >
-              Proceed to Payment
-            </Button>
+              {isInGroup && !isHost ? (
+                <Button
+                  variant={myParticipant?.is_ready ? 'secondary' : 'primary'}
+                  size="full"
+                  isLoading={groupActionBusy}
+                  disabled={lockedForMe}
+                  onClick={() => updateMe({ isReady: !myParticipant?.is_ready })}
+                  className="flex-1 rounded-full shadow-md text-sm font-bold py-3.5"
+                >
+                  {lockedForMe
+                    ? 'Cart Locked by Host'
+                    : myParticipant?.is_ready
+                      ? 'Marked Ready ✓'
+                      : "I'm Ready ✓"}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="full"
+                  onClick={handleProceedPayment}
+                  disabled={orderingPaused}
+                  className="flex-1 rounded-full shadow-md text-sm font-bold py-3.5"
+                >
+                  {isInGroup ? 'Place Group Order' : 'Proceed to Payment'}
+                </Button>
+              )}
+            </div>
           </div>
         )}
       </div>

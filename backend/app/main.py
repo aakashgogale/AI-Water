@@ -45,6 +45,7 @@ from app.modules.growth.router import router as growth_router
 from app.modules.bills.router import router as bills_router
 from app.modules.cafes.router import router as cafes_router
 from app.modules.cart.router import router as cart_router
+from app.modules.group_orders.router import router as group_orders_router
 from app.modules.customers.router import router as customers_router
 from app.modules.menu.router import router as menu_router
 from app.modules.menu_import.router import router as menu_import_router
@@ -166,6 +167,7 @@ app.include_router(cafes_router)
 app.include_router(menu_router)
 app.include_router(menu_import_router)
 app.include_router(cart_router)
+app.include_router(group_orders_router)
 app.include_router(customers_router)
 app.include_router(orders_router)
 app.include_router(bills_router)

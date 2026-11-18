@@ -10,6 +10,7 @@ import { Skeleton } from '@/shared/components/Skeleton';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { CartBar } from '../components/CartBar';
 import { LiveOrderTracker } from '../components/LiveOrderTracker';
+import { GroupOrderBanner } from '../components/GroupOrderBanner';
 import { useUserSession } from '../context/UserSessionContext';
 
 export function MenuCategoriesPage() {
@@ -99,6 +100,10 @@ export function MenuCategoriesPage() {
           title="Menu"
           onSearchClick={() => setSearchOpen(!searchOpen)}
         />
+
+        <div className="mt-1 mb-2">
+          <GroupOrderBanner compact />
+        </div>
 
         {/* Toggled Search Input */}
         {searchOpen && (

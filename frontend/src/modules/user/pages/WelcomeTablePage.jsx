@@ -6,6 +6,7 @@ import { TableCard } from '../components/TableCard';
 import { WifiCard } from '../components/WifiCard';
 import { Button } from '@/shared/components/Button';
 import { useUserSession } from '../context/UserSessionContext';
+import { savePendingGroupCode } from '../context/GroupOrderContext';
 import { setActiveCafe, startTableSession, trackVisit, userApiService } from '../services/userApiService';
 
 const INVALID_LINK_MESSAGE = "This link isn't valid. Please scan the QR code on your table again.";
@@ -23,7 +24,13 @@ export function WelcomeTablePage() {
   const [retryKey, setRetryKey] = useState(0);
 
   const fromScan = Boolean(searchParams.get('cafe') && searchParams.get('table'));
+  const groupCodeParam = searchParams.get('group') || '';
   const slug = searchParams.get('cafe') || session.cafeId || '';
+
+  // Persist a shared invite link's ?group=CODE so GroupOrderContext auto-opens the Join prompt once on the menu.
+  useEffect(() => {
+    if (groupCodeParam) savePendingGroupCode(groupCodeParam);
+  }, [groupCodeParam]);
   // A scanned link names the restaurant; without a table it is a restaurant-wide QR, so the guest confirms the
   // table instead of silently reusing one from an earlier visit. Coming back here inside the app (no ?cafe)
   // keeps the current table.

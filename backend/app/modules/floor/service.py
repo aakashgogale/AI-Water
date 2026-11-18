@@ -145,6 +145,10 @@ async def move_table(db, cafe_id: str, from_no: str, to_no: str, *, merge: bool,
         {"cafe_id": cafe_id, "table_number": from_no, "status": {"$in": ["open", "acknowledged"]}},
         {"$set": {"table_number": to_no, "table_id": str(target["_id"]), "updated_at": now}},
     )
+    await db.group_orders.update_many(
+        {"cafe_id": cafe_id, "table_number": from_no, "status": {"$in": ["active", "locked"]}},
+        {"$set": {"table_number": to_no, "table_id": str(target["_id"]), "updated_at": now}},
+    )
     return {"merged": bool(there), "orders_moved": len(ids), "calls_moved": calls.modified_count,
             "order_ids": [str(i) for i in ids], "from_table": from_no, "to_table": to_no}
 

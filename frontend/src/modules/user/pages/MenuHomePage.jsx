@@ -10,6 +10,7 @@ import { LiveOrderTracker } from '../components/LiveOrderTracker';
 import { RatePrompt } from '../components/RatePrompt';
 import { useFavourites, usualsFrom } from '../lib/favourites';
 import { WifiCard } from '../components/WifiCard';
+import { GroupOrderBanner } from '../components/GroupOrderBanner';
 import { useUserCart } from '../context/UserCartContext';
 import { userApiService, describeDeal, fetchPublicMenu, foodTypeOf, trackVisit } from '../services/userApiService';
 import { Skeleton } from '@/shared/components/Skeleton';
@@ -128,6 +129,8 @@ export function MenuHomePage() {
           )}
 
           <WifiCard storefront={storefront} />
+
+          <GroupOrderBanner />
 
           {showCategories && categories.length > 0 && (
             <section className="space-y-1">

@@ -362,5 +362,6 @@ async def issue_customer_ws_ticket(
         cafe_id=customer.cafe_id,
         role="customer",
         session_id=customer.session_id,
+        table_id=customer.table_id,
     )
     return WSTicketResponse(ticket=ticket)

@@ -4,6 +4,8 @@ import { Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useLenis } from '@/core/providers/SmoothScrollProvider';
 import { SessionEndedNotice } from '../components/SessionEndedNotice';
 import { OrderAlerts } from '../components/OrderAlerts';
+import { GroupOrderSheet } from '../components/GroupOrderSheet';
+import { GroupOrderOverlays } from '../components/GroupOrderOverlays';
 import { useUserSession } from '../context/UserSessionContext';
 
 const pages = {
@@ -82,6 +84,8 @@ function DinerShell() {
       <SessionEndedNotice />
       {/* Chime, buzz and phone notification when an order starts cooking or is ready, on every diner page. */}
       {!pathname.startsWith('/user/preview') && <OrderAlerts />}
+      {!pathname.startsWith('/user/preview') && <GroupOrderSheet />}
+      {!pathname.startsWith('/user/preview') && <GroupOrderOverlays />}
     </>
   );
 }
