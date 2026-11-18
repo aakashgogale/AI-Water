@@ -124,6 +124,12 @@ export function useFullMenu() {
   return useQuery({ queryKey: panelKeys.menu, queryFn: () => panelFetch('/v1/admin/menu'), enabled: enabled() });
 }
 
+export function useSuggestMenuItemMeta() {
+  return useMutation({
+    mutationFn: (payload) => panelFetch('/v1/menu/items/suggest-meta', { method: 'POST', body: payload, noMock: true }),
+  });
+}
+
 export function useOrders(filters = {}) {
   return useQuery({
     queryKey: panelKeys.orders(filters),
@@ -152,11 +158,12 @@ export function useReport(from, to) {
 }
 
 /** Sales and growth since the restaurant started HelloTable (refreshes every minute while open). */
-export function useGrowth() {
+export function useGrowth(funnelDays = 30) {
   return useQuery({
-    queryKey: panelKeys.growth,
-    queryFn: () => panelFetch('/v1/growth'),
+    queryKey: [...panelKeys.growth, funnelDays],
+    queryFn: () => panelFetch('/v1/growth', { query: { funnel_days: funnelDays } }),
     enabled: enabled(),
+    placeholderData: (prev) => prev,
     refetchInterval: 60_000,
   });
 }

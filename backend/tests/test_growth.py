@@ -142,3 +142,39 @@ async def test_orders_from_guests_never_seen_opening_the_link_do_not_inflate_the
     await add_order(db, world["cafe_a"], 1, 100, visitor_id="visited-before-tracking")
     steps = {s["key"]: s["visitors"] for s in (await growth(client, world))["funnel"]["steps"]}
     assert steps["scan"] == 1 and steps["ordered"] == 1
+
+
+@pytest.mark.asyncio
+async def test_funnel_checkout_step_monotonicity_biggest_drop_and_window(client, world):
+    db, cafe = world["db"], world["cafe_a"]
+    # 4 guests scan; 3 browse menu; 2 add to cart; 2 open checkout; 1 orders -> biggest drop is menu -> cart (1) or scan -> menu (1)
+    for vid in ("guest-0001", "guest-0002", "guest-0003", "guest-0004"):
+        assert (await client.post("/v1/public/events", json={"cafe_slug": "cafe-alpha", "type": "scan", "visitor_id": vid})).status_code == 204
+    for vid in ("guest-0001", "guest-0002", "guest-0003", "guest-0004"):
+        assert (await client.post("/v1/public/events", json={"cafe_slug": "cafe-alpha", "type": "menu_view", "visitor_id": vid})).status_code == 204
+    # A returning visitor who only fired menu_view without scanning must NOT inflate menu_view above scan (never >100%)
+    assert (await client.post("/v1/public/events", json={"cafe_slug": "cafe-alpha", "type": "menu_view", "visitor_id": "returning-no-scan"})).status_code == 204
+    # Only 1 guest adds to cart and opens checkout (3 dropped between menu_view and add_to_cart!)
+    assert (await client.post("/v1/public/events", json={"cafe_slug": "cafe-alpha", "type": "add_to_cart", "visitor_id": "guest-0001"})).status_code == 204
+    assert (await client.post("/v1/public/events", json={"cafe_slug": "cafe-alpha", "type": "checkout_open", "visitor_id": "guest-0001"})).status_code == 204
+    await add_order(db, cafe, 0, 200, visitor_id="guest-0001")
+
+    # Older scan 20 days ago should show in 30d window, NOT in 7d window
+    await db.diner_events.insert_one({
+        "cafe_id": cafe, "type": "scan", "visitor_id": "old-guest-001", "day": "2026-01-01",
+        "created_at": utcnow() - timedelta(days=20),
+    })
+
+    g7 = (await client.get("/v1/growth", params={"funnel_days": 7}, headers=bearer(world["owner_a"]))).json()["funnel"]
+    steps7 = {s["key"]: s for s in g7["steps"]}
+    assert [steps7[k]["visitors"] for k in ("scan", "menu_view", "add_to_cart", "checkout_open", "ordered")] == [4, 4, 1, 1, 1]
+    assert steps7["menu_view"]["pct_of_first"] == 100.0
+    assert g7["conversion_pct"] == 25.0
+    assert g7["biggest_drop"]["from_key"] == "menu_view"
+    assert g7["biggest_drop"]["to_key"] == "add_to_cart"
+    assert g7["biggest_drop"]["dropped"] == 3
+    assert g7["biggest_drop"]["drop_pct"] == 75.0
+    assert g7["biggest_drop"]["tip"]
+
+    g30 = (await client.get("/v1/growth", params={"funnel_days": 30}, headers=bearer(world["owner_a"]))).json()["funnel"]
+    assert g30["steps"][0]["visitors"] == 5

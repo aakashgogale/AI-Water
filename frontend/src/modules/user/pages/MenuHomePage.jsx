@@ -115,6 +115,8 @@ export function MenuHomePage() {
           cafeName={cafeName}
           tagline={tagline}
           storefront={storefront}
+          menuItems={visible}
+          categories={categories}
           onSearch={handleSearch}
           onToggleVegMode={() => toggleDietaryPreference('veg_only')}
           isVegMode={isVegMode}

@@ -96,6 +96,16 @@ class MenuIndex:
         tags = [t for t in item.get("dietary_tags") or [] if str(t).lower() in ("vegan", "jain", "spicy", "gluten-free")]
         if tags:
             parts.append(", ".join(tags))
+        spice = (item.get("spice_level") or "").strip().lower()
+        if spice in ("mild", "medium", "hot"):
+            parts.append({"mild": "mild spice", "medium": "medium spice", "hot": "hot & spicy"}[spice])
+        cal = item.get("calories")
+        if isinstance(cal, (int, float)) and not isinstance(cal, bool) and cal > 0:
+            parts.append(f"{int(cal)} kcal")
+        if item.get("is_chefs_special"):
+            parts.append("CHEF'S SPECIAL")
+        if item.get("is_new"):
+            parts.append("NEW")
         if item.get("is_promoted"):
             parts.append("popular")
         if item.get("special_on") and item.get("special_on") == today_ist():

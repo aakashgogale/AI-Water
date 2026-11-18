@@ -29,7 +29,7 @@ class BaselineUpdate(BaseModel):
 
 class DinerEvent(BaseModel):
     cafe_slug: str = Field(min_length=1, max_length=80)
-    type: Literal["scan", "menu_view", "add_to_cart"]
+    type: Literal["scan", "menu_view", "add_to_cart", "checkout_open"]
     # A random id the diner app keeps on the phone; nothing personal.
     visitor_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
     table_number: Optional[str] = Field(default=None, max_length=10)
@@ -46,13 +46,14 @@ class DishEvents(BaseModel):
 @router.get("/growth")
 async def get_growth(
     months: int = Query(6, ge=2, le=24),
+    funnel_days: int = Query(30, ge=1, le=90),
     cafe_id: Optional[str] = Query(None, description="Platform admins: the cafe to look at"),
     current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
     """Sales and growth since the restaurant started HelloTable, against its own figures from before."""
     await gate(db, current_user, "advanced_analytics", "Growth")
-    return await growth_summary(db, require_cafe_scope(current_user, cafe_id), months)
+    return await growth_summary(db, require_cafe_scope(current_user, cafe_id), months, funnel_days=funnel_days)
 
 
 @router.put("/growth/baseline")

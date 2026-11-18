@@ -30,7 +30,8 @@ function Change({ pct, vs }) {
 
 export function GrowthView() {
   const role = usePanelAuth((s) => s.session?.role);
-  const { data: g, isLoading } = useGrowth();
+  const [funnelDays, setFunnelDays] = React.useState(30);
+  const { data: g, isLoading } = useGrowth(funnelDays);
   if (role === "staff") return <OwnerOnly />;
 
   return (
@@ -56,7 +57,7 @@ export function GrowthView() {
             <AttributionCard a={g.attribution} days={g.window_days} />
             <GuestsCard guests={g.guests} days={g.window_days} />
           </div>
-          <FunnelCard funnel={g.funnel} days={g.window_days} />
+          <FunnelCard funnel={g.funnel} days={funnelDays} onChangeDays={setFunnelDays} />
           <ItemsCard items={g.items} days={g.window_days} />
         </div>
       )}
@@ -229,35 +230,99 @@ function GuestsCard({ guests, days }) {
   );
 }
 
-function FunnelCard({ funnel, days }) {
+const FUNNEL_WINDOWS = [
+  { days: 1, label: "Today" },
+  { days: 7, label: "7 days" },
+  { days: 30, label: "30 days" },
+];
+
+function FunnelCard({ funnel, days, onChangeDays }) {
   const top = Math.max(1, ...funnel.steps.map((s) => s.visitors));
   const none = funnel.steps.every((s) => s.visitors === 0);
+  const drop = funnel.biggest_drop;
+  const periodText = days === 1 ? "last 24 hours" : `last ${days} days`;
+
   return (
     <Card>
       <CardHeader
         title="From table link to order"
-        description={`Guests at each step, last ${days} days${funnel.tracking_since ? ` · counted since ${dateLabel(funnel.tracking_since)}` : ""}`}
+        description={`Guests at each step, ${periodText}${funnel.tracking_since ? ` · counted since ${dateLabel(funnel.tracking_since)}` : ""}`}
+        actions={
+          <div className="flex items-center gap-2">
+            {funnel.conversion_pct != null && !none && (
+              <span className="hidden rounded-full bg-surface-alt px-2.5 py-1 text-xs font-semibold tabular-nums text-text sm:inline-block">
+                {funnel.conversion_pct}% ordered
+              </span>
+            )}
+            <div className="inline-flex rounded-lg border border-border bg-surface-alt p-0.5 text-xs font-medium">
+              {FUNNEL_WINDOWS.map((w) => (
+                <button
+                  key={w.days}
+                  type="button"
+                  onClick={() => onChangeDays(w.days)}
+                  className={cn(
+                    "cursor-pointer rounded-md px-2.5 py-1 transition",
+                    days === w.days ? "bg-surface font-semibold text-text shadow-2xs" : "text-text-muted hover:text-text"
+                  )}
+                >
+                  {w.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        }
       />
-      <div className="space-y-3 p-4">
+      <div className="space-y-3.5 p-4">
         {none ? (
           <Callout icon={<Info />} title="Visits are counted from now on">
-            Each guest who opens a table link, browses the menu or adds a dish is counted once a day. The first numbers appear here after the next guest visits.
+            Each guest who opens a table link, browses the menu, adds a dish, or opens checkout is counted once a day. The first numbers appear here after the next guest visits.
           </Callout>
         ) : (
-          funnel.steps.map((s) => (
-            <div key={s.key}>
-              <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px]">
-                <span className="text-text">{s.label}</span>
-                <span className="tabular-nums text-text">
-                  {s.visitors}
-                  {s.pct_of_first != null && s.key !== "scan" && <span className="ml-1.5 text-text-subtle">{s.pct_of_first}%</span>}
-                </span>
-              </div>
-              <div className="h-2 rounded-full bg-surface-alt">
-                <div className="h-2 rounded-full bg-inverse/70" style={{ width: `${(s.visitors / top) * 100}%` }} />
-              </div>
-            </div>
-          ))
+          <>
+            {funnel.steps.map((s) => {
+              const isWorstStep = drop && drop.to_key === s.key;
+              return (
+                <div key={s.key}>
+                  <div className="mb-1 flex items-baseline justify-between gap-3 text-[13px]">
+                    <span className="flex items-center gap-2 text-text">
+                      <span>{s.label}</span>
+                      {s.dropped_from_prev > 0 && (
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums",
+                            isWorstStep ? "bg-tone-red-bg text-tone-red-fg font-semibold" : "bg-surface-alt text-text-subtle"
+                          )}
+                        >
+                          −{s.dropped_from_prev} dropped
+                        </span>
+                      )}
+                    </span>
+                    <span className="tabular-nums text-text">
+                      <span className="font-semibold">{s.visitors}</span>
+                      {s.pct_of_first != null && s.key !== "scan" && (
+                        <span className="ml-1.5 text-text-subtle">{s.pct_of_first}%</span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-surface-alt">
+                    <div
+                      className={cn("h-2 rounded-full transition-all duration-300", isWorstStep ? "bg-tone-amber-fg" : "bg-inverse/75")}
+                      style={{ width: `${Math.min(100, (s.visitors / top) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+
+            {drop && (
+              <Callout
+                icon={<TrendingUp />}
+                title={`Biggest drop-off: ${drop.from_label} → ${drop.to_label} (−${drop.dropped} · ${drop.drop_pct}%)`}
+              >
+                {drop.tip}
+              </Callout>
+            )}
+          </>
         )}
       </div>
     </Card>
