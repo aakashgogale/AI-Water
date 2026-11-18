@@ -27,9 +27,9 @@ import {
   TH,
   THead,
   TR,
-  Toggle,
 } from '../../components/ui';
 import { CategoryDrawer } from './MenuCategoriesView';
+import { AvailabilityControl } from '../../components/AvailabilityControl';
 import { FoodTypeMark, PhotoThumb, StockPill, foodTypeOf, isSoldOutByStock, menuCategories } from './menuShared';
 
 // Sentinel for "every category"; cannot collide with a real category name.
@@ -297,12 +297,7 @@ function DishRow({ item, showCategory, onOpen }) {
       </TD>
       <TD className="whitespace-nowrap text-[13px] text-text-muted">{item.preparation_time || '—'}</TD>
       <TD onClick={stop}>
-        <Toggle
-          label={`${item.name} in stock`}
-          checked={item.is_available !== false}
-          disabled={save.isPending}
-          onChange={(v) => save.mutate({ id: item.id, data: { is_available: v } })}
-        />
+        <AvailabilityControl item={item} save={save} />
       </TD>
       <TD align="right" onClick={stop}>
         <div className="flex items-center justify-end gap-0.5">

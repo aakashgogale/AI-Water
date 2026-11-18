@@ -26,7 +26,15 @@ async function fetchStaffTicket() {
   }
 }
 
-const ORDER_EVENTS = new Set(['order.created', 'order.status_changed', 'payment.submitted', 'payment.approved', 'payment.rejected', 'table.moved']);
+const ORDER_EVENTS = new Set([
+  'order.created',
+  'order.status_changed',
+  'order.items_unavailable',
+  'payment.submitted',
+  'payment.approved',
+  'payment.rejected',
+  'table.moved',
+]);
 const CALL_EVENTS = new Set(['staff.called', 'staff_call.updated']);
 const FEEDBACK_EVENTS = new Set(['feedback.created', 'feedback.updated']);
 
@@ -142,6 +150,10 @@ export function PanelRealtimeProvider({ children }) {
         alert('call', `${what} didn't print`, `${data?.place ?? ''} on ${data?.printer ?? 'the printer'}: ${data?.error ?? 'printer error'}`.trim(), 'danger');
       } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
         toast(`${table}: unpaid order expired`, 'default', 5000);
+      } else if (type === 'order.items_unavailable') {
+        // Every screen (kitchen, counter) learns that these won't be made; the guest has already been told.
+        const what = (data?.items ?? []).join(', ') || 'A dish';
+        toast(`${table}: ${what} taken off, not available`, 'default', 6000);
       }
     });
 

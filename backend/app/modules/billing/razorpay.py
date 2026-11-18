@@ -84,6 +84,11 @@ class RazorpayProvider:
     async def capture_payment(self, payment_id: str, amount_paise: int) -> Dict[str, Any]:
         return await self._call("POST", f"/payments/{payment_id}/capture", {"amount": amount_paise, "currency": "INR"})
 
+    async def refund_payment(self, payment_id: str, amount_paise: int, notes: Dict[str, str], receipt: str) -> Dict[str, Any]:
+        """Returns part or all of a captured payment to the payer. Razorpay replies with the refund (`status` pending/processed)."""
+        return await self._call("POST", f"/payments/{payment_id}/refund",
+                                {"amount": amount_paise, "speed": "normal", "notes": notes, "receipt": receipt[:40]})
+
     async def ping(self) -> None:
         """A cheap call that only succeeds with valid keys."""
         await self._call("GET", "/orders?count=1")

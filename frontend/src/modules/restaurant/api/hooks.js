@@ -584,6 +584,44 @@ export function useMarkPaid() {
   );
 }
 
+/**
+ * The kitchen can't make some of an order: those portions come off it, anything paid for them is refunded, the
+ * guest is told, and (optionally) the dish is switched off on the menu.
+ */
+export function useMarkUnavailable() {
+  return usePanelMutation(
+    (v) =>
+      panelFetch(`/v1/orders/${v.orderId}/unavailable`, {
+        method: 'POST',
+        body: { lines: v.lines, reason: v.reason || undefined, sold_out: v.soldOut || undefined },
+        noMock: true,
+      }),
+    {
+      invalidate: [...ORDER_GROUPS, panelKeys.menu],
+      success: (order) => {
+        const refund = (order?.refunds ?? []).at(-1);
+        if (order?.order_status === 'cancelled') return 'Nothing left to make: order cancelled. The guest has been told.';
+        if (refund?.status === 'failed') return 'Taken off. The online refund failed: retry it under Payment.';
+        return 'Taken off the order. The guest has been told.';
+      },
+    }
+  );
+}
+
+/** A cash / UPI / card refund handed back to the guest, or an online refund tried again. */
+export function useCompleteRefund() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/orders/${v.orderId}/refunds/${v.refundId}/done`, { method: 'POST', noMock: true }),
+    {
+      invalidate: ORDER_GROUPS,
+      success: (order, v) => {
+        const refund = (order?.refunds ?? []).find((r) => r.refund_id === v.refundId);
+        return refund?.status === 'failed' ? 'Razorpay refused the refund again.' : 'Refund recorded';
+      },
+    }
+  );
+}
+
 export function useUpdateCall() {
   return usePanelMutation(
     (v) =>

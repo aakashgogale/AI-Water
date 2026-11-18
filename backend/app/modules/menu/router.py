@@ -19,7 +19,7 @@ from app.modules.menu.models import (
     MenuItemUpdate,
 )
 from app.modules.cafes.hours import ordering_state, unorderable_sections
-from app.modules.menu.stock import apply_daily_restock, today_ist
+from app.modules.menu.stock import apply_daily_restock, today_ist, tomorrow_ist
 from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository
 from app.modules.menu.serializers import normalize_doc_id, normalize_item, normalize_public_item
 from app.modules.menu.suggestions import suggest_for_cart
@@ -163,6 +163,12 @@ async def update_menu_item(
         upd_dict["special_on"] = today_ist() if upd_dict.pop("special_today") else None
     if "special_note" in upd_dict:
         upd_dict["special_note"] = (upd_dict["special_note"] or "").strip()
+    if "is_available" in upd_dict or "sold_out_today" in upd_dict:
+        # "Sold out today" switches the dish off until tomorrow; any other availability change is open-ended.
+        today_only = bool(upd_dict.pop("sold_out_today", None))
+        if today_only:
+            upd_dict["is_available"] = False
+        upd_dict["available_again_on"] = tomorrow_ist() if today_only else None
     if {"stock", "stock_daily", "track_stock"} & set(upd_dict):
         # A count typed today is today's count: the morning refill must not overwrite it until tomorrow.
         upd_dict["stock_reset_day"] = today_ist()

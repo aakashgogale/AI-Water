@@ -28,6 +28,7 @@ import {
   useUpdateCategory,
 } from '../api/hooks';
 import { paiseToRupeesInput, rupeesToPaise } from '../lib/order-flow';
+import { AvailabilityControl } from '../components/AvailabilityControl';
 import {
   Badge,
   Button,
@@ -428,17 +429,7 @@ function ItemRow({ item, isOwner, onEdit }) {
         {formatCurrency(item.price_paise)}
       </TD>
       <TD>
-        <div className="flex items-center gap-2">
-          <Toggle
-            size="sm"
-            label={item.is_available ? `Mark ${item.name} sold out` : `Mark ${item.name} available`}
-            checked={item.is_available}
-            onChange={(v) => save.mutate({ id: item.id, data: { is_available: v } })}
-          />
-          <span className={cn('whitespace-nowrap text-xs', item.is_available ? 'text-text-muted' : 'text-tone-amber-fg')}>
-            {item.is_available ? 'In stock' : 'Sold out'}
-          </span>
-        </div>
+        <AvailabilityControl item={item} save={save} />
       </TD>
       <TD align="right">
         <div className="flex items-center justify-end gap-0.5">
@@ -508,15 +499,7 @@ function ItemTile({ item, onEdit }) {
         </div>
       </button>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border px-3 py-2">
-        <label className="flex items-center gap-2 text-xs text-text-muted">
-          <Toggle
-            size="sm"
-            label={item.is_available ? 'Mark sold out' : 'Mark available'}
-            checked={item.is_available}
-            onChange={(v) => save.mutate({ id: item.id, data: { is_available: v } })}
-          />
-          {item.is_available ? 'In stock' : 'Sold out'}
-        </label>
+        <AvailabilityControl item={item} save={save} />
         <IconButton
           label={item.is_promoted ? 'Stop recommending' : 'Recommend via AI waiter'}
           size="icon-sm"

@@ -31,6 +31,12 @@ def today_ist() -> str:
     return utcnow().astimezone(IST).date().isoformat()
 
 
+def tomorrow_ist() -> str:
+    from datetime import timedelta
+
+    return (utcnow().astimezone(IST).date() + timedelta(days=1)).isoformat()
+
+
 def is_tracked(item: Optional[Dict[str, Any]]) -> bool:
     return bool(item and item.get("track_stock") and item.get("stock") is not None)
 
@@ -58,8 +64,17 @@ def shortage_message(item: Dict[str, Any], wanted: int) -> str:
 
 
 async def apply_daily_restock(db, cafe_id: str) -> int:
-    """Refills dishes that restock every morning, once per IST day (checked lazily whenever stock is read)."""
+    """
+    Refills dishes that restock every morning, once per IST day (checked lazily whenever stock is read), and puts
+    back dishes that were marked "sold out for today" once that day is over.
+    """
     today = today_ist()
+    back = await db.menu_items.update_many(
+        {"cafe_id": cafe_id, "is_available": False, "available_again_on": {"$ne": None, "$lte": today}},
+        {"$set": {"is_available": True, "available_again_on": None}},
+    )
+    if back.modified_count:
+        await db.cafes.update_one({"_id": _oid(cafe_id)}, {"$inc": {"cache_version": 1}})
     docs = await db.menu_items.find(
         {"cafe_id": cafe_id, "track_stock": True, "stock_daily": {"$ne": None}, "stock_reset_day": {"$ne": today}},
         {"stock_daily": 1},

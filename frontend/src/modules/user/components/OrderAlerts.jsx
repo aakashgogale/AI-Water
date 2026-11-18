@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BellRing, ChefHat, X } from 'lucide-react';
+import { BellRing, ChefHat, PackageX, X } from 'lucide-react';
 import { useLiveOrders } from '../hooks/useLiveOrders';
 import {
   alertsWanted,
@@ -16,6 +16,24 @@ import {
 
 const ACTIVE = ['awaiting_payment', 'new', 'preparing'];
 const BANNER_MS = 7_000;
+
+const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+
+/** Staff took dishes off the order because the kitchen can't make them: what, and what happens to the money. */
+export function changeMessage(order, newlyOff) {
+  const names = newlyOff.map((u) => (u.quantity > 1 ? `${u.name} ×${u.quantity}` : u.name)).join(', ');
+  const single = newlyOff.length === 1 && newlyOff[0].quantity === 1;
+  const refund = order.refund;
+  let money;
+  if (order.orderStatus === 'cancelled') {
+    money = refund ? `Order cancelled. ${rupees(refund.amount)} will be refunded.` : 'Order cancelled. Nothing was charged.';
+  } else if (refund) {
+    money = refund.method === 'online' ? `${rupees(refund.amount)} will be refunded to your account.` : `${rupees(refund.amount)} will be returned to you by the staff.`;
+  } else {
+    money = `Your order total is now ${rupees(order.totalAmount)}.`;
+  }
+  return { kind: 'change', title: `Sorry, ${names} ${single ? 'is' : 'are'} not available`, body: money };
+}
 
 function messageFor(order) {
   const table = order.tableNumber ? `Table ${order.tableNumber}` : 'your table';
@@ -38,6 +56,7 @@ function messageFor(order) {
 export function OrderAlerts() {
   const { orders } = useLiveOrders();
   const seen = useRef(null);
+  const seenOff = useRef(new Map()); // order id -> dishes already known to be off the order
   const [banner, setBanner] = useState(null);
 
   useEffect(() => primeSound(), []);
@@ -50,6 +69,19 @@ export function OrderAlerts() {
       const before = seen.current.get(o.id);
       seen.current.set(o.id, o.orderStatus);
       if (ACTIVE.includes(o.orderStatus) && alertsWanted()) watchOrder(o);
+
+      // A dish the kitchen can't make came off: tell the guest straight away, whatever stage the order is at.
+      const off = o.unavailableItems || [];
+      const knownOff = seenOff.current.get(o.id);
+      seenOff.current.set(o.id, off.length);
+      if (!first && knownOff !== undefined && off.length > knownOff) {
+        const msg = changeMessage(o, off.slice(knownOff));
+        chime('start');
+        buzz('start');
+        setBanner({ ...msg, id: o.id, at: Date.now() });
+        if (document.hidden) showLocalNotification(o, msg.title, msg.body);
+        return;
+      }
       // Only a change seen live rings (not the status an order already had when the page opened).
       if (first || !before || before === o.orderStatus) return;
       if (o.orderStatus !== 'preparing' && o.orderStatus !== 'ready') return;
@@ -91,6 +123,7 @@ export function OrderAlerts() {
 
   if (!banner) return null;
   const ready = banner.kind === 'ready';
+  const change = banner.kind === 'change';
   return createPortal(
     <div className="fixed inset-x-0 top-0 z-[60] mx-auto max-w-md px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] pointer-events-none">
       <div
@@ -99,8 +132,12 @@ export function OrderAlerts() {
           ready ? 'bg-emerald-600 text-white ring-emerald-700' : 'bg-white text-zinc-900 ring-zinc-200'
         }`}
       >
-        <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${ready ? 'bg-white/20' : 'bg-orange-100 text-orange-600'}`}>
-          {ready ? <BellRing className="h-5 w-5 motion-safe:animate-bounce" /> : <ChefHat className="h-5 w-5" />}
+        <span
+          className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+            ready ? 'bg-white/20' : change ? 'bg-rose-100 text-rose-600' : 'bg-orange-100 text-orange-600'
+          }`}
+        >
+          {ready ? <BellRing className="h-5 w-5 motion-safe:animate-bounce" /> : change ? <PackageX className="h-5 w-5" /> : <ChefHat className="h-5 w-5" />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[15px] font-bold tracking-tight">{banner.title}</p>
