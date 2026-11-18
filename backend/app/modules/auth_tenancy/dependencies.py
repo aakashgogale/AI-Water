@@ -10,6 +10,7 @@ from app.modules.auth_tenancy.sessions import active_session_expiry
 from app.logging import cafe_id_ctx, session_id_ctx
 from app.timeutil import utcnow
 from app.modules.admin_security.permissions import has_permission, normalize_role
+from app.modules.auth_tenancy import permissions as staff_permissions
 
 security_bearer = HTTPBearer(auto_error=False)
 
@@ -42,7 +43,7 @@ async def _active_account(db, user_id: str, cafe_id: str, role: str) -> Optional
         return cached[1]
 
     user = await db.staff_users.find_one(
-        {"_id": _oid(user_id)}, {"is_active": 1, "role": 1, "cafe_id": 1, "admin_role": 1, "token_version": 1}
+        {"_id": _oid(user_id)}, {"is_active": 1, "role": 1, "cafe_id": 1, "admin_role": 1, "token_version": 1, "permissions": 1}
     )
     ok = bool(
         user
@@ -61,7 +62,8 @@ async def _active_account(db, user_id: str, cafe_id: str, role: str) -> Optional
             ok = bool(cafe.get("platform_is_active", True)) and state not in _BLOCKED_CAFE_STATES
 
     info = (
-        {"admin_role": user.get("admin_role"), "token_version": int(user.get("token_version") or 0)}
+        {"admin_role": user.get("admin_role"), "token_version": int(user.get("token_version") or 0),
+         "permissions": user.get("permissions")}
         if ok else None
     )
     if len(_account_cache) >= _ACCOUNT_CACHE_MAX:
@@ -177,6 +179,14 @@ async def get_current_user(
 
     cafe_id_ctx.set(cafe_id)
 
+    granted = None
+    if user_role == UserRole.STAFF:
+        # What the owner ticked for this staff login, checked on every request (changes apply within seconds).
+        granted = staff_permissions.effective(account.get("permissions"))
+        problem = staff_permissions.refusal(request.method, request.url.path, granted)
+        if problem:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=problem)
+
     return StaffUserResponse(
         id=user_id,
         email=email,
@@ -185,6 +195,7 @@ async def get_current_user(
         cafe_id=cafe_id,
         is_active=True,
         admin_role=admin_role,
+        permissions=granted,
     )
 
 
