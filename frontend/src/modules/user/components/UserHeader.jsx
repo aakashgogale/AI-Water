@@ -5,10 +5,13 @@ import {
   ChevronLeft, 
   Search, 
   ShoppingBag, 
-  Trash2 
+  Trash2,
+  Users,
 } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
+import { useGroupOrder } from '../context/GroupOrderContext';
+import { getTableSession } from '../services/userApiService';
 
 export function UserHeader({
   variant = 'welcome', // 'welcome' | 'home' | 'menu' | 'cart'
@@ -19,6 +22,8 @@ export function UserHeader({
   const navigate = useNavigate();
   const { session } = useUserSession();
   const { cartCount } = useUserCart();
+  const { isInGroup, tableGroup, participants, openSheet } = useGroupOrder();
+  const canUseGroup = !session?.isPreview && Boolean(getTableSession());
 
   const brandName = session?.cafeName || '';
 
@@ -107,14 +112,34 @@ export function UserHeader({
           {title || 'Menu'}
         </h1>
 
-        <button
-          type="button"
-          onClick={onSearchClick}
-          aria-label="Search"
-          className="p-2 text-zinc-700 hover:bg-zinc-100 rounded-full transition"
-        >
-          <Search className="w-5 h-5 stroke-[2]" />
-        </button>
+        <div className="flex items-center gap-1">
+          {canUseGroup && (
+            <button
+              type="button"
+              onClick={() => openSheet(isInGroup ? 'manage' : tableGroup ? 'join' : 'start', tableGroup?.code)}
+              aria-label={isInGroup ? `Group order, ${participants.length} people` : 'Group order'}
+              className={`h-8 rounded-full px-2.5 flex items-center gap-1.5 text-xs font-bold transition cursor-pointer ${
+                isInGroup || tableGroup
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200/70'
+              }`}
+            >
+              {(isInGroup || tableGroup) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" aria-hidden="true" />
+              )}
+              <Users className="w-3.5 h-3.5 stroke-[2.2]" />
+              <span>{isInGroup ? participants.length : tableGroup ? 'Join' : 'Group'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onSearchClick}
+            aria-label="Search"
+            className="p-2 text-zinc-700 hover:bg-zinc-100 rounded-full transition cursor-pointer"
+          >
+            <Search className="w-5 h-5 stroke-[2]" />
+          </button>
+        </div>
       </header>
     );
   }
