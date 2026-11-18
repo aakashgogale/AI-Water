@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/shared/ui/toast';
 import { errorMessage, panelFetch, usePanelAuth } from './client';
@@ -182,11 +183,45 @@ export function useFeedbackList(status, days) {
 }
 
 /** Complaints nobody has closed yet, for the sidebar count and the Live orders banner. */
-export function useOpenComplaints() {
+/**
+ * The signed-in user and what they may use: `permissions` is the list the owner ticked for a staff login
+ * (null for owners: everything) and `catalog` names every staff permission. Re-read often, so an owner's change
+ * reaches an open panel within seconds; the server enforces it regardless.
+ */
+export function useMe() {
+  return useQuery({
+    queryKey: ['panel', 'me'],
+    queryFn: () => panelFetch('/v1/auth/me', { noMock: true }),
+    enabled: enabled(),
+    staleTime: 15_000,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+/**
+ * `can('payments')` or `can(['menu_edit', 'menu_availability'])` (any one is enough). Owners can do everything;
+ * a staff login can do what the owner ticked. Until it is known nothing is hidden (the server still refuses).
+ */
+export function useAccess() {
+  const role = usePanelAuth((s) => s.session?.role);
+  const { data: me } = useMe();
+  const permissions = me?.permissions;
+  const can = React.useCallback(
+    (need) => {
+      if (!need || role !== 'staff' || !Array.isArray(permissions)) return true;
+      return (Array.isArray(need) ? need : [need]).some((p) => permissions.includes(p));
+    },
+    [role, permissions]
+  );
+  return { can, known: role !== 'staff' || Boolean(me), catalog: me?.catalog ?? [] };
+}
+
+export function useOpenComplaints({ enabled: allowed = true } = {}) {
   return useQuery({
     queryKey: panelKeys.openComplaints,
     queryFn: () => panelFetch('/v1/feedback', { query: { status: 'open' } }),
-    enabled: enabled(),
+    enabled: enabled() && allowed,
     staleTime: 5_000,
     refetchInterval: 60_000,
   });

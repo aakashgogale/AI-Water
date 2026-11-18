@@ -6,7 +6,7 @@ import { LayoutList, Pencil, Plus, ScanText, Search, Sparkles, Star, UtensilsCro
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../../api/client';
-import { useCafe, useFullMenu, useMenuImports, useSaveMenuItem } from '../../api/hooks';
+import { useAccess, useCafe, useFullMenu, useMenuImports, useSaveMenuItem } from '../../api/hooks';
 import {
   Badge,
   Button,
@@ -52,6 +52,8 @@ export function HubMenuView() {
   const { data: cafe } = useCafe();
   const { data: menu, isLoading, isError, refetch } = useFullMenu();
   const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
+  // Staff given only "Mark dishes sold out" switch dishes in and out of stock; editing is for "Edit the menu".
+  const canEdit = useAccess().can('menu_edit');
   const [category, setCategory] = React.useState(ALL);
   const [filter, setFilter] = React.useState('all');
   const [query, setQuery] = React.useState('');
@@ -84,6 +86,7 @@ export function HubMenuView() {
         title="Menu"
         description={`${cafe?.name ? `${cafe.name} · ` : ''}Dishes go live on table menus and the AI waiter as soon as you save. No approval needed.`}
         actions={
+          canEdit && (
           <>
             <ButtonLink to="/restaurant/menu/categories">
               <LayoutList />
@@ -104,6 +107,7 @@ export function HubMenuView() {
               Add item
             </Button>
           </>
+          )
         }
       />
 
@@ -151,10 +155,10 @@ export function HubMenuView() {
           action={
             <>
               {isOwner && <Button onClick={() => setAddingCategory(true)}>Add category</Button>}
-              <Button variant="primary" onClick={newItem}>
+              {canEdit && <Button variant="primary" onClick={newItem}>
                 <Plus />
                 Add item
-              </Button>
+              </Button>}
             </>
           }
         />
@@ -223,7 +227,7 @@ export function HubMenuView() {
                 title={inCategory.length === 0 ? 'No dishes in this category yet' : 'No dishes match'}
                 description={inCategory.length === 0 ? 'Add the first dish with a photo and price.' : 'Try another filter or search.'}
                 action={
-                  inCategory.length === 0 && (
+                  inCategory.length === 0 && canEdit && (
                     <Button variant="primary" onClick={newItem}>
                       <Plus />
                       Add item
@@ -247,7 +251,7 @@ export function HubMenuView() {
                 </THead>
                 <TBody>
                   {shown.map((item) => (
-                    <DishRow key={item.id} item={item} showCategory={category === ALL} onOpen={() => navigate(`/restaurant/menu/item/${item.id}`)} />
+                    <DishRow key={item.id} item={item} showCategory={category === ALL} canEdit={canEdit} onOpen={() => navigate(`/restaurant/menu/item/${item.id}`)} />
                   ))}
                 </TBody>
               </Table>
@@ -261,14 +265,14 @@ export function HubMenuView() {
   );
 }
 
-function DishRow({ item, showCategory, onOpen }) {
+function DishRow({ item, showCategory, onOpen, canEdit = true }) {
   const save = useSaveMenuItem();
   const sizes = item.variants ?? [];
   const live = item.status === 'published';
   const stop = (e) => e.stopPropagation();
 
   return (
-    <TR onClick={onOpen} className={cn(!live && 'opacity-60')}>
+    <TR onClick={canEdit ? onOpen : undefined} className={cn(!live && 'opacity-60')}>
       <TD>
         <div className="flex items-center gap-3">
           <PhotoThumb url={item.image_url} className="size-11" />
@@ -300,6 +304,7 @@ function DishRow({ item, showCategory, onOpen }) {
         <AvailabilityControl item={item} save={save} />
       </TD>
       <TD align="right" onClick={stop}>
+        {canEdit && (
         <div className="flex items-center justify-end gap-0.5">
           <IconButton
             label={item.special_today ? "Remove from today's special" : "Make today's special"}
@@ -321,6 +326,7 @@ function DishRow({ item, showCategory, onOpen }) {
             <Pencil />
           </IconButton>
         </div>
+        )}
       </TD>
     </TR>
   );

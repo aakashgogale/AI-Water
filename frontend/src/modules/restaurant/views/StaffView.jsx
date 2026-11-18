@@ -1,8 +1,8 @@
 "use client";
 import * as React from "react";
-import { KeyRound, Pencil, UserPlus, Users } from "lucide-react";
+import { KeyRound, Pencil, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { usePanelAuth } from "../api/client";
-import { useCreateStaff, useResetStaffPassword, useStaff, useUpdateStaff } from "../api/hooks";
+import { useAccess, useCreateStaff, useResetStaffPassword, useStaff, useUpdateStaff } from "../api/hooks";
 import {
   Badge,
   Button,
@@ -31,6 +31,8 @@ export function StaffView() {
   const [adding, setAdding] = React.useState(false);
   const [editing, setEditing] = React.useState(null);
   const [resetting, setResetting] = React.useState(null);
+  const [granting, setGranting] = React.useState(null);
+  const { catalog } = useAccess();
   if (session?.role === "staff") return <OwnerOnly />;
 
   const me = meId(session?.access_token);
@@ -74,6 +76,7 @@ export function StaffView() {
               <tr>
                 <TH>Name</TH>
                 <TH>Role</TH>
+                <TH>Can use</TH>
                 <TH>Access</TH>
                 <TH align="right">
                   <span className="sr-only">Actions</span>
@@ -100,6 +103,9 @@ export function StaffView() {
                     </TD>
                     <TD>
                       <Badge tone={m.role === "owner" ? "violet" : "gray"}>{m.role === "owner" ? "Owner" : "Staff"}</Badge>
+                    </TD>
+                    <TD>
+                      <AccessSummary member={m} catalog={catalog} onChange={!locked ? () => setGranting(m) : undefined} />
                     </TD>
                     <TD>
                       <div className="flex items-center gap-2.5">
@@ -144,7 +150,8 @@ export function StaffView() {
           <div className="grid gap-1 px-4 py-3 sm:grid-cols-[120px_1fr]">
             <dt className="font-medium text-text">Staff</dt>
             <dd className="text-text-muted">
-              Run service: accept and move orders, verify UPI payments, answer table requests and mark menu items sold out.
+              Only what you tick for them: orders and the kitchen, counter orders, payments, tables, marking dishes sold out,
+              editing the menu, deals, reviews, printers and pausing ordering. Change it any time; it applies within seconds.
             </dd>
           </div>
           <div className="grid gap-1 px-4 py-3 sm:grid-cols-[120px_1fr]">
@@ -159,6 +166,7 @@ export function StaffView() {
       <AddStaffDrawer open={adding} onClose={() => setAdding(false)} />
       <RenameDrawer member={editing} onClose={() => setEditing(null)} />
       <ResetPasswordDrawer member={resetting} onClose={() => setResetting(null)} />
+      <AccessDrawer member={granting} catalog={catalog} onClose={() => setGranting(null)} />
     </div>
   );
 }
@@ -188,11 +196,117 @@ function Initials({ name }) {
 
 const EMPTY_FORM = { name: "", email: "", password: "", role: "staff" };
 
+/**
+ * The owner ticks what a staff login may use. `value` is the list of permission keys; `catalog` comes from the
+ * server ({key, label, description}) so the boxes always match what it enforces.
+ */
+function PermissionPicker({ catalog, value, onChange }) {
+  const all = catalog.map((p) => p.key);
+  const allOn = all.length > 0 && all.every((k) => value.includes(k));
+  const toggle = (key) => onChange(value.includes(key) ? value.filter((k) => k !== key) : all.filter((k) => k === key || value.includes(k)));
+  if (!catalog.length) return <Skeleton className="h-40" />;
+  return (
+    <fieldset className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <legend className="text-[13px] font-medium text-text">What they can use</legend>
+        <button
+          type="button"
+          onClick={() => onChange(allOn ? [] : all)}
+          className="text-xs font-medium text-text-muted hover:text-text cursor-pointer"
+        >
+          {allOn ? "Clear all" : "Select all"}
+        </button>
+      </div>
+      <div className="divide-y divide-border rounded-lg border border-border">
+        {catalog.map((p) => {
+          const id = `perm-${p.key}`;
+          const on = value.includes(p.key);
+          return (
+            <label key={p.key} htmlFor={id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-surface-alt/60">
+              <input
+                id={id}
+                type="checkbox"
+                checked={on}
+                onChange={() => toggle(p.key)}
+                className="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-border-strong accent-tone-blue"
+              />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium text-text">{p.label}</span>
+                <span className="block text-xs text-text-muted">{p.description}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      <p className="text-xs text-text-subtle">
+        {value.length === 0
+          ? "Tick at least one, or they can only sign in and see help."
+          : "Reports, guest list, campaigns, staff, settings and your plan always stay with the owner."}
+      </p>
+    </fieldset>
+  );
+}
+
+/** "Everything", "3 of 10" or "Owner": what this person can use, with a way to change it for staff. */
+function AccessSummary({ member, catalog, onChange }) {
+  if (member.role !== "staff") return <span className="text-[13px] text-text-muted">Everything</span>;
+  const granted = member.permissions ?? catalog.map((p) => p.key);
+  const total = catalog.length || granted.length;
+  const labels = catalog.filter((p) => granted.includes(p.key)).map((p) => p.label);
+  const text = granted.length >= total ? "Everything" : granted.length === 0 ? "Nothing yet" : `${granted.length} of ${total}`;
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[13px] text-text" title={labels.join(", ")}>
+        {text}
+      </span>
+      {onChange && (
+        <Button size="sm" variant="ghost" onClick={onChange}>
+          <ShieldCheck />
+          Change
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function AccessDrawer({ member, catalog, onClose }) {
+  const update = useUpdateStaff();
+  const [perms, setPerms] = React.useState([]);
+  React.useEffect(() => setPerms(member?.permissions ?? catalog.map((p) => p.key)), [member, catalog]);
+
+  return (
+    <Drawer
+      open={Boolean(member)}
+      onOpenChange={(o) => !o && onClose()}
+      title={member ? `What ${member.name} can use` : "Access"}
+      description="Takes effect within a few seconds, even if they are signed in right now."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            loading={update.isPending}
+            onClick={() => update.mutate({ id: member.id, patch: { permissions: perms } }, { onSuccess: onClose })}
+          >
+            Save access
+          </Button>
+        </>
+      }
+    >
+      <PermissionPicker catalog={catalog} value={perms} onChange={setPerms} />
+    </Drawer>
+  );
+}
+
 function AddStaffDrawer({ open, onClose }) {
   const create = useCreateStaff();
+  const { catalog } = useAccess();
   const [form, setForm] = React.useState(EMPTY_FORM);
+  const [perms, setPerms] = React.useState(null); // null until the owner changes a box: everything
+  const chosen = perms ?? catalog.map((p) => p.key);
   const close = () => {
     setForm(EMPTY_FORM);
+    setPerms(null);
     onClose();
   };
 
@@ -216,7 +330,7 @@ function AddStaffDrawer({ open, onClose }) {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          create.mutate(form, { onSuccess: close });
+          create.mutate({ ...form, permissions: chosen }, { onSuccess: close });
         }}
       >
         <TextField label="Full name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Rahul Sharma" />
@@ -238,12 +352,7 @@ function AddStaffDrawer({ open, onClose }) {
           onChange={(e) => setForm({ ...form, password: e.target.value })}
           hint="At least 6 characters. Share it with them privately."
         />
-        <div>
-          <p className="mb-1.5 text-[13px] font-medium text-text">Role</p>
-          <p className="rounded-md border border-border bg-surface-alt px-3 py-2 text-[13px] text-text-muted">
-            Staff · orders, payments, table requests and the kitchen display
-          </p>
-        </div>
+        <PermissionPicker catalog={catalog} value={chosen} onChange={setPerms} />
       </form>
     </Drawer>
   );

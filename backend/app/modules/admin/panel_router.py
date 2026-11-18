@@ -14,6 +14,7 @@ from app.modules.admin.models import (
 from app.modules.admin.repository import StaffCallRepository
 from app.modules.admin.scope import ensure_same_tenant, require_cafe_scope, resolve_scope
 from app.modules.auth_tenancy.dependencies import invalidate_account_cache, require_roles
+from app.modules.auth_tenancy import permissions as staff_permissions
 from app.modules.auth_tenancy.models import (
     PasswordResetRequest,
     StaffUserResponse,
@@ -199,6 +200,8 @@ async def regenerate_table_qr(
 def _staff_view(s: Dict[str, Any]) -> StaffUserResponse:
     data = dict(s)
     data["id"] = str(data["_id"])
+    # Staff: what the owner ticked (everything for accounts made before permissions existed). Owners: everything.
+    data["permissions"] = staff_permissions.effective(s.get("permissions")) if s.get("role") == UserRole.STAFF.value else None
     return StaffUserResponse(**data)
 
 
@@ -262,6 +265,10 @@ async def update_staff(
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A cafe must keep at least one active owner")
     if "name" in changes:
         changes["name"] = changes["name"].strip()
+    if "permissions" in changes:
+        if target.get("role") != UserRole.STAFF.value and changes.get("role") != UserRole.STAFF.value:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Owners always have access to everything")
+        changes["permissions"] = staff_permissions.to_save(changes["permissions"])
 
     updated = await db.staff_users.find_one_and_update(
         {"_id": target["_id"]},

@@ -50,7 +50,18 @@ import { cn } from '@/shared/lib/cn';
 import { HelloTableLockup, PRODUCT_NAME } from '@/shared/brand';
 import { assetUrl } from '../views/menu/menuShared';
 import { errorMessage, panelFetch, usePanelAuth } from '../api/client';
-import { useAnnouncements, useBoard, useCafe, useMarkAnnouncement, useOpenComplaints, useStaffCalls, useSupportUnread, useTables, useUpdateCafe } from '../api/hooks';
+import {
+  useAccess,
+  useAnnouncements,
+  useBoard,
+  useCafe,
+  useMarkAnnouncement,
+  useOpenComplaints,
+  useStaffCalls,
+  useSupportUnread,
+  useTables,
+  useUpdateCafe,
+} from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
 import {
   isSoundEnabled,
@@ -70,8 +81,11 @@ import { UpgradeDialog, usePlan } from './PlanGate';
  * The panel's map. Each sidebar entry is one job; related pages sit under it as tabs (shown above the page),
  * so the sidebar stays short: Service is the floor during service, Menu is what guests can order, Business is
  * how the restaurant is doing, Manage is the account. A tab's `title` is its full name in search and the top bar.
- * `ownerOnly` pages are hidden from staff logins; `feature` pages show a lock when the plan doesn't include them.
+ * `ownerOnly` pages are hidden from staff logins; `feature` pages show a lock when the plan doesn't include them;
+ * `perm` pages need that permission (any of a list) on a staff login, as ticked by the owner in Staff.
  */
+const MENU_ANY = ['menu_edit', 'menu_availability'];
+
 const NAV = [
   {
     section: 'Service',
@@ -80,20 +94,20 @@ const NAV = [
         label: 'Orders',
         icon: ClipboardList,
         tabs: [
-          { href: '/restaurant/orders', label: 'Live', title: 'Live orders', count: 'orders', tone: 'blue' },
-          { href: '/restaurant/history', label: 'History', title: 'Order history', icon: History },
+          { href: '/restaurant/orders', label: 'Live', title: 'Live orders', count: 'orders', tone: 'blue', perm: 'orders' },
+          { href: '/restaurant/history', label: 'History', title: 'Order history', icon: History, perm: 'orders' },
         ],
       },
-      { href: '/restaurant/kitchen', label: 'Kitchen display', icon: ChefHat },
-      { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText },
-      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber' },
-      { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid },
+      { href: '/restaurant/kitchen', label: 'Kitchen display', icon: ChefHat, perm: 'orders' },
+      { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText, perm: 'new_order' },
+      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber', perm: 'tables' },
+      { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid, perm: 'tables' },
       {
         label: 'Payments',
         icon: CreditCard,
         tabs: [
-          { href: '/restaurant/payments', label: 'Payments', title: 'Payments', count: 'payments', tone: 'amber' },
-          { href: '/restaurant/day-close', label: 'Day close', title: 'Day close', icon: Wallet },
+          { href: '/restaurant/payments', label: 'Payments', title: 'Payments', count: 'payments', tone: 'amber', perm: 'payments' },
+          { href: '/restaurant/day-close', label: 'Day close', title: 'Day close', icon: Wallet, perm: 'payments' },
         ],
       },
     ],
@@ -105,12 +119,12 @@ const NAV = [
         label: 'Menu',
         icon: UtensilsCrossed,
         tabs: [
-          { href: '/restaurant/menu', label: 'Dishes', title: 'Menu' },
-          { href: '/restaurant/stock', label: 'Stock', title: 'Stock', icon: Boxes },
-          { href: '/restaurant/menu-health', label: 'Menu health', title: 'Menu health', icon: HeartPulse },
+          { href: '/restaurant/menu', label: 'Dishes', title: 'Menu', perm: MENU_ANY },
+          { href: '/restaurant/stock', label: 'Stock', title: 'Stock', icon: Boxes, perm: MENU_ANY },
+          { href: '/restaurant/menu-health', label: 'Menu health', title: 'Menu health', icon: HeartPulse, perm: 'menu_edit' },
         ],
       },
-      { href: '/restaurant/deals', label: 'Deals', icon: Tag, feature: 'deals' },
+      { href: '/restaurant/deals', label: 'Deals', icon: Tag, feature: 'deals', perm: 'deals' },
       { href: '/restaurant/web-design', label: 'Storefront', icon: Palette, feature: 'storefront_design' },
     ],
   },
@@ -131,7 +145,7 @@ const NAV = [
         label: 'Guests & reviews',
         icon: Users,
         tabs: [
-          { href: '/restaurant/reviews', label: 'Reviews', title: 'Guest reviews', icon: Star, count: 'complaints', tone: 'red' },
+          { href: '/restaurant/reviews', label: 'Reviews', title: 'Guest reviews', icon: Star, count: 'complaints', tone: 'red', perm: 'reviews' },
           { href: '/restaurant/customers', label: 'Guests', title: 'Guest list', ownerOnly: true, feature: 'guest_crm' },
           { href: '/restaurant/privacy', label: 'Privacy', title: 'Guest privacy', icon: FileLock2, ownerOnly: true },
         ],
@@ -144,7 +158,7 @@ const NAV = [
     items: [
       { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
       { href: '/restaurant/settings', label: 'Settings', icon: Settings, ownerOnly: true },
-      { href: '/restaurant/printers', label: 'Printers', icon: Printer },
+      { href: '/restaurant/printers', label: 'Printers', icon: Printer, perm: 'printers' },
       { href: '/restaurant/billing', label: 'Plan & payouts', icon: Gem, ownerOnly: true },
       {
         label: 'Help & support',
@@ -189,9 +203,10 @@ const CONNECTION_PILL = {
 const COLLAPSE_KEY = 'panel_sidebar_collapsed';
 
 function useNavCounts() {
+  const { can } = useAccess();
   const { data: board } = useBoard();
   const { data: calls } = useStaffCalls();
-  const { data: complaints } = useOpenComplaints();
+  const { data: complaints } = useOpenComplaints({ enabled: can('reviews') });
   const { data: support } = useSupportUnread();
   const { data: announcements } = useAnnouncements();
   const orders = board?.orders ?? [];
@@ -211,18 +226,61 @@ function useNavCounts() {
  */
 function useVisibleNav() {
   const role = usePanelAuth((s) => s.session?.role);
+  const { can } = useAccess();
   return React.useMemo(
     () =>
       NAV.map((g) => ({
         ...g,
         items: g.items
           .map((item) => {
-            const tabs = (item.tabs ?? [{ ...item, title: item.label }]).filter((t) => !t.ownerOnly || role !== 'staff');
+            const tabs = (item.tabs ?? [{ ...item, title: item.label }]).filter(
+              (t) => (!t.ownerOnly || role !== 'staff') && can(t.perm)
+            );
             return tabs.length ? { ...item, tabs, href: tabs[0].href } : null;
           })
           .filter(Boolean),
       })).filter((g) => g.items.length),
-    [role]
+    [role, can]
+  );
+}
+
+// Pages reached from inside another page (not in the sidebar) and the permission each needs.
+const INNER_PAGES = [
+  { prefix: '/restaurant/menu/item', perm: 'menu_edit' },
+  { prefix: '/restaurant/menu/categories', perm: 'menu_edit' },
+  { prefix: '/restaurant/menu/import', perm: 'menu_edit' },
+];
+
+/** The permission the page at `pathname` needs, or null when any login may open it. */
+function permissionFor(pathname) {
+  const inner = INNER_PAGES.find((p) => pathname === p.prefix || pathname.startsWith(`${p.prefix}/`));
+  if (inner) return inner.perm;
+  for (const g of NAV) {
+    for (const item of g.items) {
+      for (const t of item.tabs ?? [item]) {
+        if (t.href && t.perm && isActive(t.href, pathname)) return t.perm;
+      }
+    }
+  }
+  return null;
+}
+
+/** A staff login opened a page the owner hasn't given them: say so, and offer the pages they can use. */
+function NoAccess({ nav }) {
+  const first = nav.flatMap((g) => g.items)[0];
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-3 py-20 text-center">
+      <span className="flex size-12 items-center justify-center rounded-full bg-surface-alt text-text-muted">
+        <Lock className="size-5" />
+      </span>
+      <h1 className="text-lg font-semibold text-text">You don't have access to this page</h1>
+      <p className="text-[13px] text-text-muted">The owner chooses what each staff login can use. Ask them to give you access in Staff.</p>
+      {first && (
+        <ButtonLink href={first.href} variant="primary">
+          Go to {first.label}
+        </ButtonLink>
+      )}
+    </div>
   );
 }
 
@@ -290,6 +348,7 @@ function SectionTabs({ item, counts, pathname }) {
 export function PanelShell({ children }) {
   const { pathname } = useLocation();
   const nav = useVisibleNav();
+  const access = useAccess();
   const counts = useNavCounts();
   const cafeQuery = useCafe();
   const cafe = cafeQuery.data;
@@ -421,7 +480,7 @@ export function PanelShell({ children }) {
         <SectionTabs item={current} counts={counts} pathname={pathname} />
         {/* Keyed on the path so each page settles in with a short fade, like a macOS window change. */}
         <div key={pathname} className="animate-page-in">
-          {children}
+          {access.known && !access.can(permissionFor(pathname)) ? <NoAccess nav={nav} /> : children}
         </div>
       </main>
 
@@ -708,6 +767,8 @@ function Workspace({ collapsed }) {
 function OrderingSwitch() {
   const { data: cafe } = useCafe();
   const updateCafe = useUpdateCafe();
+  const { can } = useAccess();
+  const mayPause = can('pause_ordering');
   const accepting = cafe?.is_accepting_orders !== false;
   // Opening hours can close the diner menu even while the switch is on.
   const closedByHours = accepting && cafe?.ordering_state?.reason === 'closed';
@@ -743,9 +804,9 @@ function OrderingSwitch() {
           </p>
         </div>
         <Toggle
-          label="Accept new orders"
+          label={mayPause ? 'Accept new orders' : 'Only the owner (or staff given Pause ordering) can change this'}
           checked={accepting}
-          disabled={!cafe || updateCafe.isPending}
+          disabled={!cafe || updateCafe.isPending || !mayPause}
           onChange={(next) => updateCafe.mutate({ is_accepting_orders: next })}
         />
       </div>
