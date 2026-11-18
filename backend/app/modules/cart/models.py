@@ -28,6 +28,9 @@ class CartItem(BaseModel):
     line_total_paise: int = Field(ge=0)
     image_url: Optional[str] = None
     source: Optional[str] = None  # "suggestion" = added from "Complete your meal" (Growth report)
+    # Group ordering attribution (None for solo carts)
+    added_by_session_id: Optional[str] = None
+    added_by_name: Optional[str] = None
 
 
 class Cart(BaseModel):
@@ -46,6 +49,9 @@ class Cart(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     # Filled only on a refresh: names of lines dropped because the dish left the menu or sold out.
     removed: List[str] = Field(default_factory=list, exclude=False)
+    # Set dynamically when the session is part of an active group order (not persisted on cart docs).
+    group_id: Optional[str] = None
+    locked: bool = False
 
 
 class AddToCartRequest(BaseModel):

@@ -278,7 +278,14 @@ export function OrdersPage() {
                   >
                     <div className="flex items-center justify-between border-b border-zinc-100 pb-2.5">
                       <div>
-                        <span className="text-xs font-extrabold text-zinc-900">{ord.orderId}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-extrabold text-zinc-900">{ord.orderId}</span>
+                          {ord.groupOrder && (
+                            <span className="rounded-full bg-zinc-100 border border-zinc-200 px-1.5 py-0.5 text-[9px] font-bold text-zinc-700">
+                              Group · {ord.groupOrder.participant_count || ord.groupOrder.participants?.length || 2}
+                            </span>
+                          )}
+                        </div>
                         <span className="text-[10px] text-zinc-400 block">{formatDate(ord.createdAt)}</span>
                       </div>
                       <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${TONE_CLASS[view.tone]}`}>
@@ -293,11 +300,14 @@ export function OrdersPage() {
 
                     <div className="space-y-1 text-xs">
                       {(ord.items || []).map((item) => (
-                        <div key={item.id} className="flex justify-between text-zinc-700">
-                          <span>
+                        <div key={item.id} className="flex justify-between gap-2 text-zinc-700">
+                          <span className="min-w-0 truncate">
                             {item.quantity}x {item.name}
+                            {item.addedByName && (
+                              <span className="ml-1.5 text-[10px] font-semibold text-zinc-400">· {item.addedByName}</span>
+                            )}
                           </span>
-                          <span className="font-semibold">{formatCurrency(item.price * item.quantity)}</span>
+                          <span className="font-semibold shrink-0">{formatCurrency(item.price * item.quantity)}</span>
                         </div>
                       ))}
                     </div>

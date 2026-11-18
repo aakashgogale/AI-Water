@@ -53,6 +53,7 @@ class OrderItemSnapshot(BaseModel):
     selected_add_ons: List[Dict[str, Any]] = Field(default_factory=list)
     special_instructions: Optional[str] = None
     line_total_paise: int = Field(ge=0)
+    added_by_name: Optional[str] = None
 
 
 class StatusHistoryEntry(BaseModel):
@@ -90,6 +91,7 @@ class OrderBase(BaseModel):
     token_no: Optional[int] = None  # daily running number for parcel and phone orders ("Parcel #7")
     pickup_time: Optional[str] = None
     created_by: Optional[str] = None
+    group_order: Optional[Dict[str, Any]] = None
 
 
 class OrderCreate(BaseModel):

@@ -1,17 +1,28 @@
-from typing import List, Optional, Sequence
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.models import Cart, CartItem, SelectedAddOn
 from app.modules.cart.pricing import orderable_problem, price_line
 from app.modules.cart.repository import CartRepository
+from app.modules.group_orders.service import get_cart_lock, resolve_cart_context
 from app.modules.menu.deals import deal_discount
 from app.modules.cafes.hours import unorderable_sections
 from app.modules.menu.stock import apply_daily_restock, is_tracked, shortage_message
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.totals import compute_totals
+from app.modules.realtime.event_bus import EventBus
+
+
+class CartPermissionError(PermissionError):
+    """Raised when a group participant tries an action reserved for the host or line owner (HTTP 403)."""
+
+
+class CartLockedError(PermissionError):
+    """Raised when a non-host participant tries to edit a locked group cart (HTTP 423)."""
 
 
 class CartService:
-    """The table session's single cart. The menu screens and the AI waiter both change it through here."""
+    """The table session's cart (solo or shared group cart). Menu screens and AI waiter both change it through here."""
 
     def __init__(
         self,
@@ -25,17 +36,90 @@ class CartService:
         self.deal_repo = deal_repo
         self.cafe_repo = cafe_repo
 
-    async def get_or_create_cart(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
-        data = await self.cart_repo.get_cart(cafe_id, session_id)
-        if data:
-            return Cart(**data)
-        cart = Cart(session_id=session_id, cafe_id=cafe_id, table_id=table_id)
-        await self._save(cart)
+    async def _context(
+        self, cafe_id: str, session_id: str
+    ) -> Tuple[str, Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+        return await resolve_cart_context(self.cart_repo.db, cafe_id, session_id)
+
+    def _attach_group_meta(self, cart: Cart, group: Optional[Dict[str, Any]]) -> Cart:
+        if group:
+            cart.group_id = group["group_id"]
+            cart.locked = group.get("status") == "locked"
+        else:
+            cart.group_id = None
+            cart.locked = False
         return cart
+
+    def _assert_unlocked(self, group: Optional[Dict[str, Any]], session_id: str) -> None:
+        if group and group.get("status") == "locked" and group.get("host_session_id") != session_id:
+            host_name = next(
+                (p["name"] for p in group.get("participants") or [] if p["session_id"] == group["host_session_id"]),
+                "The host",
+            )
+            raise CartLockedError(f"{host_name} has locked the cart while placing the order.")
+
+    async def _broadcast_group_cart_change(
+        self,
+        cafe_id: str,
+        group: Optional[Dict[str, Any]],
+        actor_session_id: str,
+        actor_name: Optional[str],
+        action: str,
+        item_name: Optional[str] = None,
+        reset_ready: bool = False,
+    ) -> None:
+        if not group:
+            return
+        db = self.cart_repo.db
+        now = datetime.now(timezone.utc)
+        update_ops: Dict[str, Any] = {"$set": {"updated_at": now}, "$inc": {"version": 1}}
+        if reset_ready:
+            await db.group_orders.update_one(
+                {"group_id": group["group_id"], "cafe_id": cafe_id, "participants.session_id": actor_session_id},
+                {"$set": {"participants.$.is_ready": False, "updated_at": now}, "$inc": {"version": 1}},
+            )
+        else:
+            await db.group_orders.update_one(
+                {"group_id": group["group_id"], "cafe_id": cafe_id},
+                update_ops,
+            )
+
+        targets = [p["session_id"] for p in group.get("participants") or [] if p.get("session_id")]
+        try:
+            await EventBus(db).publish(
+                cafe_id=cafe_id,
+                event_type="group.cart_updated",
+                data={
+                    "group_id": group["group_id"],
+                    "action": action,
+                    "actor_session_id": actor_session_id,
+                    "actor_name": actor_name or "",
+                    "item_name": item_name,
+                    "version": int(group.get("version") or 1) + 1,
+                    "target_sessions": targets,
+                },
+            )
+        except Exception:
+            pass
+
+    async def get_or_create_cart(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
+        effective_id, group, _ = await self._context(cafe_id, session_id)
+        return await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
+
+    async def _get_or_create_by_key(
+        self, cafe_id: str, cart_session_id: str, table_id: str, group: Optional[Dict[str, Any]]
+    ) -> Cart:
+        data = await self.cart_repo.get_cart(cafe_id, cart_session_id)
+        if data:
+            return self._attach_group_meta(Cart(**data), group)
+        cart = Cart(session_id=cart_session_id, cafe_id=cafe_id, table_id=table_id)
+        await self._save(cart)
+        return self._attach_group_meta(cart, group)
 
     async def refresh(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
         """Re-prices every line from the live menu and drops lines that can no longer be ordered (named in `removed`)."""
-        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
+        effective_id, group, _ = await self._context(cafe_id, session_id)
+        cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
         if not cart.items:
             return cart
         hidden = await unorderable_sections(self.menu_repo.db, cafe_id)
@@ -59,10 +143,11 @@ class CartService:
                 line.line_total_paise = priced.unit_price_paise * line.quantity
             kept.append(line)
         if changed:
-            cart.items = kept
-            await self._recalculate_and_save(cart)
+            async with get_cart_lock(cafe_id, effective_id):
+                cart.items = kept
+                await self._recalculate_and_save(cart)
         cart.removed = removed
-        return cart
+        return self._attach_group_meta(cart, group)
 
     async def add_item(
         self,
@@ -79,6 +164,9 @@ class CartService:
     ) -> Cart:
         if quantity < 1:
             raise ValueError("Quantity must be at least 1.")
+        effective_id, group, participant = await self._context(cafe_id, session_id)
+        self._assert_unlocked(group, session_id)
+
         await apply_daily_restock(self.menu_repo.db, cafe_id)
         item = await self.menu_repo.get_item(cafe_id, item_id)
         problem = orderable_problem(item, await unorderable_sections(self.menu_repo.db, cafe_id))
@@ -87,44 +175,63 @@ class CartService:
         priced = price_line(item, variant_id, add_on_ids)
         note = (note or "").strip() or None
 
-        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-        if is_tracked(item):
-            in_cart = sum(line.quantity for line in cart.items if line.item_id == item_id)
-            if in_cart + quantity > item["stock"]:
-                raise ValueError(shortage_message(item, in_cart + quantity))
-        same = next(
-            (
-                line for line in cart.items
-                if line.item_id == item_id
-                and line.variant_id == priced.variant_id
-                and [a.id for a in line.selected_add_ons] == [a["id"] for a in priced.add_ons]
-                and line.special_instructions == note
-            ),
-            None,
-        )
-        if same:
-            same.quantity = min(50, same.quantity + quantity)
-            same.unit_price_paise = priced.unit_price_paise
-            same.line_total_paise = same.unit_price_paise * same.quantity
-        else:
-            cart.items.append(
-                CartItem(
-                    item_id=item_id,
-                    name=priced.name,
-                    variant_id=priced.variant_id,
-                    variant_name=priced.variant_name,
-                    quantity=min(50, quantity),
-                    unit_price_paise=priced.unit_price_paise,
-                    selected_add_ons=[SelectedAddOn(**a) for a in priced.add_ons],
-                    special_instructions=note,
-                    line_total_paise=priced.unit_price_paise * min(50, quantity),
-                    image_url=item.get("image_url"),
-                    source="suggestion" if source == "suggestion" else None,
-                )
+        added_by_session_id = session_id if group else None
+        added_by_name = (participant or {}).get("name") if group else None
+
+        async with get_cart_lock(cafe_id, effective_id):
+            cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
+            if is_tracked(item):
+                in_cart = sum(line.quantity for line in cart.items if line.item_id == item_id)
+                if in_cart + quantity > item["stock"]:
+                    raise ValueError(shortage_message(item, in_cart + quantity))
+            same = next(
+                (
+                    line for line in cart.items
+                    if line.item_id == item_id
+                    and line.variant_id == priced.variant_id
+                    and [a.id for a in line.selected_add_ons] == [a["id"] for a in priced.add_ons]
+                    and line.special_instructions == note
+                    and (not group or line.added_by_session_id == added_by_session_id)
+                ),
+                None,
             )
-        cart.ai_assisted = cart.ai_assisted or by_ai
-        await self._recalculate_and_save(cart)
-        return cart
+            if same:
+                same.quantity = min(50, same.quantity + quantity)
+                same.unit_price_paise = priced.unit_price_paise
+                same.line_total_paise = same.unit_price_paise * same.quantity
+                if group and added_by_name:
+                    same.added_by_name = added_by_name
+            else:
+                cart.items.append(
+                    CartItem(
+                        item_id=item_id,
+                        name=priced.name,
+                        variant_id=priced.variant_id,
+                        variant_name=priced.variant_name,
+                        quantity=min(50, quantity),
+                        unit_price_paise=priced.unit_price_paise,
+                        selected_add_ons=[SelectedAddOn(**a) for a in priced.add_ons],
+                        special_instructions=note,
+                        line_total_paise=priced.unit_price_paise * min(50, quantity),
+                        image_url=item.get("image_url"),
+                        source="suggestion" if source == "suggestion" else None,
+                        added_by_session_id=added_by_session_id,
+                        added_by_name=added_by_name,
+                    )
+                )
+            cart.ai_assisted = cart.ai_assisted or by_ai
+            await self._recalculate_and_save(cart)
+
+        await self._broadcast_group_cart_change(
+            cafe_id,
+            group,
+            session_id,
+            added_by_name,
+            action="added",
+            item_name=priced.name,
+            reset_ready=bool(participant and participant.get("is_ready")),
+        )
+        return self._attach_group_meta(cart, group)
 
     async def update_line(
         self,
@@ -136,42 +243,89 @@ class CartService:
         note: Optional[str] = None,
     ) -> Cart:
         """Sets a line's quantity (0 removes it) and, when given, its note."""
-        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-        line = next((l for l in cart.items if l.line_id == line_id), None)
-        if not line:
-            raise LookupError("That item is no longer in the cart.")
-        if quantity <= 0:
-            cart.items = [l for l in cart.items if l.line_id != line_id]
-        else:
-            line.quantity = min(50, quantity)
-            line.line_total_paise = line.unit_price_paise * line.quantity
-            if note is not None:
-                line.special_instructions = note.strip() or None
-        await self._recalculate_and_save(cart)
-        return cart
+        effective_id, group, participant = await self._context(cafe_id, session_id)
+        self._assert_unlocked(group, session_id)
+        is_host = bool(group and group.get("host_session_id") == session_id)
+        actor_name = (participant or {}).get("name") if group else None
+
+        async with get_cart_lock(cafe_id, effective_id):
+            cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
+            line = next((l for l in cart.items if l.line_id == line_id), None)
+            if not line:
+                raise LookupError("That item is no longer in the cart.")
+            if group and not is_host and line.added_by_session_id and line.added_by_session_id != session_id:
+                owner = line.added_by_name or "another member"
+                raise CartPermissionError(f"Only {owner} or the host can edit this item.")
+            item_name = line.name
+            if quantity <= 0:
+                cart.items = [l for l in cart.items if l.line_id != line_id]
+            else:
+                # Re-check stock when increasing quantity in shared carts
+                if quantity > line.quantity:
+                    item = await self.menu_repo.get_item(cafe_id, line.item_id)
+                    if item and is_tracked(item):
+                        other_qty = sum(l.quantity for l in cart.items if l.item_id == line.item_id and l.line_id != line_id)
+                        if other_qty + quantity > item["stock"]:
+                            raise ValueError(shortage_message(item, other_qty + quantity))
+                line.quantity = min(50, quantity)
+                line.line_total_paise = line.unit_price_paise * line.quantity
+                if note is not None:
+                    line.special_instructions = note.strip() or None
+            await self._recalculate_and_save(cart)
+
+        await self._broadcast_group_cart_change(
+            cafe_id,
+            group,
+            session_id,
+            actor_name,
+            action="removed" if quantity <= 0 else "updated",
+            item_name=item_name,
+            reset_ready=bool(participant and participant.get("is_ready")),
+        )
+        return self._attach_group_meta(cart, group)
 
     async def remove_line(self, cafe_id: str, session_id: str, table_id: str, line_id: str) -> Cart:
         return await self.update_line(cafe_id, session_id, table_id, line_id, quantity=0)
 
     async def clear(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
-        await self.cart_repo.clear_cart(cafe_id, session_id)
-        return await self.get_or_create_cart(cafe_id, session_id, table_id)
+        effective_id, group, participant = await self._context(cafe_id, session_id)
+        if group and group.get("host_session_id") != session_id:
+            raise CartPermissionError("Only the host can clear the entire group cart.")
+        async with get_cart_lock(cafe_id, effective_id):
+            await self.cart_repo.clear_cart(cafe_id, effective_id)
+            cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
+        await self._broadcast_group_cart_change(
+            cafe_id, group, session_id, (participant or {}).get("name"), action="cleared"
+        )
+        return self._attach_group_meta(cart, group)
 
     async def apply_deal(self, cafe_id: str, session_id: str, table_id: str, code: str) -> Cart:
         """Keeps the code on the cart even below its minimum order; the discount starts once the minimum is met."""
+        effective_id, group, participant = await self._context(cafe_id, session_id)
+        self._assert_unlocked(group, session_id)
         deal = await self.deal_repo.get_by_code(cafe_id, code)
         if not deal:
             raise ValueError(f"Invalid or expired promo code: {code.strip().upper()}")
-        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-        cart.applied_deal_code = deal["code"]
-        await self._recalculate_and_save(cart)
-        return cart
+        async with get_cart_lock(cafe_id, effective_id):
+            cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
+            cart.applied_deal_code = deal["code"]
+            await self._recalculate_and_save(cart)
+        await self._broadcast_group_cart_change(
+            cafe_id, group, session_id, (participant or {}).get("name"), action="deal_applied"
+        )
+        return self._attach_group_meta(cart, group)
 
     async def remove_deal(self, cafe_id: str, session_id: str, table_id: str) -> Cart:
-        cart = await self.get_or_create_cart(cafe_id, session_id, table_id)
-        cart.applied_deal_code = None
-        await self._recalculate_and_save(cart)
-        return cart
+        effective_id, group, participant = await self._context(cafe_id, session_id)
+        self._assert_unlocked(group, session_id)
+        async with get_cart_lock(cafe_id, effective_id):
+            cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
+            cart.applied_deal_code = None
+            await self._recalculate_and_save(cart)
+        await self._broadcast_group_cart_change(
+            cafe_id, group, session_id, (participant or {}).get("name"), action="deal_removed"
+        )
+        return self._attach_group_meta(cart, group)
 
     async def _recalculate_and_save(self, cart: Cart) -> None:
         subtotal = sum(i.line_total_paise for i in cart.items)
@@ -192,4 +346,8 @@ class CartService:
         await self._save(cart)
 
     async def _save(self, cart: Cart) -> None:
-        await self.cart_repo.save_cart(cart.cafe_id, cart.session_id, cart.model_dump(exclude={"removed"}))
+        await self.cart_repo.save_cart(
+            cart.cafe_id,
+            cart.session_id,
+            cart.model_dump(exclude={"removed", "group_id", "locked"}),
+        )

@@ -206,9 +206,11 @@ def public_order_payload(
                 "variantId": i.get("variant_id"), "variantName": i.get("variant_name"),
                 "addOnIds": [str(a.get("id")) for a in i.get("selected_add_ons") or [] if isinstance(a, dict) and a.get("id")],
                 "note": i.get("special_instructions") or None,
+                **({"addedByName": i.get("added_by_name")} if i.get("added_by_name") else {}),
             }
             for i in order.get("items", [])
         ],
+        **({"groupOrder": order.get("group_order")} if order.get("group_order") else {}),
         "createdAt": order.get("created_at"),
         "updatedAt": order.get("updated_at"),
         "cafeName": cafe_name,
@@ -261,6 +263,8 @@ async def create_order(
         )
     except OrderingUnavailableError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
@@ -573,14 +577,29 @@ async def create_public_table_order(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    # With a table session the order is the session's own cart (shared with the AI waiter); without one, the
-    # browser lists the dishes. Either way every line is priced again from the menu.
+    # With a table session the order is the session's own cart (or shared group cart when in a group);
+    # without one, the browser lists the dishes. Either way every line is priced again from the menu.
+    from app.modules.group_orders import service as group_service
+
     cart: Optional[Cart] = None
+    active_group: Optional[Dict[str, Any]] = None
+    effective_cart_id: Optional[str] = None
     if session:
         if session.cafe_id != cafe_id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This table session belongs to another restaurant. Please rescan the QR code.")
         table = await db.tables.find_one({"cafe_id": cafe_id, "number": str(session.table_number)})
-        cart_doc = await CartRepository(db).get_cart(cafe_id, session.session_id)
+        active_group = await group_service.find_active_group_for_session(db, cafe_id, session.session_id)
+        if active_group and active_group["host_session_id"] != session.session_id:
+            host_name = next(
+                (p["name"] for p in active_group.get("participants") or [] if p["session_id"] == active_group["host_session_id"]),
+                "the host",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Only {host_name} (the host) can place the group order.",
+            )
+        effective_cart_id = active_group["cart_session_id"] if active_group else session.session_id
+        cart_doc = await CartRepository(db).get_cart(cafe_id, effective_cart_id)
         cart = Cart(**cart_doc) if cart_doc else None
         if not cart or not cart.items:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your cart is empty.")
@@ -676,6 +695,13 @@ async def create_public_table_order(
         "created_at": now,
         "updated_at": now,
     }
+    if active_group:
+        order_doc["group_order"] = {
+            "group_id": active_group["group_id"],
+            "code": active_group["code"],
+            "participant_count": len(active_group.get("participants") or []),
+            "participants": [p["name"] for p in active_group.get("participants") or []],
+        }
     # Fixed when ordered (from its dishes), so the guest's countdown never jumps around.
     order_doc["prep_estimate"] = await order_estimate(db, order_doc, await cafe_prep_estimate(db, cafe_id))
     try:
@@ -692,7 +718,7 @@ async def create_public_table_order(
         raise
 
     if session:
-        await CartRepository(db).clear_cart(cafe_id, session.session_id)
+        await CartRepository(db).clear_cart(cafe_id, effective_cart_id or session.session_id)
         if cart.ai_assisted:
             await _record_ai_conversion(db, session.session_id, str(order_id), order_doc["total_paise"])
 
@@ -736,6 +762,8 @@ async def create_public_table_order(
         except ValueError as e:
             # The diner can retry the payment from Your Orders (or, on pay after, pay at the counter).
             payload["gatewayError"] = str(e)
+    if active_group:
+        await group_service.on_group_order_placed(db, cafe_id, active_group, payload, guest)
     return payload
 
 
