@@ -15,8 +15,9 @@ const APPS = [
 /**
  * Pay an unpaid UPI order: open a UPI app with the payee, amount and order number filled in, or copy the UPI ID,
  * then send the payment reference (UTR) so the staff can confirm it. `order.upi` comes from the server.
+ * `sendReference(utr)` replaces the default (one order's payment), e.g. to pay a whole table's bill at once.
  */
-export function UpiPay({ order, onSubmitted }) {
+export function UpiPay({ order, onSubmitted, sendReference }) {
   const [utr, setUtr] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -39,8 +40,8 @@ export function UpiPay({ order, onSubmitted }) {
     setBusy(true);
     setError('');
     try {
-      const orders = await userApiService.submitPayment(order, reference);
-      onSubmitted?.(orders);
+      const result = sendReference ? await sendReference(reference) : await userApiService.submitPayment(order, reference);
+      onSubmitted?.(result);
     } catch (err) {
       setError(err.message || 'The reference could not be sent. Please try again.');
     } finally {

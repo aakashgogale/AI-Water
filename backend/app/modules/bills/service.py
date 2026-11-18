@@ -51,7 +51,27 @@ class BillService(TenantRepository):
         if not cafe:
             raise ValueError("Cafe not found")
 
-        bill_number = await self._get_next_bill_number(cafe_id)
+        bill_doc = self._bill_doc(cafe, order, order_id, await self._get_next_bill_number(cafe_id))
+        bill_id = await self.insert_one(cafe_id, bill_doc)
+        bill_doc["_id"] = bill_id
+        return bill_doc
+
+    async def refresh_bill(self, cafe_id: str, order_id: str) -> None:
+        """After an order changed (a dish taken off), a bill already made shows the new items and total, same number."""
+        existing = await self.find_one(cafe_id, {"order_id": order_id})
+        if not existing:
+            return
+        order = await self.order_repo.get_by_id(cafe_id, order_id)
+        cafe = await self.cafe_repo.get_by_id(cafe_id)
+        if not order or not cafe:
+            return
+        fresh = self._bill_doc(cafe, order, order_id, existing["bill_number"])
+        fresh.pop("created_at", None)
+        fresh["updated_at"] = datetime.now(timezone.utc)
+        await self.collection.update_one({"_id": existing["_id"]}, {"$set": fresh})
+
+    def _bill_doc(self, cafe: Dict[str, Any], order: Dict[str, Any], order_id: str, bill_number: str) -> Dict[str, Any]:
+        cafe_id = str(cafe["_id"])
         tax_config = cafe.get("tax_config") or {}
         subtotal = int(order.get("subtotal_paise") or 0)
         discount = int(order.get("discount_paise") or 0)
@@ -98,9 +118,6 @@ class BillService(TenantRepository):
             "gstin": tax_config.get("gstin"),
             "created_at": now,
         }
-
-        bill_id = await self.insert_one(cafe_id, bill_doc)
-        bill_doc["_id"] = bill_id
         return bill_doc
 
 

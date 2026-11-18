@@ -1,11 +1,21 @@
 'use client';
 
 import * as React from 'react';
-import { Banknote, Check, ChefHat, Copy, CreditCard, ExternalLink, Printer, Smartphone } from 'lucide-react';
+import { Banknote, Check, ChefHat, Copy, CreditCard, ExternalLink, Minus, PackageX, Plus, Printer, Smartphone, Undo2 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
-import { useKotPrinting, useMarkPaid, useOrder, usePrintJobs, useReprintKot, useTransitionOrder, useVerifyPayment } from '../api/hooks';
+import {
+  useCompleteRefund,
+  useKotPrinting,
+  useMarkPaid,
+  useMarkUnavailable,
+  useOrder,
+  usePrintJobs,
+  useReprintKot,
+  useTransitionOrder,
+  useVerifyPayment,
+} from '../api/hooks';
 import { WhatsAppBillButton } from './WhatsAppBillButton';
 import { OrderNote, usePrintKot } from './OrderCard';
 import {
@@ -18,7 +28,7 @@ import {
   orderNo,
   orderPlace,
 } from '../lib/order-flow';
-import { Button, Drawer, IconButton, OrderStatusBadge, PaymentStatusBadge, Skeleton, TextField } from './ui';
+import { Button, Drawer, IconButton, OrderStatusBadge, PaymentStatusBadge, Segmented, Skeleton, TextField } from './ui';
 import { PrintBillButton } from './PrintBillButton';
 
 export function OrderDetailDrawer({ orderId, onClose }) {
@@ -180,6 +190,25 @@ function OrderBody({ order }) {
             );
           })}
         </ul>
+        {(order.unavailable_items ?? []).length > 0 && (
+          <div className="mt-2.5 rounded-lg border border-dashed border-tone-red-line px-3 py-2.5">
+            <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-tone-red-fg">
+              <PackageX className="size-3.5" /> Not available, taken off
+            </p>
+            <ul className="space-y-1">
+              {order.unavailable_items.map((u, i) => (
+                <li key={i} className="flex justify-between gap-3 text-[13px]">
+                  <span className="min-w-0 text-text-muted">
+                    <span className="mr-1.5 tabular-nums">{u.quantity}×</span>
+                    <span className="line-through">{u.name}</span>
+                    {u.reason && <span className="text-text-subtle"> · {u.reason}</span>}
+                  </span>
+                  <span className="shrink-0 tabular-nums text-text-muted line-through">{formatCurrency(u.amount_paise ?? 0)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Section>
 
       <section className="space-y-1.5 rounded-lg bg-surface-alt/60 px-3 py-3 text-[13px]">
@@ -215,6 +244,7 @@ function OrderBody({ order }) {
         ) : (
           <p className="text-[13px] text-text-muted">No payment recorded yet.</p>
         )}
+        <Refunds order={order} />
       </Section>
 
       <Section title="Guest">
@@ -232,7 +262,7 @@ function OrderBody({ order }) {
             <li key={i} className="relative">
               <span className="absolute -left-5 top-1.5 size-[7px] rounded-full border border-surface bg-text-subtle" />
               <p className="text-[13px] text-text first-letter:uppercase">
-                {h.status.replace(/^(order|payment):/, '').replace(/_/g, ' ')}
+                {h.status === 'items:unavailable' ? 'dish not available' : h.status.replace(/^(order|payment|items):/, '').replace(/_/g, ' ')}
               </p>
               <p className="text-xs text-text-muted">
                 {formatTimeIST(h.timestamp)} · {h.actor_name || h.actor_type}
@@ -260,8 +290,15 @@ function OrderActions({ order, onDone }) {
   const markPaid = useMarkPaid();
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState('');
+  const [pickUnavailable, setPickUnavailable] = React.useState(false);
 
   const next = NEXT_STEP[order.order_status];
+  // A UPI payment waiting for the staff's check has to be settled before the order's total can change.
+  const canTakeOff = CANCELLABLE.includes(order.order_status) && order.payment_status !== 'submitted';
+
+  if (pickUnavailable) {
+    return <UnavailableForm order={order} onClose={() => setPickUnavailable(false)} />;
+  }
   const canCollect = !isPaid(order) && !['cancelled', 'expired'].includes(order.order_status);
   const canPrint = !['awaiting_payment', 'cancelled', 'expired'].includes(order.order_status);
   const inKitchen = ['new', 'preparing', 'ready'].includes(order.order_status);
@@ -323,6 +360,11 @@ function OrderActions({ order, onDone }) {
             Cancel order
           </Button>
         )}
+        {canTakeOff && (
+          <Button variant="ghost" onClick={() => setPickUnavailable(true)}>
+            <PackageX /> Item not available
+          </Button>
+        )}
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           <KotButton order={order} inKitchen={inKitchen} onBrowserPrint={() => kot(order)} />
           {canPrint && <WhatsAppBillButton orderId={order.id} size="md" />}
@@ -347,6 +389,165 @@ function OrderActions({ order, onDone }) {
 }
 
 export default OrderDetailDrawer;
+
+const SOLD_OUT_OPTIONS = [
+  { value: 'today', label: 'Sold out today' },
+  { value: 'until_back', label: 'Sold out until I switch it on' },
+  { value: 'keep', label: 'Keep on menu' },
+];
+const REFUND_HOW = { cash: 'cash', manual_upi: 'UPI', card: 'card', online: 'online' };
+
+const unitOf = (item) => item.unit_price_paise ?? Math.round((item.line_total_paise ?? 0) / Math.max(item.quantity ?? 1, 1));
+
+/** The order's new total if these portions come off (same rule as the server: original rates, discount in proportion). */
+function previewTotal(order, picks) {
+  const items = order.items ?? [];
+  const sub = order.subtotal_paise ?? 0;
+  const disc = order.discount_paise ?? 0;
+  const taxable = Math.max(0, sub - disc);
+  const newSub = items.reduce((s, it, i) => s + unitOf(it) * ((it.quantity ?? 1) - (picks[i] ?? 0)), 0);
+  const scale = (part, n, o) => (o ? Math.round((part * n) / o) : 0);
+  const newDisc = Math.min(newSub, scale(disc, newSub, sub));
+  const newTaxable = Math.max(0, newSub - newDisc);
+  return newTaxable + scale(order.tax_paise ?? 0, newTaxable, taxable) + scale(order.service_charge_paise ?? 0, newTaxable, taxable);
+}
+
+/**
+ * "Item not available": pick the portions the kitchen can't make. They come off the order, the guest gets back
+ * what they paid for them (online straight to their account; cash / UPI / card noted for you to hand back), the
+ * guest is told on their phone, and the dish can be switched off on the menu at the same time.
+ */
+function UnavailableForm({ order, onClose }) {
+  const markUnavailable = useMarkUnavailable();
+  const items = order.items ?? [];
+  const [picks, setPicks] = React.useState({});
+  const [reason, setReason] = React.useState('');
+  const [soldOut, setSoldOut] = React.useState('today');
+
+  const set = (i, n) => setPicks((p) => ({ ...p, [i]: Math.max(0, Math.min(items[i].quantity ?? 1, n)) }));
+  const chosen = Object.entries(picks).filter(([, n]) => n > 0);
+  const portions = chosen.reduce((s, [, n]) => s + n, 0);
+  const allOff = items.length > 0 && items.every((it, i) => (picks[i] ?? 0) >= (it.quantity ?? 1));
+  const total = order.total_paise ?? 0;
+  const newTotal = allOff ? 0 : previewTotal(order, picks);
+  const paid = isPaid(order);
+  const back = total - newTotal;
+  const how = order.payment_method === 'online' ? 'back to their account, automatically' : `by ${REFUND_HOW[order.payment_method] ?? 'hand'} (you hand it back)`;
+
+  const submit = () =>
+    markUnavailable.mutate(
+      {
+        orderId: order.id,
+        lines: chosen.map(([i, n]) => ({ index: Number(i), quantity: n })),
+        reason: reason.trim(),
+        soldOut: soldOut === 'keep' ? null : soldOut,
+      },
+      { onSuccess: onClose }
+    );
+
+  return (
+    <div className="w-full space-y-3">
+      <div>
+        <p className="text-sm font-semibold text-text">Which dishes can't the kitchen make?</p>
+        <p className="text-xs text-text-muted">They come off the order and the guest is told on their phone.</p>
+      </div>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {items.map((item, i) => {
+          const n = picks[i] ?? 0;
+          const qty = item.quantity ?? 1;
+          return (
+            <li key={`${item.item_id}-${i}`} className={cn('flex items-center justify-between gap-3 px-3 py-2', n > 0 && 'bg-tone-red-soft/50')}>
+              <span className="min-w-0 text-[13px] text-text">
+                <span className="mr-1.5 tabular-nums text-text-muted">{qty}×</span>
+                {item.name}
+                {item.variant_name && <span className="text-text-subtle"> · {item.variant_name}</span>}
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                <IconButton label={`One less ${item.name} off`} onClick={() => set(i, n - 1)} disabled={n === 0}>
+                  <Minus />
+                </IconButton>
+                <span className="w-12 text-center text-xs tabular-nums text-text">
+                  {n} of {qty}
+                </span>
+                <IconButton label={`One more ${item.name} off`} onClick={() => set(i, n + 1)} disabled={n >= qty}>
+                  <Plus />
+                </IconButton>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <TextField
+        label="Reason (the guest sees it)"
+        placeholder="e.g. Paneer finished for today"
+        value={reason}
+        maxLength={120}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-text-muted">On the menu</p>
+        <Segmented label="On the menu" size="sm" value={soldOut} onChange={setSoldOut} options={SOLD_OUT_OPTIONS} className="flex-wrap" />
+      </div>
+      {portions > 0 && (
+        <p className={cn('rounded-lg px-3 py-2 text-[13px]', allOff ? 'bg-tone-red-soft text-tone-red-fg' : 'bg-surface-alt text-text')}>
+          {allOff ? 'Nothing left to make: the order will be cancelled. ' : `New total about ${formatCurrency(newTotal)}. `}
+          {paid && back > 0 ? `About ${formatCurrency(back)} goes back to the guest ${how}.` : !paid ? 'Nothing was paid yet, so there is no refund.' : ''}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          Back
+        </Button>
+        <Button variant="danger" disabled={portions === 0} loading={markUnavailable.isPending} onClick={submit}>
+          {allOff ? 'Cancel order and tell guest' : `Take ${portions} off and tell guest`}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Money going back to the guest for dishes taken off, and what is left to do about it. */
+function Refunds({ order }) {
+  const complete = useCompleteRefund();
+  const refunds = order.refunds ?? [];
+  if (!refunds.length) return null;
+  const label = {
+    due: 'To hand back',
+    processing: 'Sending',
+    pending: 'On its way (Razorpay)',
+    processed: 'Refunded (Razorpay)',
+    done: 'Handed back',
+    failed: 'Refund failed',
+  };
+  return (
+    <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+      {refunds.map((r) => (
+        <li key={r.refund_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-[13px]">
+          <span className="flex min-w-0 items-center gap-2 text-text">
+            <Undo2 className="size-3.5 shrink-0 text-text-muted" />
+            Refund {formatCurrency(r.amount_paise)} · {REFUND_HOW[r.method] ?? r.method}
+          </span>
+          <span className="flex items-center gap-2">
+            <span className={cn('text-xs', r.status === 'failed' ? 'text-tone-red-fg' : r.status === 'due' ? 'text-tone-amber-fg' : 'text-text-muted')}>
+              {label[r.status] ?? r.status}
+            </span>
+            {(r.status === 'due' || r.status === 'failed') && (
+              <Button
+                size="sm"
+                variant={r.status === 'failed' ? 'primary' : 'secondary'}
+                loading={complete.isPending && complete.variables?.refundId === r.refund_id}
+                onClick={() => complete.mutate({ orderId: order.id, refundId: r.refund_id })}
+              >
+                {r.status === 'failed' ? 'Retry refund' : 'Mark refunded'}
+              </Button>
+            )}
+          </span>
+          {(r.error || r.note) && <p className="w-full text-xs text-text-subtle">{r.error || r.note}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const KOT_STATUSES = ['new', 'preparing', 'ready', 'served'];
 

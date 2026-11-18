@@ -300,6 +300,37 @@ export function describeDeal(deal) {
     .join(' · ');
 }
 
+const fromPaise = (paise) => Math.round(Number(paise) || 0) / 100;
+
+/** The table's running bill from the server, in rupees. */
+function mapTableBill(b) {
+  return {
+    tableNumber: b.table_number,
+    rounds: (b.rounds || []).map((r) => ({
+      orderNo: r.order_no,
+      placedAt: r.placed_at,
+      orderStatus: r.order_status,
+      paid: Boolean(r.paid),
+      confirmingPayment: Boolean(r.confirming_payment),
+      mine: Boolean(r.mine),
+      total: fromPaise(r.total_paise),
+      items: (r.items || []).map((i) => ({ name: i.name, variant: i.variant_name, quantity: i.quantity, total: fromPaise(i.line_total_paise) })),
+    })),
+    subtotal: fromPaise(b.subtotal_paise),
+    discount: fromPaise(b.discount_paise),
+    taxesAndCharges: fromPaise((b.tax_paise || 0) + (b.service_charge_paise || 0)),
+    total: fromPaise(b.total_paise),
+    paid: fromPaise(b.paid_paise),
+    confirming: fromPaise(b.confirming_paise),
+    toPay: fromPaise(b.to_pay_paise),
+    notServed: b.not_served || 0,
+    billRequested: Boolean(b.bill_requested),
+    billAcknowledged: Boolean(b.bill_acknowledged),
+    upiReference: b.reported_payment?.method === 'upi' ? b.reported_payment.utr || null : null,
+    upi: b.upi || null,
+  };
+}
+
 /** Diet/allergy choices (everything except the Veg-only menu filter) as a note for the kitchen. */
 export function buildDietNote(prefIds = []) {
   const labels = DIETARY_PREFERENCES.filter((p) => p.id !== 'veg_only' && prefIds.includes(p.id)).map((p) => p.label);
@@ -314,14 +345,14 @@ const UPI_APPS = {
   any: () => 'upi://pay',
 };
 
-/** Link that opens a UPI app to pay this order: payee, amount and the order number as the note. */
+/** Link that opens a UPI app to pay this order: payee, amount and the order number (or `upiNote`) as the note. */
 export function upiPayLink(app, order) {
   const params = {
     pa: order.upi.payee,
     pn: order.upi.name,
     am: Number(order.totalAmount || 0).toFixed(2),
     cu: 'INR',
-    tn: `Order ${order.orderId}`,
+    tn: order.upiNote || `Order ${order.orderId}`,
   };
   const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
   return `${(UPI_APPS[app] || UPI_APPS.any)()}?${query}`;
@@ -461,6 +492,12 @@ function writeHistory(list) {
 
 function applyTracking(order, live) {
   const hasItems = Array.isArray(order.items) && order.items.length > 0;
+  // Staff took dishes off (not available): the server's lines are the truth, keeping what the phone knew about each.
+  const changed = (live.unavailableItems || []).length > 0;
+  const liveItems = (live.items || []).map((i, idx) => {
+    const local = (order.items || []).find((o) => o.itemId === i.itemId || o.id === i.itemId || o.name === i.name);
+    return { ...(local || {}), id: local?.id ?? `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price };
+  });
   return {
     ...order,
     status: live.status,
@@ -480,9 +517,10 @@ function applyTracking(order, live) {
     estimateSource: live.estimateSource ?? order.estimateSource ?? null,
     ordersAhead: live.ordersAhead ?? 0,
     tableNumber: live.tableNumber ?? order.tableNumber,
-    items: hasItems
-      ? order.items
-      : (live.items || []).map((i, idx) => ({ id: `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price })),
+    items: hasItems && !changed ? order.items : liveItems,
+    // Dishes the kitchen couldn't make, and the money coming back for them ({amount, method, state}).
+    unavailableItems: live.unavailableItems ?? [],
+    refund: live.refund ?? null,
   };
 }
 
@@ -916,6 +954,17 @@ export const userApiService = {
       `Full bill: ${this.billShareUrl(order)}`,
     ];
     return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+  },
+
+  /** One running bill for this table visit: every round from every phone, what is paid and what is left. */
+  async getTableBill() {
+    return mapTableBill(await request('/v1/public/table-bill', { session: true }));
+  },
+
+  /** "Ask for the bill": staff get the table's total and how the guest will pay (with the UPI reference once paid). */
+  async requestTableBill({ method = 'counter', utr } = {}) {
+    const body = { method, ...(utr ? { utr } : {}) };
+    return mapTableBill(await request('/v1/public/table-bill/request', { method: 'POST', session: true, body }));
   },
 
   async callStaff({ cafeSlug, tableNumber, reason, notes } = {}) {
