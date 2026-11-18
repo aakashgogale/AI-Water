@@ -12,6 +12,7 @@ const pages = {
   menu: () => import('../pages/MenuCategoriesPage'),
   cart: () => import('../pages/CartPage'),
   orders: () => import('../pages/OrdersPage'),
+  bill: () => import('../pages/TableBillPage'),
   profile: () => import('../pages/ProfilePage'),
   aiWaiter: () => import('../pages/AiWaiterPage'),
 };
@@ -21,6 +22,7 @@ const MenuHomePage = lazy(pages.home);
 const MenuCategoriesPage = lazy(pages.menu);
 const CartPage = lazy(pages.cart);
 const OrdersPage = lazy(pages.orders);
+const TableBillPage = lazy(pages.bill);
 const ProfilePage = lazy(pages.profile);
 const AiWaiterPage = lazy(pages.aiWaiter);
 const StorefrontPreviewPage = lazy(() => import('../pages/StorefrontPreviewPage'));
@@ -104,6 +106,7 @@ export const userRoutes = (
       <Route path="menu" element={<MenuCategoriesPage />} />
       <Route path="cart" element={<CartPage />} />
       <Route path="orders" element={<OrdersPage />} />
+      <Route path="bill" element={<TableBillPage />} />
       <Route path="ai-waiter" element={<AiWaiterPage />} />
       <Route path="profile" element={<ProfilePage />} />
     </Route>

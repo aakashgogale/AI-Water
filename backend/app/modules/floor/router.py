@@ -5,15 +5,17 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.database import get_database
-from app.modules.auth_tenancy.dependencies import require_roles
-from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
+from app.modules.auth_tenancy.dependencies import get_customer_session, require_roles
+from app.modules.auth_tenancy.models import CustomerSessionInfo, StaffUserResponse, UserRole
 from app.modules.bills.share import build_bill_share
 from app.modules.cafes.repository import CafeRepository
 from app.modules.floor import service
 from app.modules.platform.service import audit
 from app.modules.realtime.event_bus import EventBus
+from app.ratelimit import public_write_rate_limit
 
 router = APIRouter(prefix="/v1/floor", tags=["Floor"])
+public_router = APIRouter(prefix="/v1/public", tags=["Table bill"])
 STAFF = require_roles(UserRole.OWNER, UserRole.STAFF)
 
 
@@ -102,3 +104,33 @@ async def clear(number: str, current_user: StaffUserResponse = Depends(STAFF), d
         })
     await audit(db, current_user, "table.cleared", "table", number, {"orders": len(result["closed"])})
     return {"orders_closed": len(result["closed"]), "calls_resolved": result["calls_resolved"]}
+
+
+# ----------------------------------------------------------------------------- guests: one running bill per visit
+
+async def _session_cafe(db, session: CustomerSessionInfo):
+    cafe = await CafeRepository(db).get_by_id(session.cafe_id)
+    if not cafe:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Restaurant not found")
+    return cafe
+
+
+class GuestBillRequest(BaseModel):
+    method: Literal["counter", "cash", "card", "upi"] = "counter"
+    utr: Optional[str] = Field(default=None, max_length=30)
+
+
+@public_router.get("/table-bill")
+async def get_guest_table_bill(session: CustomerSessionInfo = Depends(get_customer_session), db=Depends(get_database)):
+    """Everything ordered at the guest's table this visit, from every phone, as one bill: paid, and left to pay."""
+    return await service.guest_table_bill(db, await _session_cafe(db, session), session)
+
+
+@public_router.post("/table-bill/request", dependencies=[Depends(public_write_rate_limit)])
+async def request_guest_table_bill(
+    data: GuestBillRequest,
+    session: CustomerSessionInfo = Depends(get_customer_session),
+    db=Depends(get_database),
+):
+    """'Ask for the bill': staff get the table's total and how the guest will pay (with the UPI reference if paid)."""
+    return await service.request_table_bill(db, await _session_cafe(db, session), session, data.method, data.utr)

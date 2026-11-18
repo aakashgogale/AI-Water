@@ -15,7 +15,8 @@ const REQUESTS = [
   { reason: 'help', title: 'Call waiter', hint: 'Someone comes to your table', Icon: Bell },
   { reason: 'water', title: 'Water', hint: 'Regular or chilled', Icon: Droplets },
   { reason: 'cutlery', title: 'Cutlery', hint: 'Plates, spoons, napkins', Icon: Utensils },
-  { reason: 'bill', title: 'Ask for the bill', hint: 'Ready to settle up', Icon: Receipt },
+  // Opens the table's running bill (every order from the table, paid once) instead of only pinging the staff.
+  { reason: 'bill', title: 'Ask for the bill', hint: 'See the table total and pay once', Icon: Receipt, page: '/user/bill' },
 ];
 
 const card = 'rounded-2xl bg-white shadow-[0_1px_3px_rgba(0,0,0,0.06)]';
@@ -165,7 +166,8 @@ export function ProfilePage() {
           />
 
           <SectionTitle>Need something?</SectionTitle>
-          {REQUESTS.map(({ reason, title, hint, Icon }) => {
+          {REQUESTS.map(({ reason, title, hint, Icon, page }) => {
+            if (page) return <Row key={reason} Icon={Icon} label={title} hint={hint} onClick={() => navigate(page)} />;
             const sent = sentAt[reason] && Date.now() - sentAt[reason] < RESEND_AFTER_MS;
             return (
               <Row

@@ -167,6 +167,22 @@ export function OrdersPage() {
             </div>
           ) : (
             <div className="space-y-4">
+              {orders.some((o) => !['cancelled', 'expired'].includes(o.orderStatus)) && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/user/bill')}
+                  className="w-full flex items-center gap-3 rounded-2xl bg-zinc-900 p-4 text-left text-white active:scale-[0.99] transition cursor-pointer"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10">
+                    <Receipt className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold">Table bill</span>
+                    <span className="block text-xs text-white/70">All orders from your table in one bill. Pay once at the end.</span>
+                  </span>
+                  <ArrowRight className="h-5 w-5 shrink-0 text-white/70" />
+                </button>
+              )}
               {orders.map((ord) => {
                 const view = STATUS_VIEW[ord.orderStatus] || { label: ord.status || 'Received', tone: 'amber', Icon: Clock };
                 const StatusIcon = view.Icon;

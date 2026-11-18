@@ -78,7 +78,7 @@ BASE_TOOLS: List[Dict[str, Any]] = [
         {"reason": {"type": "string", "description": "Short reason, e.g. \"needs water\""}},
         ["reason"],
     ),
-    _fn("request_bill", "Tell the staff the table would like the bill.", {}),
+    _fn("request_bill", "Tell the staff the table would like the bill. Returns the amount left to pay for the whole table.", {}),
     _fn(
         "request_order_change",
         "An order already sent to the kitchen cannot be edited here. This asks the staff to change or cancel it.",
@@ -326,9 +326,26 @@ class AIWaiterToolExecutor:
         return ToolOutcome(result)
 
     async def _tool_request_bill(self, args: Dict[str, Any]) -> ToolOutcome:
-        result = await self._raise("bill", "Bill requested through the AI waiter")
-        result["message"] = "The staff know the table would like the bill."
-        return ToolOutcome(result)
+        # The same running bill as "Ask for the bill" in the app: one call for the table, never a second ring.
+        from types import SimpleNamespace
+        from fastapi import HTTPException
+        from app.modules.floor.service import request_table_bill
+
+        cafe = await CafeRepository(self.db).get_by_id(self.cafe_id)
+        if not cafe:
+            raise LookupError("Restaurant not found.")
+        session = SimpleNamespace(session_id=self.session_id, table_number=self.table_number)
+        try:
+            bill = await request_table_bill(self.db, cafe, session)
+        except HTTPException as exc:
+            return ToolOutcome({"status": "not_sent", "message": exc.detail})
+        unpaid = [r for r in bill["rounds"] if not r["paid"]]
+        return ToolOutcome({
+            "status": "sent",
+            "to_pay": _rupees(bill["to_pay_paise"]),
+            "orders": len(unpaid),
+            "message": "The staff know the table would like the bill. The guest can see the whole bill on the Bill page.",
+        })
 
     async def _tool_request_order_change(self, args: Dict[str, Any]) -> ToolOutcome:
         order_no = str(args.get("order_no") or "").strip().upper()
