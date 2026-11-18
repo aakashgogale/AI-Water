@@ -198,8 +198,15 @@ def public_order_payload(
         "discount": round(order.get("discount_paise", 0) / 100, 2),
         "dealCode": order.get("applied_deal_code"),
         "tableNumber": order.get("table_number"),
+        # Size, extras and the kitchen note too, so "Order again" puts back exactly what was eaten.
         "items": [
-            {"itemId": i.get("item_id"), "name": i.get("name"), "quantity": i.get("quantity"), "price": round(i.get("unit_price_paise", 0) / 100, 2)}
+            {
+                "itemId": i.get("item_id"), "name": i.get("name"), "quantity": i.get("quantity"),
+                "price": round(i.get("unit_price_paise", 0) / 100, 2),
+                "variantId": i.get("variant_id"), "variantName": i.get("variant_name"),
+                "addOnIds": [str(a.get("id")) for a in i.get("selected_add_ons") or [] if isinstance(a, dict) and a.get("id")],
+                "note": i.get("special_instructions") or None,
+            }
             for i in order.get("items", [])
         ],
         "createdAt": order.get("created_at"),

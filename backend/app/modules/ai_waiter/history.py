@@ -54,7 +54,7 @@ def for_model(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 def for_display(entries: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     """What the diner sees: their messages and the waiter's words, without tool traffic."""
     return [
-        {"role": e["role"], "content": e["content"]}
+        {"role": e["role"], "content": e["content"], **({"dishes": e["dishes"]} if e.get("dishes") else {})}
         for e in entries
         if e.get("role") in ("user", "assistant") and (e.get("content") or "").strip()
     ]

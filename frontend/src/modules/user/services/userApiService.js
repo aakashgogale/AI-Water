@@ -490,13 +490,27 @@ function writeHistory(list) {
   storage.set(SHARED_STORAGE_KEYS.ORDER_HISTORY, list.slice(0, HISTORY_LIMIT));
 }
 
+/** One line of a placed order on the phone: the dish, its size, extras and kitchen note (so it can be ordered again). */
+function orderLine(i) {
+  return {
+    itemId: i.itemId,
+    name: i.name,
+    quantity: i.quantity,
+    price: i.price,
+    variantId: i.variantId || null,
+    variantName: i.variantName || null,
+    addOnIds: i.addOnIds || [],
+    note: i.note || '',
+  };
+}
+
 function applyTracking(order, live) {
   const hasItems = Array.isArray(order.items) && order.items.length > 0;
   // Staff took dishes off (not available): the server's lines are the truth, keeping what the phone knew about each.
   const changed = (live.unavailableItems || []).length > 0;
   const liveItems = (live.items || []).map((i, idx) => {
     const local = (order.items || []).find((o) => o.itemId === i.itemId || o.id === i.itemId || o.name === i.name);
-    return { ...(local || {}), id: local?.id ?? `${order.id}-${idx}`, name: i.name, quantity: i.quantity, price: i.price };
+    return { ...(local || {}), id: local?.id ?? `${order.id}-${idx}`, ...orderLine(i) };
   });
   return {
     ...order,
@@ -696,7 +710,7 @@ export const userApiService = {
       estimateSource: data.estimateSource ?? null,
       ordersAhead: data.ordersAhead ?? 0,
       // itemId: the dish, so "You ordered this before" suggestions can find it again.
-      items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, itemId: i.itemId, name: i.name, quantity: i.quantity, price: i.price })),
+      items: (data.items || []).map((i, idx) => ({ id: `${data.id}-${idx}`, ...orderLine(i) })),
     };
     writeHistory([{ ...order, gateway: undefined }, ...readHistory()]);
     return order;
@@ -862,7 +876,7 @@ export const userApiService = {
   /** The conversation so far, kept on the server for the table session. */
   async getChatHistory() {
     const data = await request('/v1/chat/history', { session: true });
-    return (data.messages || []).map((m, i) => ({ id: `h-${i}`, role: m.role, content: m.content }));
+    return (data.messages || []).map((m, i) => ({ id: `h-${i}`, role: m.role, content: m.content, dishes: m.dishes || [] }));
   },
   async clearChatHistory() {
     await request('/v1/chat/history', { method: 'DELETE', session: true });
@@ -903,6 +917,7 @@ export const userApiService = {
           case 'tool.status': handlers.onTool?.(payload.label || ''); break;
           case 'ui.cart': handlers.onCart?.(payload); break;
           case 'ui.checkout': handlers.onCheckout?.(payload); break;
+          case 'ui.dishes': handlers.onDishes?.(payload.items || []); break;
           case 'message.end': handlers.onEnd?.(payload); break;
           case 'error': handlers.onError?.(payload.error || 'The assistant ran into a problem.'); break;
           default: break;

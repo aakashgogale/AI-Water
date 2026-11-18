@@ -43,8 +43,9 @@ const toggle = (list, value) => (list.includes(value) ? list.filter((v) => v !==
  * "How was your meal?" on a served order. Low ratings go privately to the restaurant (optionally calling the
  * manager to the table); happy guests are then offered the restaurant's Google review page.
  */
-export function FeedbackCard({ order, onRated }) {
-  const [rating, setRating] = useState(0);
+export function FeedbackCard({ order, onRated, initialRating = 0 }) {
+  // Stars tapped on the "How was your meal?" prompt arrive already chosen.
+  const [rating, setRating] = useState(() => Math.min(5, Math.max(0, Number(initialRating) || 0)));
   const [hover, setHover] = useState(0);
   const [tags, setTags] = useState([]);
   const [dishes, setDishes] = useState([]);
