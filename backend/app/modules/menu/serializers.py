@@ -27,6 +27,11 @@ def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     item.setdefault("description", "")
     item.setdefault("is_available", True)
     item.setdefault("is_promoted", False)
+    item.setdefault("spice_level", None)
+    item["is_chefs_special"] = bool(item.get("is_chefs_special"))
+    item["is_new"] = bool(item.get("is_new"))
+    raw_cal = item.get("calories")
+    item["calories"] = int(raw_cal) if isinstance(raw_cal, (int, float)) and not isinstance(raw_cal, bool) and raw_cal >= 0 else None
     item.setdefault("status", "published")
     item["special_note"] = item.get("special_note") or ""
     item["special_today"] = is_special_today(item)
@@ -61,6 +66,10 @@ def normalize_public_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     item["foodType"] = food_type(item)
     item["isVeg"] = item["foodType"] == "veg"
     item["isPopular"] = bool(item.get("is_promoted"))
+    item["spiceLevel"] = item.get("spice_level") or None
+    item["isChefsSpecial"] = bool(item.get("is_chefs_special"))
+    item["isNew"] = bool(item.get("is_new"))
+    item["calories"] = item.get("calories")
     item["isSpecialToday"] = item["special_today"]
     item["specialNote"] = item["special_note"] if item["special_today"] else ""
     item.pop("special_on", None)

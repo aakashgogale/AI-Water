@@ -4,7 +4,7 @@ import { AlertTriangle, Check, Minus, Plus, ShieldCheck, X } from 'lucide-react'
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
-import { FoodMark } from './FoodCard';
+import { FoodMark, SpiceBadge } from './FoodCard';
 import { HeartButton } from './HeartButton';
 
 const NOTE_MAX = 200;
@@ -158,13 +158,33 @@ export function DishSheet({ item, onClose, source }) {
                 <h3 className="text-lg font-black leading-tight tracking-tight text-zinc-950">{item.name}</h3>
                 <HeartButton itemId={item.id} name={item.name} className="ml-auto -mt-0.5 [&_svg]:h-5 [&_svg]:w-5" />
               </div>
-              {item.isSpecialToday && (
-                <p className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">
-                  ★ Today&apos;s special{item.specialNote ? ` · ${item.specialNote}` : ''}
-                </p>
+              {(item.isSpecialToday || item.isChefsSpecial || item.isNew) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {item.isSpecialToday && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">
+                      ★ Today&apos;s special{item.specialNote ? ` · ${item.specialNote}` : ''}
+                    </span>
+                  )}
+                  {item.isChefsSpecial && (
+                    <span className="inline-flex items-center gap-0.5 rounded-md border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-800">
+                      ★ Chef&apos;s special
+                    </span>
+                  )}
+                  {item.isNew && (
+                    <span className="inline-flex items-center rounded-md border border-emerald-200/80 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                      New
+                    </span>
+                  )}
+                </div>
               )}
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-extrabold text-zinc-950">{formatCurrency(size ? size.price : item.price)}</span>
+                <SpiceBadge level={item.spiceLevel} />
+                {item.calories > 0 && (
+                  <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 tabular-nums">
+                    {item.calories} kcal
+                  </span>
+                )}
                 {item.prepTime && <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600">⏱ {item.prepTime}</span>}
                 {item.stockLeft > 0 && <span className="rounded-md bg-rose-50 px-1.5 py-0.5 text-[11px] font-bold text-rose-700">Only {item.stockLeft} left</span>}
               </div>

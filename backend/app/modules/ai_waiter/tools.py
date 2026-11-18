@@ -92,11 +92,13 @@ BASE_TOOLS: List[Dict[str, Any]] = [
 
 SEARCH_TOOL = _fn(
     "search_menu",
-    "Search the menu by words, section or food type. Only for this restaurant's large menu, which is not listed in full.",
+    "Search the menu by words, section, food type, spice level or max calories. Only for this restaurant's large menu, which is not listed in full.",
     {
-        "query": {"type": "string", "description": "Words to look for in dish names and descriptions"},
+        "query": {"type": "string", "description": "Words to look for in dish names, tags and descriptions"},
         "section": {"type": "string", "description": "Menu section name"},
         "food_type": {"type": "string", "enum": ["veg", "egg", "non-veg"]},
+        "spice_level": {"type": "string", "enum": ["mild", "medium", "hot"], "description": "Filter by dish spice level"},
+        "max_calories": {"type": "integer", "description": "Maximum calories (kcal) per serving"},
     },
 )
 
@@ -147,6 +149,72 @@ class ToolOutcome:
     result: Dict[str, Any]
     cart: Optional[Cart] = None  # set when the tool changed the cart: the diner's screens refresh from it
     checkout: bool = False
+
+
+_HINGLISH_SYNONYMS: Dict[str, Set[str]] = {
+    "thanda": {"cold", "iced", "ice", "chilled", "shake", "milkshake", "smoothie", "mojito", "cooler", "lemonade", "frappe", "soda", "cola", "coke", "lassi", "juice", "mocktail", "beverage", "drink"},
+    "thandi": {"cold", "iced", "ice", "chilled", "shake", "mojito", "cooler", "lassi", "juice"},
+    "garam": {"hot", "chai", "tea", "coffee", "latte", "cappuccino", "espresso", "soup", "maggi", "paratha", "samosa"},
+    "meetha": {"dessert", "sweet", "cake", "brownie", "pastry", "waffle", "pancake", "ice", "cream", "gulab", "jamun", "halwa", "kulfi", "chocolate", "tiramisu", "cheesecake"},
+    "mitha": {"dessert", "sweet", "cake", "brownie", "pastry", "waffle", "ice", "cream", "chocolate"},
+    "teekha": {"spicy", "peri", "chilli", "chili", "schezwan", "jalapeno", "masala", "tandoori", "tikka", "pepper", "arrabbiata"},
+    "tikha": {"spicy", "peri", "chilli", "chili", "schezwan", "masala", "tandoori", "tikka"},
+    "chatpata": {"chaat", "bhel", "masala", "spicy", "tangy", "peri", "chilli"},
+    "paani": {"water", "mineral", "bisleri"},
+    "pani": {"water", "mineral", "bisleri"},
+    "chai": {"tea", "chai", "masala", "ginger"},
+    "aloo": {"aloo", "potato", "fries", "wedges", "tikki", "samosa", "paratha"},
+    "anda": {"egg", "omelette", "bhurji"},
+    "murgh": {"chicken", "tikka", "wings"},
+    "chawal": {"rice", "biryani", "pulao", "bowl", "khichdi"},
+    "roti": {"roti", "naan", "paratha", "kulcha", "bread"},
+    "nashta": {"breakfast", "sandwich", "toast", "poha", "idli", "dosa", "paratha", "omelette", "snack"},
+}
+
+
+def _phonetic_fold(word: str) -> str:
+    s = re.sub(r"[^a-z0-9]", "", str(word).lower())
+    if not s:
+        return ""
+    for pat, repl in (
+        (r"ph", "f"), (r"ck", "k"), (r"chh", "ch"), (r"sh", "s"), (r"th", "t"),
+        (r"dh", "d"), (r"bh", "b"), (r"kh", "k"), (r"gh", "g"), (r"zh|z", "j"),
+        (r"w", "v"), (r"q", "k"), (r"x", "ks"), (r"c(?=[eiy])", "s"), (r"c", "k"),
+        (r"ee|ea|ie|ei", "i"), (r"oo|ou|ue", "u"), (r"aa", "a"), (r"ai|ae", "e"),
+        (r"au|aw", "o"), (r"y", "i"), (r"(.)\1+", r"\1"),
+    ):
+        s = re.sub(pat, repl, s)
+    if len(s) > 3 and s.endswith("e"):
+        s = s[:-1]
+    return s
+
+
+def _edit_within_one(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1 or min(la, lb) < 3:
+        return False
+    # Adjacent transposition (e.g. briyani / biryani)
+    if la == lb:
+        diffs = [i for i in range(la) if a[i] != b[i]]
+        if len(diffs) == 1:
+            return True
+        if len(diffs) == 2 and diffs[1] == diffs[0] + 1 and a[diffs[0]] == b[diffs[1]] and a[diffs[1]] == b[diffs[0]]:
+            return True
+        return False
+    short, long_ = (a, b) if la < lb else (b, a)
+    i = j = edits = 0
+    while i < len(short) and j < len(long_):
+        if short[i] == long_[j]:
+            i += 1
+            j += 1
+        else:
+            edits += 1
+            if edits > 1:
+                return False
+            j += 1
+    return True
 
 
 def _words(text: str) -> Set[str]:
@@ -207,6 +275,10 @@ class AIWaiterToolExecutor:
             "sizes": [{"name": v["name"], "price": _rupees(int(v["price_paise"]))} for v in item.get("variants") or []],
             "add_ons": [{"name": a["name"], "price": _rupees(int(a["price_paise"]))} for a in item.get("add_ons") or []],
             "dietary_tags": item.get("dietary_tags") or [],
+            "spice_level": item.get("spice_level") or "not listed",
+            "is_chefs_special": bool(item.get("is_chefs_special")),
+            "is_new": bool(item.get("is_new")),
+            "calories": f"{int(item['calories'])} kcal" if isinstance(item.get("calories"), (int, float)) and not isinstance(item.get("calories"), bool) else "not listed",
             "preparation_time": item.get("preparation_time"),
             "allergens": {
                 "verified": verified,
@@ -222,18 +294,58 @@ class AIWaiterToolExecutor:
         })
 
     async def _tool_search_menu(self, args: Dict[str, Any]) -> ToolOutcome:
-        query, section, kind = _words(args.get("query") or ""), _words(args.get("section") or ""), args.get("food_type")
+        raw_query = str(args.get("query") or "")
+        query, section, kind = _words(raw_query), _words(args.get("section") or ""), args.get("food_type")
+        wanted_spice = str(args.get("spice_level") or "").strip().lower() or None
+        raw_max_cal = args.get("max_calories")
+        max_cal = int(raw_max_cal) if isinstance(raw_max_cal, (int, float)) and not isinstance(raw_max_cal, bool) and raw_max_cal > 0 else None
+        expanded: Set[str] = set()
+        for q in query:
+            expanded.update(_HINGLISH_SYNONYMS.get(q, set()))
+        q_phon = {_phonetic_fold(q) for q in query if len(q) >= 3}
+
         scored = []
         for item in self.menu.items:
             if kind and food_type(item) != kind:
                 continue
             if section and not section & _words(item.get("category", "")):
                 continue
+            item_spice = (item.get("spice_level") or "").strip().lower() or None
+            if wanted_spice and item_spice != wanted_spice:
+                continue
+            item_cal = item.get("calories")
+            if max_cal is not None:
+                if not isinstance(item_cal, (int, float)) or isinstance(item_cal, bool) or item_cal > max_cal:
+                    continue
             score = 0
             if query:
-                score = 3 * len(query & _words(item["name"])) + len(query & _words(f"{item.get('category', '')} {item.get('description', '')}"))
+                name_w = _words(item["name"])
+                meta_w = _words(f"{item.get('category', '')} {item.get('description', '')}")
+                if item_spice:
+                    meta_w.add(item_spice)
+                if item.get("is_chefs_special"):
+                    meta_w.update({"chef", "special"})
+                if item.get("is_new"):
+                    meta_w.update({"new", "naya"})
+                all_w = name_w | meta_w
+                score = 3 * len(query & name_w) + len(query & meta_w)
+                if not score and expanded:
+                    score += 2 * len(expanded & name_w) + len(expanded & meta_w)
+                if not score:
+                    # Phonetic & 1-edit typo fallback ("panir" -> "paneer", "briyani" -> "biryani")
+                    name_phon = {_phonetic_fold(w) for w in name_w}
+                    meta_phon = {_phonetic_fold(w) for w in meta_w}
+                    score += 2 * len(q_phon & name_phon) + len(q_phon & meta_phon)
+                    if not score:
+                        for q in query:
+                            if any(_edit_within_one(q, w) for w in name_w):
+                                score += 2
+                            elif any(_edit_within_one(q, w) for w in all_w):
+                                score += 1
                 if not score:
                     continue
+            if item.get("is_chefs_special"):
+                score += 1
             scored.append((score, item))
         scored.sort(key=lambda pair: -pair[0])
         return ToolOutcome({"dishes": [self.menu.line(i) for _, i in scored[:25]], "more": max(0, len(scored) - 25)})

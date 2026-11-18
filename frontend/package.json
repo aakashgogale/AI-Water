@@ -7,7 +7,7 @@
     "dev": "node init && vite",
     "build": "node init && vite build",
     "preview": "vite preview",
-    "test": "node src/tests/cartCalculation.test.js"
+    "test": "node src/tests/cartCalculation.test.js && node src/tests/smartSearch.test.js"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.104.5",

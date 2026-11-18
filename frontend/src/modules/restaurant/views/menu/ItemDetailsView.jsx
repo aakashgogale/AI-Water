@@ -2,11 +2,11 @@
 
 import * as React from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../../api/client';
-import { useCreateCategory, useDeleteMenuItem, useFullMenu, useSaveMenuItem } from '../../api/hooks';
+import { useCreateCategory, useDeleteMenuItem, useFullMenu, useSaveMenuItem, useSuggestMenuItemMeta } from '../../api/hooks';
 import { paiseToRupeesInput, rupeesToPaise } from '../../lib/order-flow';
 import {
   Badge,
@@ -34,6 +34,12 @@ const MAX_NAME = 70;
 const MAX_DESCRIPTION = 500;
 const MAX_SIZES = 12;
 const FOOD_TYPES = ['Veg', 'Non-Veg', 'Egg'];
+const SPICE_LEVELS = [
+  { value: '', label: 'None' },
+  { value: 'mild', label: 'Mild' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'hot', label: 'Hot' },
+];
 const ALLERGENS = ['peanuts', 'tree_nuts', 'dairy', 'gluten', 'eggs', 'soy', 'fish', 'shellfish', 'mustard', 'sesame'];
 const NEW_CATEGORY = '__new';
 
@@ -52,6 +58,10 @@ function formFrom(item, defaultCategory) {
     variants: (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
     preparationTime: item?.preparation_time ?? '',
     imageUrl: item?.image_url ?? '',
+    spiceLevel: item?.spice_level ?? '',
+    isChefsSpecial: Boolean(item?.is_chefs_special),
+    isNew: Boolean(item?.is_new),
+    calories: item?.calories != null ? String(item.calories) : '',
     isRecommended: Boolean(item?.is_promoted),
     specialToday: Boolean(item?.special_today),
     specialNote: item?.special_note ?? '',
@@ -81,6 +91,8 @@ export function ItemDetailsView() {
   const save = useSaveMenuItem();
   const remove = useDeleteMenuItem();
   const createCategory = useCreateCategory();
+  const suggestMeta = useSuggestMenuItemMeta();
+  const [aiMetaHint, setAiMetaHint] = React.useState('');
 
   const item = isNew ? null : (menu?.items ?? []).find((i) => i.id === id);
   const categories = React.useMemo(() => menuCategories(menu), [menu]);
@@ -135,6 +147,10 @@ export function ItemDetailsView() {
       variants: form.variants.map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) })),
       preparation_time: form.preparationTime || null,
       image_url: form.imageUrl || null,
+      spice_level: form.spiceLevel || null,
+      is_chefs_special: form.isChefsSpecial,
+      is_new: form.isNew,
+      calories: toCount(form.calories),
       is_promoted: form.isRecommended,
       special_today: form.specialToday,
       special_note: form.specialToday ? form.specialNote.trim() : '',
@@ -369,6 +385,91 @@ export function ItemDetailsView() {
               />
             </FormSection>
 
+            <FormSection
+              title="Spice level, tags & nutrition"
+              description="All optional — empty fields stay hidden on the menu. The AI waiter and smart search read these live."
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-alt/50 px-3 py-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-text">Let AI suggest spice level &amp; calories</p>
+                  <p className="text-[11px] text-text-muted">
+                    {aiMetaHint || 'Estimates from the dish name and description — review before saving.'}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={suggestMeta.isPending}
+                  disabled={!form.name.trim()}
+                  onClick={() => {
+                    setAiMetaHint('');
+                    suggestMeta.mutate(
+                      {
+                        name: form.name.trim(),
+                        category: categoryName,
+                        description: form.description.trim(),
+                        food_type: form.foodType,
+                      },
+                      {
+                        onSuccess: (res) => {
+                          set({
+                            spiceLevel: res?.spice_level ?? '',
+                            calories: res?.calories != null ? String(res.calories) : form.calories,
+                          });
+                          setAiMetaHint(res?.reason || 'Filled estimate — adjust for your recipe before saving.');
+                        },
+                      },
+                    );
+                  }}
+                >
+                  <Sparkles className="size-3.5" />
+                  AI Fill
+                </Button>
+              </div>
+
+              <div>
+                <FieldLabel optional>Spice level</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {SPICE_LEVELS.map((s) => (
+                    <ChipToggle
+                      key={s.value || 'none'}
+                      active={form.spiceLevel === s.value}
+                      onClick={() => set({ spiceLevel: s.value })}
+                    >
+                      {s.value === 'mild' ? '🌶 Mild' : s.value === 'medium' ? '🌶🌶 Medium' : s.value === 'hot' ? '🌶🌶🌶 Hot' : 'None'}
+                    </ChipToggle>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <FieldLabel optional>Dish highlights</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  <ChipToggle active={form.isChefsSpecial} onClick={() => set({ isChefsSpecial: !form.isChefsSpecial })}>
+                    ★ Chef&apos;s special
+                  </ChipToggle>
+                  <ChipToggle active={form.isNew} onClick={() => set({ isNew: !form.isNew })}>
+                    New
+                  </ChipToggle>
+                </div>
+                <p className="mt-1.5 text-xs text-text-muted">
+                  Permanent badges on the menu card (unlike Today&apos;s special, which resets at midnight).
+                </p>
+              </div>
+
+              <div className="max-w-xs">
+                <TextField
+                  label="Calories (kcal)"
+                  optional
+                  inputMode="numeric"
+                  value={form.calories}
+                  onChange={(e) => set({ calories: e.target.value.replace(/\D/g, '').slice(0, 5) })}
+                  placeholder="e.g. 340"
+                  hint="Per serving. Leave blank to hide nutrition on the menu."
+                />
+              </div>
+            </FormSection>
+
             <FormSection title="Allergens" description="Until staff verify allergens, the AI waiter asks diners to confirm with staff.">
               <div>
                 <FieldLabel>Contains</FieldLabel>
@@ -561,9 +662,29 @@ function DinerCard({ form, category }) {
             <FoodTypeMark type={form.foodType} />
             <span className="truncate">{form.name.trim() || 'Dish name'}</span>
           </p>
+          {(form.isChefsSpecial || form.isNew) && (
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {form.isChefsSpecial && (
+                <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">★ Chef&apos;s special</span>
+              )}
+              {form.isNew && (
+                <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">New</span>
+              )}
+            </div>
+          )}
           {form.description.trim() && <p className="mt-0.5 line-clamp-2 text-xs text-text-muted">{form.description.trim()}</p>}
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] font-semibold tabular-nums text-text">
+          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] font-semibold tabular-nums text-text">
             {price > 0 ? formatCurrency(price) : '₹—'}
+            {form.spiceLevel && (
+              <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold capitalize text-rose-700">
+                {form.spiceLevel === 'mild' ? '🌶 Mild' : form.spiceLevel === 'medium' ? '🌶🌶 Medium' : '🌶🌶🌶 Hot'}
+              </span>
+            )}
+            {form.calories && (
+              <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[10px] font-medium text-text-muted">
+                {form.calories} kcal
+              </span>
+            )}
             {form.preparationTime && <span className="rounded bg-surface-alt px-1.5 py-0.5 text-[11px] font-medium text-text-muted">⏱ {form.preparationTime}</span>}
           </p>
         </div>
