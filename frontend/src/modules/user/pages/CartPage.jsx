@@ -385,7 +385,7 @@ export function CartPage() {
           />
 
           <div className="mt-2">
-            <GroupOrderBanner compact />
+            <GroupOrderBanner />
           </div>
 
           {lockedForMe && (

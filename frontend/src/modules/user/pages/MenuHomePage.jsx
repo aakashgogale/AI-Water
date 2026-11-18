@@ -130,7 +130,7 @@ export function MenuHomePage() {
 
           <WifiCard storefront={storefront} />
 
-          <GroupOrderBanner />
+          <GroupOrderBanner hideWhenSolo />
 
           {showCategories && categories.length > 0 && (
             <section className="space-y-1">

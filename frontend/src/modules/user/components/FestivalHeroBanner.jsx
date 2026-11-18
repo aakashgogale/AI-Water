@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, MapPin, ShoppingBag, Search, Mic, Sparkles, Tag } from 'lucide-react';
+import { ChevronLeft, MapPin, ShoppingBag, Search, Mic, Sparkles, Tag, Users } from 'lucide-react';
 import { Modal } from '@/shared/components/Modal';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
+import { useGroupOrder } from '../context/GroupOrderContext';
+import { getTableSession } from '../services/userApiService';
 
 const SpeechRecognitionApi =
   typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : undefined;
@@ -22,6 +24,8 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
   const navigate = useNavigate();
   const { session } = useUserSession();
   const { cartCount, applyDealCode } = useUserCart();
+  const { isInGroup, tableGroup, participants, openSheet } = useGroupOrder();
+  const canUseGroup = !session?.isPreview && Boolean(getTableSession());
   const [offersOpen, setOffersOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -102,22 +106,43 @@ export function FestivalHeroBanner({ deals = [], cafeName = '', tagline = '', st
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => navigate('/user/cart')}
-        className={`${chip} relative w-9 shrink-0 rounded-full flex items-center justify-center hover:bg-white active:scale-95 transition cursor-pointer`}
-        aria-label={cartCount > 0 ? `Cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}` : 'Cart'}
-      >
-        <ShoppingBag className="w-[18px] h-[18px] stroke-[2.2]" />
-        {cartCount > 0 && (
-          <span
-            key={cartCount}
-            className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-diner text-diner-fg text-[10px] font-black leading-none flex items-center justify-center ring-2 ring-white motion-safe:animate-badge-pop"
+      <div className="flex items-center gap-2 shrink-0">
+        {canUseGroup && (
+          <button
+            type="button"
+            onClick={() => openSheet(isInGroup ? 'manage' : tableGroup ? 'join' : 'start', tableGroup?.code)}
+            className={`${chip} h-9 rounded-full px-3 flex items-center gap-1.5 hover:bg-white active:scale-95 transition cursor-pointer ${
+              isInGroup || tableGroup ? 'ring-1 ring-emerald-500/50' : ''
+            }`}
+            aria-label={isInGroup ? `Group order, ${participants.length} people` : tableGroup ? 'Join table group order' : 'Start group order'}
           >
-            {cartCount > 99 ? '99+' : cartCount}
-          </span>
+            {(isInGroup || tableGroup) && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" aria-hidden="true" />
+            )}
+            <Users className="w-4 h-4 stroke-[2.2] shrink-0" />
+            <span className="text-[11px] font-extrabold tracking-tight whitespace-nowrap">
+              {isInGroup ? participants.length : tableGroup ? 'Join' : 'Group'}
+            </span>
+          </button>
         )}
-      </button>
+
+        <button
+          type="button"
+          onClick={() => navigate('/user/cart')}
+          className={`${chip} relative w-9 shrink-0 rounded-full flex items-center justify-center hover:bg-white active:scale-95 transition cursor-pointer`}
+          aria-label={cartCount > 0 ? `Cart, ${cartCount} ${cartCount === 1 ? 'item' : 'items'}` : 'Cart'}
+        >
+          <ShoppingBag className="w-[18px] h-[18px] stroke-[2.2]" />
+          {cartCount > 0 && (
+            <span
+              key={cartCount}
+              className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-diner text-diner-fg text-[10px] font-black leading-none flex items-center justify-center ring-2 ring-white motion-safe:animate-badge-pop"
+            >
+              {cartCount > 99 ? '99+' : cartCount}
+            </span>
+          )}
+        </button>
+      </div>
     </div>
   );
 

@@ -101,8 +101,8 @@ export function MenuCategoriesPage() {
           onSearchClick={() => setSearchOpen(!searchOpen)}
         />
 
-        <div className="mt-1 mb-2">
-          <GroupOrderBanner compact />
+        <div className="empty:hidden mt-1 mb-2">
+          <GroupOrderBanner hideWhenSolo />
         </div>
 
         {/* Toggled Search Input */}
