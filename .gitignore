@@ -19,3 +19,6 @@ tools/out/*
 # Secrets: never commit (each machine and server keeps its own)
 backend/.env
 frontend/.env.local
+
+# Secrets: never commit an environment file anywhere in the project
+.env

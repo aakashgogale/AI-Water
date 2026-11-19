@@ -54,6 +54,31 @@ const DIETS = [
 ];
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/*
+ * Veg / non-veg / egg when the printed menu doesn't say. In India every menu item is marked veg or non-veg (as on
+ * Swiggy and Zomato), with egg shown apart; drinks and dairy are veg. Only clear cases are marked, and each shows
+ * "check" so the owner confirms it. Bakes (cakes, brownies...) are left to the owner: they may or may not have egg.
+ */
+const NON_VEG_WORDS = /\b(chicken|mutton|lamb|goat|keema|fish|prawns?|shrimps?|crab|lobster|seafood|beef|pork|bacon|ham|salami|pepperoni|sausages?|tuna|salmon|meat|non[ -]?veg)\b/;
+const EGG_WORDS = /\b(eggs?|omelett?e|anda|bhurji)\b/;
+const BAKE_WORDS = /\b(cake|brownie|cookie|muffin|pastry|pastries|tiramisu|cheesecake|waffle|pancake|croissant|donut|doughnut)s?\b/;
+const DRINK_WORDS = /\b(coffee|espresso|americano|cappuccino|latte|mocha|macchiato|cortado|affogato|frappe|frappuccino|cold brew|tea|chai|matcha|milkshake|shake|smoothie|juice|lemonade|nimbu pani|soda|mojito|mocktail|lassi|buttermilk|chaas|cooler|hot chocolate|cola|coke|pepsi|sprite|fanta|thums up|7 ?up|limca|mirinda|red bull|energy drink|kombucha|tonic|water|milk|badam milk)\b/;
+const DRINK_SECTIONS = /\b(coffee|tea|chai|beverages?|drinks?|shakes?|smoothies?|juices?|mocktails?|coolers?|soft drinks?|cold drinks?|hot drinks?)\b/;
+const VEG_WORDS = /\b(veg|vegetable|paneer|aloo|dal|chole|rajma|mushroom|gobi|corn|palak|bhindi|matar|idli|dosa|uttapam|vada|poha|upma|samosa|pakora|naan|roti|paratha|kulcha|khichdi|pav bhaji|margherita)\b/;
+
+/** {diet, why} for a dish the menu didn't mark, or null when it isn't clear. */
+export function guessDiet(name, category) {
+  const text = norm(name);
+  if (!text) return null;
+  if (NON_VEG_WORDS.test(text)) return { diet: 'non-veg', why: 'meat or fish in the name' };
+  if (/\beggless\b/.test(text)) return { diet: 'veg', why: 'eggless' };
+  if (EGG_WORDS.test(text)) return { diet: 'egg', why: 'egg in the name' };
+  if (BAKE_WORDS.test(text)) return null;
+  if (DRINK_WORDS.test(text) || DRINK_SECTIONS.test(norm(category))) return { diet: 'veg', why: 'a drink' };
+  if (VEG_WORDS.test(text)) return { diet: 'veg', why: 'veg in the name' };
+  return null;
+}
 const formatWhen = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 // ----------------------------------------------------------------------------- upload
@@ -249,11 +274,17 @@ export function MenuImportUploadView() {
 // ----------------------------------------------------------------------------- review
 
 function toForm(items) {
-  return items.map((i) => ({
-    ...i,
-    price: paiseToRupeesInput(i.price_paise),
-    variants: (i.variants || []).map((v, n) => ({ id: `${i.key}-v${n}`, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
-  }));
+  return items.map((i) => {
+    // Not marked on the printed menu: mark the clear cases (drinks, meat, egg) and say so, for the owner to check.
+    const guess = i.diet ? null : guessDiet(i.name, i.category);
+    return {
+      ...i,
+      diet: i.diet || guess?.diet || null,
+      diet_auto: guess ? guess.why : null,
+      price: paiseToRupeesInput(i.price_paise),
+      variants: (i.variants || []).map((v, n) => ({ id: `${i.key}-v${n}`, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
+    };
+  });
 }
 
 function fromForm(rows) {
@@ -305,7 +336,12 @@ export function MenuImportReviewView() {
   const [result, setResult] = React.useState(null);
 
   React.useEffect(() => {
-    if (draft && rows === null) setRows(toForm(draft.items));
+    if (draft && rows === null) {
+      const loaded = toForm(draft.items);
+      setRows(loaded);
+      // Types marked automatically exist only here until saved: count them as edits, so approving saves them first.
+      if (loaded.some((r) => r.diet_auto)) setDirty(true);
+    }
   }, [draft, rows]);
 
   // Leaving with unsaved edits asks first.
@@ -372,6 +408,11 @@ export function MenuImportReviewView() {
 
   const update = (key, patch) => {
     setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setDirty(true);
+  };
+  // "Mark all: Veg" on a category header: every dish in that section, in one tap.
+  const markCategory = (category, diet) => {
+    setRows((list) => list.map((r) => (norm(r.category) === norm(category) ? { ...r, diet, diet_auto: null } : r)));
     setDirty(true);
   };
   const setAll = (include) => {
@@ -586,6 +627,19 @@ export function MenuImportReviewView() {
                           {r.category.trim() && !existingCategories.has(norm(r.category)) && (
                             <span className="ml-2 font-normal text-text-subtle">· new category</span>
                           )}
+                          <span className="float-right font-normal">
+                            <span className="text-text-subtle">Mark all:</span>
+                            {DIETS.map((d) => (
+                              <button
+                                key={d.value}
+                                type="button"
+                                onClick={() => markCategory(r.category, d.value)}
+                                className="ml-2 rounded px-1 font-medium text-text-muted hover:bg-text/[0.06] hover:text-text cursor-pointer"
+                              >
+                                {d.label}
+                              </button>
+                            ))}
+                          </span>
                         </td>
                       </tr>
                     )}
@@ -612,6 +666,11 @@ export function MenuImportReviewView() {
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {r.duplicate_of && <Badge tone="amber">Already on your menu</Badge>}
                           {r.description_ai && r.description && <Badge tone="violet">AI-written description</Badge>}
+                          {r.diet_auto && r.diet && (
+                            <Badge tone="blue" title="Not marked on the printed menu. Change it if it's wrong.">
+                              Marked {DIETS.find((d) => d.value === r.diet)?.label.toLowerCase()} ({r.diet_auto}) · check
+                            </Badge>
+                          )}
                           {r.include &&
                             r.problems.map((p) => (
                               <Badge key={p} tone="red">
@@ -637,7 +696,7 @@ export function MenuImportReviewView() {
                       <TD className="w-36">
                         <div className="flex items-center gap-2">
                           {r.diet && <FoodTypeMark type={DIETS.find((d) => d.value === r.diet)?.mark} />}
-                          <Select value={r.diet || ''} onChange={(e) => update(r.key, { diet: e.target.value || null })} aria-label="Veg, non-veg or egg" wrapperClassName="min-w-[110px]">
+                          <Select value={r.diet || ''} onChange={(e) => update(r.key, { diet: e.target.value || null, diet_auto: null })} aria-label="Veg, non-veg or egg" wrapperClassName="min-w-[110px]">
                             <option value="">Choose…</option>
                             {DIETS.map((d) => (
                               <option key={d.value} value={d.value}>
