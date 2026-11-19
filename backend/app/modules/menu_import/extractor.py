@@ -38,7 +38,9 @@ SYSTEM_PROMPT = """You read restaurant menus from photos and return them as JSON
   Quarter/Half/Full, 6"/12"), put them in "sizes" and set "price" to the smallest one.
 - If a price is unreadable or missing, set "price" to null. Do not guess.
 - "diet": "veg", "non-veg" or "egg" only when the menu shows it (green/red mark, section title, words like
-  chicken, mutton, fish, prawn, egg, paneer, veg). Otherwise null.
+  chicken, mutton, fish, prawn, egg, paneer, veg). Drinks are "veg": coffee, tea, shakes, smoothies, juices,
+  mocktails, soft drinks, soda and water (milk counts as veg in India). Cakes, brownies and other bakes are null
+  unless the menu says eggless or with egg. Otherwise null.
 - "description": the line printed under the dish, copied as is, with "description_by_ai": false. If the menu prints
   none, write one short appetising line (6 to 14 words) describing what the dish is, based only on its name and
   section, with "description_by_ai": true. No prices, no claims like "best" or "award-winning", no invented
