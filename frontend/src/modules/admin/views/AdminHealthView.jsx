@@ -201,6 +201,34 @@ function AlertsCard({ alerts, canManage, onChanged }) {
   );
 }
 
+/**
+ * Image storage: logos and dish photos go to the public R2 bucket, documents to the private one. A bucket that
+ * fails shows Cloudflare's reason and the setting to change, so a broken upload is fixed without reading logs.
+ */
+function StoragePills({ storage }) {
+  if (!storage) return null;
+  if (storage.mode === 'local') {
+    return (
+      <li className="sm:col-span-2">
+        <Pill ok={false}>Images are saved on the server disk (lost on every deploy). Set the R2_ settings.</Pill>
+      </li>
+    );
+  }
+  const names = { public: 'Logos & photos bucket', private: 'Documents bucket' };
+  return ['public', 'private'].map((label) => {
+    const b = storage.buckets?.[label];
+    return (
+      <li key={label} className="sm:col-span-2">
+        <Pill ok={b ? b.ok : true}>
+          {names[label]}
+          {b?.name ? ` '${b.name}'` : ''}: {b ? (b.ok ? 'ready' : 'not working') : 'not checked yet'}
+        </Pill>
+        {b && !b.ok && b.error && <p className="ml-3.5 mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">{b.error}</p>}
+      </li>
+    );
+  });
+}
+
 function Pill({ ok, children }) {
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs font-semibold', ok ? 'text-emerald-600' : 'text-amber-600')}>
@@ -247,6 +275,7 @@ function SystemCard({ data }) {
         <li><Pill ok={c.payments.configured}>{c.payments.configured ? 'Razorpay connected' : 'Razorpay not set'}</Pill></li>
         <li><Pill ok={c.sentry.configured}>{c.sentry.configured ? 'Sentry on' : 'Sentry off (optional)'}</Pill></li>
         <li><Pill ok={c.alert_webhook.configured}>{c.alert_webhook.configured ? 'Alerts sent to webhook' : 'No alert webhook'}</Pill></li>
+        <StoragePills storage={c.storage} />
       </ul>
       <h4 className="mt-4 text-xs font-bold uppercase tracking-wider text-zinc-400">Background jobs</h4>
       <ul className="mt-2 space-y-1">
