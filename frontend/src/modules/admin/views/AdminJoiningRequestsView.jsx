@@ -31,6 +31,55 @@ import { adminService } from '../services/adminService';
 import { cn } from '@/shared/lib/cn';
 import { errorMessage } from '@/modules/restaurant/api/client';
 
+/*
+ * The dossier shows only what the restaurant actually gave. Nothing here is checked against a government register,
+ * so licence numbers get a format check and a link to look them up, never a "Verified" badge.
+ */
+const PLACEHOLDER_UPI = new Set(['cafe@upi']); // stored by older sign-ups that gave no UPI ID: nobody's account
+const realUpi = (cafe) => {
+  const v = String(cafe?.upi_id || '').trim();
+  return v && !PLACEHOLDER_UPI.has(v.toLowerCase()) ? v : '';
+};
+const FSSAI_RE = /^\d{14}$/;
+// 2-digit state code, 10-character PAN, entity number, "Z", check character.
+const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const formatOf = (value, re) => (!value ? 'missing' : re.test(String(value).trim().toUpperCase()) ? 'ok' : 'bad');
+const FSSAI_LOOKUP = 'https://foscos.fssai.gov.in/';
+const GSTIN_LOOKUP = 'https://services.gst.gov.in/services/searchtp';
+
+function NotProvided({ children = 'Not provided' }) {
+  return <span className="font-medium text-zinc-400">{children}</span>;
+}
+
+/** Format only: "Format OK · not verified", "Doesn't look right" or "Not provided". */
+function FormatBadge({ state, rule }) {
+  if (state === 'ok') {
+    return (
+      <span className="text-[9px] font-bold text-sky-700 bg-sky-50 px-1.5 py-0.5 rounded dark:bg-sky-950/40 dark:text-sky-300">
+        Format OK · not verified
+      </span>
+    );
+  }
+  if (state === 'bad') {
+    return (
+      <span className="text-[9px] font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded dark:bg-amber-950/40 dark:text-amber-300" title={rule}>
+        Doesn&apos;t look right
+      </span>
+    );
+  }
+  return <span className="text-[9px] font-bold text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded dark:bg-zinc-800">Not provided</span>;
+}
+
+/** How this restaurant's guests pay, from its real setup (HelloTable never holds or settles the money). */
+function howGuestsPay(cafe) {
+  const ways = [];
+  const online = cafe?.online_payment;
+  if (online?.active) ways.push(`Online through its own Razorpay${online.mode === 'test' ? ' (test mode)' : ''}`);
+  const upi = realUpi(cafe);
+  if (upi) ways.push(`UPI to ${upi}`);
+  return ways.length ? ways.join(' · ') : 'At the counter only (no UPI ID or online payment set up yet)';
+}
+
 export function AdminJoiningRequestsView() {
   const [restaurants, setRestaurants] = useState(() => adminService.getRestaurantsSync());
   const [loading, setLoading] = useState(false);
@@ -389,23 +438,21 @@ export function AdminJoiningRequestsView() {
                     <td className="px-5 py-4">
                       <div className="space-y-1 min-w-[190px]">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300">
-                            FSSAI Verified
-                          </span>
+                          <span className="text-[10px] font-bold text-zinc-500">FSSAI</span>
                           <span className="text-[10px] text-zinc-400 font-mono">
-                            {cafe.fssai_no ? `••••${String(cafe.fssai_no).slice(-4)}` : 'N/A'}
+                            {cafe.fssai_no ? `••••${String(cafe.fssai_no).slice(-4)}` : '—'}
                           </span>
+                          <FormatBadge state={formatOf(cafe.fssai_no, FSSAI_RE)} rule="An FSSAI licence number is 14 digits." />
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 dark:bg-sky-950/40 dark:text-sky-300">
-                            GST Registered
-                          </span>
+                          <span className="text-[10px] font-bold text-zinc-500">GSTIN</span>
                           <span className="text-[10px] text-zinc-400 font-mono">
-                            {cafe.gstin ? `••••${String(cafe.gstin).slice(-4)}` : 'N/A'}
+                            {cafe.gstin ? `••••${String(cafe.gstin).slice(-4)}` : '—'}
                           </span>
+                          <FormatBadge state={formatOf(cafe.gstin, GSTIN_RE)} rule="A GSTIN is 15 characters, e.g. 29ABCDE1234F1Z5." />
                         </div>
                         <p className="text-[10px] text-zinc-400 truncate max-w-[180px]">
-                          Bank: {cafe.bank_name ? String(cafe.bank_name).split('(')[0] : 'Not specified'}
+                          Bank: {cafe.bank_name ? String(cafe.bank_name).split('(')[0] : 'not provided'}
                         </p>
                       </div>
                     </td>
@@ -415,10 +462,10 @@ export function AdminJoiningRequestsView() {
                       <div className="min-w-[160px] space-y-0.5">
                         <p className="font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-zinc-400" />
-                          <span>{cafe.city || 'Bengaluru'}</span>
+                          <span>{cafe.city || <NotProvided>City not given</NotProvided>}</span>
                         </p>
                         <p className="text-[11px] text-zinc-400 truncate max-w-[160px]" title={cafe.address}>
-                          {cafe.address || `${cafe.city || 'Commercial'} Center`}
+                          {cafe.address || <NotProvided>No address given</NotProvided>}
                         </p>
                         <p className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400">
                           {cafe.tables_count ? `${cafe.tables_count} tables set up` : 'Tables: restaurant sets them up'}
@@ -555,7 +602,7 @@ export function AdminJoiningRequestsView() {
                     </span>
                   </h3>
                   <p className="text-xs text-zinc-400 font-medium">
-                    {inspectCafe.city || 'Bengaluru'} • Applied on {inspectCafe.created_at ? new Date(inspectCafe.created_at).toLocaleDateString('en-IN') : 'Recently'}
+                    {inspectCafe.city || 'City not given'} • Applied on {inspectCafe.created_at ? new Date(inspectCafe.created_at).toLocaleDateString('en-IN') : 'Recently'}
                   </p>
                 </div>
               </div>
@@ -586,18 +633,20 @@ export function AdminJoiningRequestsView() {
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Store Brand & Type</span>
                     <p className="font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-1.5">
                       <span>{inspectCafe.name || 'Unnamed Cafe'}</span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
-                        {inspectCafe.business_type || 'Restaurant'}
-                      </span>
+                      {inspectCafe.business_type && (
+                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
+                          {inspectCafe.business_type}
+                        </span>
+                      )}
                     </p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Cuisine & Category</span>
-                    <p className="font-medium text-zinc-700 dark:text-zinc-200">{inspectCafe.cuisine || 'Multi-Cuisine Bistro'}</p>
+                    <p className="font-medium text-zinc-700 dark:text-zinc-200">{inspectCafe.cuisine || <NotProvided />}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Owner / Operator Name</span>
-                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.owner_name || 'Owner'}</p>
+                    <p className="font-bold text-zinc-800 dark:text-zinc-100">{inspectCafe.owner_name || <NotProvided />}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Contact Mobile</span>
@@ -628,7 +677,11 @@ export function AdminJoiningRequestsView() {
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Operating Hours</span>
                     <p className="font-medium text-zinc-700 dark:text-zinc-200">
-                      {inspectCafe.opening_time || '10:00 AM'} - {inspectCafe.closing_time || '11:00 PM'}
+                      {inspectCafe.opening_time && inspectCafe.closing_time ? (
+                        `${inspectCafe.opening_time} - ${inspectCafe.closing_time}`
+                      ) : (
+                        <NotProvided />
+                      )}
                     </p>
                   </div>
                 </div>
@@ -636,7 +689,15 @@ export function AdminJoiningRequestsView() {
                 <div className="pt-2 border-t border-zinc-200/60 dark:border-zinc-700/60">
                   <span className="text-[10px] text-zinc-400 uppercase font-semibold">Full Physical Address</span>
                   <p className="font-medium text-zinc-700 dark:text-zinc-200 mt-0.5">
-                    {inspectCafe.address || (inspectCafe.city ? `${inspectCafe.city}, India` : 'Registered Address on file')}
+                    {inspectCafe.address ? (
+                      [inspectCafe.address, inspectCafe.city].filter(Boolean).join(', ')
+                    ) : inspectCafe.city ? (
+                      <>
+                        {inspectCafe.city} <NotProvided>(no street address given)</NotProvided>
+                      </>
+                    ) : (
+                      <NotProvided />
+                    )}
                   </p>
                 </div>
               </div>
@@ -644,7 +705,7 @@ export function AdminJoiningRequestsView() {
               {/* Panel 2: Legal Compliance & FSSAI / GST */}
               <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/70 space-y-3">
                 <span className="font-bold text-[11px] uppercase tracking-wider text-zinc-500 block border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
-                  Legal Compliance & Tax Verification
+                  Licences & tax (as entered by the restaurant)
                 </span>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -652,32 +713,39 @@ export function AdminJoiningRequestsView() {
                   <div className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold uppercase text-zinc-400">FSSAI License</span>
-                      <span className="text-[9px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.2 rounded">
-                        ✓ Verified
-                      </span>
+                      <FormatBadge state={formatOf(inspectCafe.fssai_no, FSSAI_RE)} rule="An FSSAI licence number is 14 digits." />
                     </div>
                     <p className="font-mono font-bold text-zinc-800 dark:text-zinc-100 text-xs">
-                      {inspectCafe.fssai_no || '11998877665544'}
+                      {inspectCafe.fssai_no || <NotProvided />}
                     </p>
-                    <p className="text-[10px] text-zinc-400">Food Safety and Standards Authority of India</p>
+                    <a href={FSSAI_LOOKUP} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-600 hover:underline">
+                      Check it on FoSCoS (FSSAI) <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
 
                   {/* GSTIN Number */}
                   <div className="p-3 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-[10px] font-bold uppercase text-zinc-400">GSTIN Registration</span>
-                      <button
-                        onClick={() => handleCopy(inspectCafe.gstin || '36AABCS4321A1Z8', 'gstin')}
-                        className="text-[10px] text-zinc-400 hover:text-zinc-600 flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedGstin ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedGstin ? 'Copied' : 'Copy'}</span>
-                      </button>
+                      <span className="flex items-center gap-2">
+                        <FormatBadge state={formatOf(inspectCafe.gstin, GSTIN_RE)} rule="A GSTIN is 15 characters, e.g. 29ABCDE1234F1Z5." />
+                        {inspectCafe.gstin && (
+                          <button
+                            onClick={() => handleCopy(inspectCafe.gstin, 'gstin')}
+                            className="text-[10px] text-zinc-400 hover:text-zinc-600 flex items-center gap-1 cursor-pointer"
+                          >
+                            {copiedGstin ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedGstin ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+                      </span>
                     </div>
                     <p className="font-mono font-bold text-zinc-800 dark:text-zinc-100 text-xs">
-                      {inspectCafe.gstin || '36AABCS4321A1Z8'}
+                      {inspectCafe.gstin || <NotProvided>Not provided (optional for small businesses)</NotProvided>}
                     </p>
-                    <p className="text-[10px] text-zinc-400">State Goods & Services Tax Identification</p>
+                    <a href={GSTIN_LOOKUP} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-600 hover:underline">
+                      Check it on the GST portal <ExternalLink className="w-3 h-3" />
+                    </a>
                   </div>
                 </div>
               </div>
@@ -685,29 +753,36 @@ export function AdminJoiningRequestsView() {
               {/* Panel 3: Banking & Payout Settlement Setup */}
               <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200/70 dark:border-zinc-700/70 space-y-3">
                 <span className="font-bold text-[11px] uppercase tracking-wider text-zinc-500 block border-b border-zinc-200/60 dark:border-zinc-700/60 pb-2">
-                  Payout Settlements & Bank Routing
+                  Payments & bank details
                 </span>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Bank Name & Branch</span>
-                    <p className="font-medium text-zinc-800 dark:text-zinc-100">{inspectCafe.bank_name || 'Axis Bank, Jubilee Hills'}</p>
+                    <p className="font-medium text-zinc-800 dark:text-zinc-100">{inspectCafe.bank_name || <NotProvided />}</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Business UPI ID</span>
                     <p className="font-mono font-bold text-zinc-800 dark:text-zinc-200 flex items-center justify-between">
-                      <span>{inspectCafe.upi_id || 'woodfire@axis'}</span>
-                      <button
-                        onClick={() => handleCopy(inspectCafe.upi_id || 'woodfire@axis', 'upi')}
-                        className="text-[10px] text-zinc-400 hover:text-zinc-600 p-1 cursor-pointer"
-                      >
-                        {copiedUpi ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-                      </button>
+                      {realUpi(inspectCafe) ? (
+                        <>
+                          <span>{realUpi(inspectCafe)}</span>
+                          <button
+                            onClick={() => handleCopy(realUpi(inspectCafe), 'upi')}
+                            className="text-[10px] text-zinc-400 hover:text-zinc-600 p-1 cursor-pointer"
+                          >
+                            {copiedUpi ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
+                          </button>
+                        </>
+                      ) : (
+                        <NotProvided />
+                      )}
                     </p>
                   </div>
                   <div>
-                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">Settlement Cycle</span>
-                    <p className="font-medium text-zinc-700 dark:text-zinc-300">Weekly (Every Monday UTR)</p>
+                    <span className="text-[10px] text-zinc-400 uppercase font-semibold">How guests pay</span>
+                    <p className="font-medium text-zinc-700 dark:text-zinc-300">{howGuestsPay(inspectCafe)}</p>
+                    <p className="text-[10px] text-zinc-400">Straight to the restaurant. HelloTable doesn&apos;t hold or settle guest payments.</p>
                   </div>
                   <div>
                     <span className="text-[10px] text-zinc-400 uppercase font-semibold">Floor Capacity</span>
@@ -716,6 +791,17 @@ export function AdminJoiningRequestsView() {
                 </div>
               </div>
             </div>
+
+            {inspectCafe.status === 'pending_approval' && formatOf(inspectCafe.fssai_no, FSSAI_RE) !== 'ok' && (
+              <div role="alert" className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>
+                  {inspectCafe.fssai_no
+                    ? "The FSSAI licence number doesn't look right (it should be 14 digits). Check it with the restaurant before approving."
+                    : 'No FSSAI licence number was given. Ask the restaurant for it before approving.'}
+                </span>
+              </div>
+            )}
 
             {/* Modal Bottom Actions */}
             <div className="flex items-center justify-between gap-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
