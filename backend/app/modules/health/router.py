@@ -20,6 +20,7 @@ from app.modules.health.monitor import (
 )
 from app.modules.platform.service import audit, get_platform_settings, invalidate_settings_cache, update_platform_settings
 from app.ratelimit import public_write_rate_limit
+from app.modules.uploads.router import storage_status
 from app.timeutil import utcnow
 
 router = APIRouter(prefix="/v1", tags=["Platform health"])
@@ -157,6 +158,8 @@ async def health_dashboard(user: StaffUserResponse = Depends(require_admin("heal
             "payments": {"configured": provider is not None},
             "sentry": {"configured": bool(settings.SENTRY_DSN)},
             "alert_webhook": {"configured": bool((platform.get("alert_webhook_url") or "").strip())},
+            # Logos, dish photos and documents: R2 buckets and why one fails (from startup and every upload).
+            "storage": storage_status(),
         },
         "tasks": task_states(),
         "uptime": await uptime_windows(db),
