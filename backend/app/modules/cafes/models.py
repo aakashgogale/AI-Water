@@ -1,10 +1,10 @@
 import re
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from app.modules.cafes.hours import OrderingHours
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class PaymentMode(str, Enum):
@@ -30,6 +30,21 @@ class TaxConfig(BaseModel):
 StorefrontTheme = Literal["amber", "emerald", "rose", "indigo", "violet", "zinc"]
 
 
+class StorefrontBanner(BaseModel):
+    image_url: str = Field(..., max_length=500)
+    link: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("link")
+    @classmethod
+    def _safe_link(cls, value: Optional[str]) -> Optional[str]:
+        value = (value or "").strip()
+        if not value:
+            return None
+        if value.lower().startswith(("https://", "http://")) or (value.startswith("/") and not value.startswith("//")):
+            return value
+        raise ValueError("Banner link must start with https:// or be a page of the menu such as /user/menu")
+
+
 class StorefrontConfig(BaseModel):
     """How the diner web page looks for this restaurant. Everything is optional; empty means the default look."""
     theme_color: StorefrontTheme = "amber"
@@ -37,6 +52,7 @@ class StorefrontConfig(BaseModel):
     cover_image_url: Optional[str] = Field(default=None, max_length=500)
     # Where tapping the cover banner goes: a web link or a page of the diner app ("/user/menu").
     banner_link: Optional[str] = Field(default=None, max_length=500)
+    banners: List[StorefrontBanner] = Field(default_factory=list)
     welcome_message: Optional[str] = Field(default=None, max_length=160)
     announcement: Optional[str] = Field(default=None, max_length=140)
     wifi_name: Optional[str] = Field(default=None, max_length=64)
@@ -53,6 +69,17 @@ class StorefrontConfig(BaseModel):
         if value.lower().startswith(("https://", "http://")) or (value.startswith("/") and not value.startswith("//")):
             return value
         raise ValueError("Banner link must start with https:// or be a page of the menu such as /user/menu")
+
+    @model_validator(mode="after")
+    def _sync_banners(self) -> "StorefrontConfig":
+        if self.banners:
+            if not self.cover_image_url:
+                self.cover_image_url = self.banners[0].image_url
+            if not self.banner_link and self.banners[0].link:
+                self.banner_link = self.banners[0].link
+        elif self.cover_image_url:
+            self.banners = [StorefrontBanner(image_url=self.cover_image_url, link=self.banner_link)]
+        return self
 
 
 def _https_or_none(value: Optional[str]) -> Optional[str]:

@@ -83,7 +83,7 @@ export function HistoryView() {
       />
 
       <Card className="overflow-hidden">
-        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="grid gap-3 border-b border-border p-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
           <TextField label="From" type="date" value={filters.date_from} max={filters.date_to} onChange={(e) => set({ date_from: e.target.value })} />
           <TextField label="To" type="date" value={filters.date_to} min={filters.date_from} onChange={(e) => set({ date_to: e.target.value })} />
           <Select label="Order status" value={filters.order_status ?? ''} onChange={(e) => set({ order_status: e.target.value || undefined })}>

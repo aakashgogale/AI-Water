@@ -19,6 +19,7 @@ export const DEFAULT_STOREFRONT = {
   logo_url: null,
   cover_image_url: null,
   banner_link: null,
+  banners: [],
   welcome_message: null,
   announcement: null,
   wifi_name: null,

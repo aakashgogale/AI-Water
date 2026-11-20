@@ -7,9 +7,12 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  LayoutGrid,
+  List,
   Minus,
   Phone,
   Plus,
+  Receipt,
   Search,
   ShoppingBag,
   Smartphone,
@@ -82,6 +85,7 @@ export function NewOrderView() {
 
   const [search, setSearch] = React.useState('');
   const [category, setCategory] = React.useState('all');
+  const [viewMode, setViewMode] = React.useState('grid');
   const [picking, setPicking] = React.useState(null); // dish with sizes / add-ons being configured
 
   const [orderType, setOrderType] = React.useState(readType);
@@ -115,6 +119,15 @@ export function NewOrderView() {
       (i) => (category === 'all' || i.category === category) && (!q || i.name.toLowerCase().includes(q) || (i.category || '').toLowerCase().includes(q))
     );
   }, [items, category, search]);
+  const categoryCounts = React.useMemo(() => {
+    const counts = { all: items.length };
+    items.forEach((item) => {
+      if (item.category) {
+        counts[item.category] = (counts[item.category] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [items]);
   // Sections that cannot be ordered right now (switched off, or outside their time slot), re-checked every minute.
   const [minute, setMinute] = React.useState(0);
   React.useEffect(() => {
@@ -292,49 +305,94 @@ export function NewOrderView() {
         title="New order"
         description="Parcel, walk-in, phone or a table order taken by staff. It goes straight to the kitchen."
         actions={
-          <span className="hidden items-center gap-1.5 text-xs text-text-subtle md:flex">
+          <span className="hidden items-center gap-1.5 text-xs text-text-subtle xl:flex">
             <Kbd>/</Kbd> search <Kbd className="ml-2">Ctrl</Kbd>
             <Kbd>Enter</Kbd> place order
           </span>
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+      <div className="grid items-start gap-3 sm:gap-4 lg:gap-5 md:grid-cols-[minmax(0,1fr)_285px] lg:grid-cols-[minmax(0,1fr)_295px] xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* ------------------------------------------------------------ menu */}
         <div className="min-w-0">
-          <div className="relative mb-3">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-subtle" />
-            <Input
-              ref={searchRef}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search dishes…"
-              className="h-10 pl-9"
-              aria-label="Search dishes"
-              autoFocus
-            />
-          </div>
-          <div className="no-scrollbar -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1 pb-1">
-            <ChipToggle active={category === 'all'} onClick={() => setCategory('all')}>
-              All
-            </ChipToggle>
-            {categories.map((c) => (
-              <ChipToggle key={c.id} active={category === c.name} onClick={() => setCategory(c.name)} className="shrink-0">
-                {c.name}
+          {/* Sticky search, view toggle & category filter */}
+          <div className="sticky top-14 z-10 -mx-1 mb-3.5 bg-bg/95 pt-1 pb-2.5 backdrop-blur-md">
+            <div className="mb-2.5 flex items-center gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-subtle" />
+                <Input
+                  ref={searchRef}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search dishes…"
+                  className="h-10 pl-9 pr-8"
+                  aria-label="Search dishes"
+                  autoFocus
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-text-subtle hover:text-text"
+                    aria-label="Clear search"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center rounded-lg border border-border bg-surface p-0.5 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  className={cn(
+                    'flex size-8 items-center justify-center rounded-md transition-colors',
+                    viewMode === 'grid' ? 'bg-surface-alt font-semibold text-text shadow-sm' : 'text-text-muted hover:text-text'
+                  )}
+                  title="Grid view (photos)"
+                  aria-label="Grid view"
+                >
+                  <LayoutGrid className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('dense')}
+                  className={cn(
+                    'flex size-8 items-center justify-center rounded-md transition-colors',
+                    viewMode === 'dense' ? 'bg-surface-alt font-semibold text-text shadow-sm' : 'text-text-muted hover:text-text'
+                  )}
+                  title="Compact POS view"
+                  aria-label="Compact POS view"
+                >
+                  <List className="size-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto touch-pan-x scroll-smooth px-1 pb-0.5">
+              <ChipToggle active={category === 'all'} onClick={() => setCategory('all')} className="shrink-0">
+                All <span className="ml-1 opacity-65">({items.length})</span>
               </ChipToggle>
-            ))}
+              {categories.map((c) => {
+                const count = categoryCounts[c.name] ?? 0;
+                return (
+                  <ChipToggle key={c.id} active={category === c.name} onClick={() => setCategory(c.name)} className="shrink-0">
+                    {c.name} {count > 0 && <span className="ml-1 opacity-65">({count})</span>}
+                  </ChipToggle>
+                );
+              })}
+            </div>
           </div>
 
           {menuLoading ? (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-[76px] rounded-[14px]" />
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
+              {Array.from({ length: 9 }).map((_, i) => (
+                <Skeleton key={i} className="h-[72px] rounded-xl" />
               ))}
             </div>
           ) : shown.length === 0 ? (
             <EmptyState icon={<Search />} title={items.length ? 'No dishes match' : 'Your menu is empty'} description={items.length ? 'Try another word or section.' : 'Add dishes in Menu first.'} />
-          ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+          ) : viewMode === 'grid' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
               {shown.map((item) => {
                 const blockedWhy = blockedSections.get(item.category);
                 const soldOut = item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy);
@@ -347,29 +405,85 @@ export function NewOrderView() {
                     onClick={() => tapDish(item)}
                     disabled={soldOut}
                     className={cn(
-                      'relative flex items-center gap-2.5 rounded-[14px] border bg-surface p-2 text-left shadow-apple transition-all active:scale-[0.98]',
+                      'group relative flex items-center gap-2 rounded-xl border bg-surface p-1.5 sm:p-2 text-left shadow-apple transition-all active:scale-[0.98]',
                       qty ? 'border-accent/60 ring-2 ring-accent/15' : 'border-border/70 hover:border-border-strong',
                       soldOut && 'cursor-not-allowed opacity-50'
                     )}
                   >
-                    <span className="size-14 shrink-0 overflow-hidden rounded-[10px] bg-surface-alt">
-                      {item.image_url && <img src={assetUrl(item.image_url)} alt="" loading="lazy" className="size-full object-cover" />}
+                    <span className="relative h-11 w-11 sm:h-12 sm:w-12 shrink-0 overflow-hidden rounded-lg bg-surface-alt flex items-center justify-center text-text-subtle">
+                      {item.image_url ? (
+                        <img src={assetUrl(item.image_url)} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      ) : (
+                        <UtensilsCrossed className="size-4 opacity-35" />
+                      )}
+                      <span className="absolute left-0.5 top-0.5 drop-shadow">
+                        <FoodTypeMark type={foodTypeOf(item)} className="bg-surface/90 shadow-sm" />
+                      </span>
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-start gap-1.5">
-                        <FoodTypeMark type={foodTypeOf(item)} className="mt-0.5" />
-                        <span className="line-clamp-2 text-[13px] font-semibold leading-4 text-text">{item.name}</span>
+                      <span className="line-clamp-2 text-xs sm:text-[13px] font-semibold leading-tight text-text break-words">
+                        {item.name}
                       </span>
-                      <span className="mt-1 block text-xs tabular-nums text-text-muted">
-                        {blockedWhy || (soldOut ? 'Sold out' : `${item.variants?.length ? 'from ' : ''}${formatCurrency(from)}`)}
-                        {!soldOut && isLowStock(item) && <span className="ml-1 font-semibold text-tone-amber-fg">· {stockLeft(item)} left</span>}
+                      <span className="mt-1 flex items-center justify-between gap-1 text-[11px] sm:text-xs tabular-nums text-text-muted">
+                        <span className="font-semibold text-text">
+                          {blockedWhy || (soldOut ? 'Sold out' : `${item.variants?.length ? 'from ' : ''}${formatCurrency(from)}`)}
+                        </span>
+                        {!soldOut && isLowStock(item) && (
+                          <span className="font-semibold text-tone-amber-fg shrink-0 text-[10px]">
+                            {stockLeft(item)} left
+                          </span>
+                        )}
                       </span>
                     </span>
                     {qty > 0 && (
-                      <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg shadow">
+                      <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg shadow">
                         {qty}
                       </span>
                     )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-3 gap-2">
+              {shown.map((item) => {
+                const blockedWhy = blockedSections.get(item.category);
+                const soldOut = item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy);
+                const qty = qtyByItem[item.id];
+                const from = item.variants?.length ? Math.min(...item.variants.map((v) => v.price_paise)) : item.price_paise;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => tapDish(item)}
+                    disabled={soldOut}
+                    className={cn(
+                      'group relative flex items-center justify-between gap-2 rounded-lg border bg-surface px-2.5 py-2 text-left shadow-apple transition-all active:scale-[0.98]',
+                      qty ? 'border-accent/60 bg-accent/5 ring-1 ring-accent/20' : 'border-border/70 hover:border-border-strong',
+                      soldOut && 'cursor-not-allowed opacity-50'
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 flex-1">
+                      <FoodTypeMark type={foodTypeOf(item)} className="shrink-0" />
+                      <span className="truncate text-xs font-semibold text-text">{item.name}</span>
+                      {!soldOut && isLowStock(item) && (
+                        <span className="shrink-0 text-[10px] font-medium text-tone-amber-fg">({stockLeft(item)} left)</span>
+                      )}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className="text-xs font-semibold tabular-nums text-text">
+                        {blockedWhy || (soldOut ? 'Sold out' : formatCurrency(from))}
+                      </span>
+                      {qty > 0 ? (
+                        <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[11px] font-bold text-accent-fg shadow">
+                          {qty}
+                        </span>
+                      ) : (
+                        <span className="flex size-5 items-center justify-center rounded text-text-subtle group-hover:text-text">
+                          <Plus className="size-3.5" />
+                        </span>
+                      )}
+                    </span>
                   </button>
                 );
               })}
@@ -378,11 +492,11 @@ export function NewOrderView() {
         </div>
 
         {/* ------------------------------------------------------------ ticket */}
-        <Card className="lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6.5rem)] lg:overflow-y-auto">
+        <Card className="flex flex-col md:sticky md:top-20 md:min-h-[480px] lg:min-h-[540px] md:max-h-[calc(100dvh-6.5rem)] md:overflow-y-auto shadow-apple">
           {placed ? (
             <Placed placed={placed} onNew={reset} onBoard={() => navigate('/restaurant/orders')} toast={toast} />
           ) : (
-            <div className="p-4">
+            <div className="flex flex-1 flex-col p-3.5 sm:p-4">
               <Segmented value={orderType} onChange={chooseType} options={ORDER_TYPES} label="Order type" className="flex w-full [&>button]:flex-1 [&>button]:justify-center" />
 
               <div className="mt-3 space-y-2">
@@ -411,9 +525,17 @@ export function NewOrderView() {
               </div>
 
               {/* lines */}
-              <div className="mt-4 border-t border-border/70 pt-3">
+              <div className="mt-4 flex-1 border-t border-border/70 pt-3">
                 {lines.length === 0 ? (
-                  <p className="py-8 text-center text-[13px] text-text-subtle">Tap dishes on the left to add them.</p>
+                  <div className="flex flex-col items-center justify-center py-10 text-center text-text-subtle">
+                    <div className="mb-2.5 flex size-11 items-center justify-center rounded-xl bg-surface-alt/70 text-text-subtle">
+                      <ShoppingBag className="size-5 opacity-60" />
+                    </div>
+                    <p className="text-xs font-semibold text-text">Cart is empty</p>
+                    <p className="mt-0.5 max-w-[200px] text-[11px] text-text-muted">
+                      Tap dishes on the left to add them to this order.
+                    </p>
+                  </div>
                 ) : (
                   <ul className="space-y-2.5">
                     {lines.map((l, i) => (
@@ -430,8 +552,8 @@ export function NewOrderView() {
               </div>
 
               {lines.length > 0 && (
-                <>
-                  <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
+                <div className="mt-auto pt-3">
+                  <div className="grid grid-cols-[1fr_auto] gap-2">
                     <Input value={dealCode} onChange={(e) => setDealCode(e.target.value.toUpperCase())} placeholder="Deal code" maxLength={32} aria-label="Deal code" />
                     <span className="self-center text-xs">
                       {quote?.deal_code ? (
@@ -458,7 +580,7 @@ export function NewOrderView() {
                   </dl>
 
                   {/* payment */}
-                  <p className="mt-4 mb-1.5 text-xs font-semibold text-text-muted">Payment</p>
+                  <p className="mt-3 mb-1.5 text-xs font-semibold text-text-muted">Payment</p>
                   <Segmented value={payMethod} onChange={setPayMethod} options={PAY_OPTIONS} label="Payment" size="sm" className="flex w-full [&>button]:flex-1 [&>button]:justify-center" />
                   {payMethod === 'cash' && (
                     <div className="mt-2 grid grid-cols-2 items-center gap-2">
@@ -471,20 +593,22 @@ export function NewOrderView() {
                   {payMethod === 'manual_upi' && (
                     <Input value={utr} onChange={(e) => setUtr(e.target.value.replace(/\s/g, ''))} placeholder="UTR (optional)" maxLength={22} className="mt-2" aria-label="UPI reference" />
                   )}
-                  <p className="mt-1.5 text-[11px] text-text-subtle">
+                  <p className="mt-1 text-[11px] text-text-subtle">
                     {payMethod ? 'Recorded as paid now.' : 'Collect later from the order (Live orders, Payments or Day close).'}
                   </p>
-                </>
+                </div>
               )}
 
-              <Button variant="primary" size="xl" fullWidth className="mt-4" onClick={submit} loading={create.isPending} disabled={Boolean(problem) || !fresh}>
-                {problem || (quoting ? 'Updating total…' : `Place order · ${formatCurrency(total)}`)}
-              </Button>
-              {lines.length > 0 && (
-                <Button variant="ghost" size="sm" fullWidth className="mt-1.5" onClick={reset}>
-                  <X /> Clear ticket
+              <div className={cn('mt-4', lines.length === 0 && 'mt-auto')}>
+                <Button variant="primary" size="xl" fullWidth onClick={submit} loading={create.isPending} disabled={Boolean(problem) || !fresh}>
+                  {problem || (quoting ? 'Updating total…' : `Place order · ${formatCurrency(total)}`)}
                 </Button>
-              )}
+                {lines.length > 0 && (
+                  <Button variant="ghost" size="sm" fullWidth className="mt-1.5" onClick={reset}>
+                    <X className="size-4" /> Clear ticket
+                  </Button>
+                )}
+              </div>
             </div>
           )}
         </Card>

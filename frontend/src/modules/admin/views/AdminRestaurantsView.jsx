@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   Store,
   Search,
@@ -26,6 +27,7 @@ import {
   ChevronRight,
   Utensils,
   Copy,
+  Download,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { RestaurantNotes, ViewAsButton } from '../components/SupportTools';
@@ -207,6 +209,28 @@ export function AdminRestaurantsView() {
   const showNotice = (msg) => {
     setActionNotice(msg);
     setTimeout(() => setActionNotice(''), 3500);
+  };
+
+  const downloadTableQr = async (url, filename = 'table-qr.png') => {
+    if (!url) return;
+    try {
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 1024,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
+      });
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showNotice(`Downloaded ${filename}`);
+    } catch (err) {
+      console.error(err);
+      showNotice('Failed to download QR code');
+    }
   };
 
   const filtered = (restaurants || []).filter((r) => {
@@ -929,15 +953,25 @@ export function AdminRestaurantsView() {
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             {table.qr_url && (
-                              <a
-                                href={table.qr_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Open this table's ordering link"
-                                className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadTableQr(table.qr_url, `${selectedCafe?.slug || 'cafe'}-table-${table.number}-qr.png`)}
+                                  title="Download table QR code"
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600 cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                                <a
+                                  href={table.qr_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title="Open this table's ordering link"
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </>
                             )}
                             <span
                               className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${

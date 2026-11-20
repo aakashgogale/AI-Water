@@ -349,6 +349,18 @@ export function UniversalQrStandeeModal({
     img.src = qrDataUrl;
   };
 
+  // Download raw QR Code PNG only
+  const handleDownloadQrOnly = () => {
+    if (!qrDataUrl) return;
+    const link = document.createElement('a');
+    link.download = `${cafeSlug}-${standeeMode === 'universal' ? 'master' : `table-${tableNumber}`}-qr.png`;
+    link.href = qrDataUrl;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast(`Downloaded QR Code PNG for ${cafeName}!`);
+  };
+
   // Admin: Dispatch QR Kit to Restaurant Email
   const handleDispatchKit = () => {
     if (!dispatchEmail) return;
@@ -669,7 +681,7 @@ export function UniversalQrStandeeModal({
             </div>
 
             {/* Quick Actions under mockup */}
-            <div className="flex items-center gap-2 mt-4 w-full max-w-[320px]">
+            <div className="flex items-center gap-2 mt-4 w-full max-w-[340px]">
               <button
                 type="button"
                 onClick={handlePrint}
@@ -681,11 +693,22 @@ export function UniversalQrStandeeModal({
 
               <button
                 type="button"
+                onClick={handleDownloadQrOnly}
+                className="flex-1 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                title="Download QR code image only"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>Download QR</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleDownloadPNG}
                 className="flex-1 py-2 rounded-xl text-xs font-bold bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 text-zinc-800 dark:text-zinc-200 flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+                title="Download complete standee artwork"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download PNG</span>
+                <span>Standee PNG</span>
               </button>
             </div>
           </div>

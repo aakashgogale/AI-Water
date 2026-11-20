@@ -127,12 +127,12 @@ export function MenuView() {
       </StatGroup>
 
       {isLoading ? (
-        <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="grid gap-4 lg:gap-6 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)]">
           <Skeleton className="h-80 rounded-card" />
           <Skeleton className="h-96 rounded-card" />
         </div>
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
+        <div className="grid items-start gap-4 lg:gap-6 md:grid-cols-[200px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)]">
           <CategoryPanel categories={categories} items={allItems} active={activeCat} onSelect={setActiveCat} isOwner={isOwner} />
 
           <Card className="min-w-0 overflow-hidden">

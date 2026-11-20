@@ -50,6 +50,8 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+    max-width: 100vw;
   }
   html[data-app="panel"] ::selection {
     background-color: rgb(var(--color-accent) / 0.22);
