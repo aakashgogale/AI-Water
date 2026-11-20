@@ -28,7 +28,7 @@ import {
   Textarea,
   Toggle,
 } from '../../components/ui';
-import { FoodTypeMark, PREP_TIMES, PhotoField, assetUrl, foodTypeOf, menuCategories } from './menuShared';
+import { FoodTypeMark, PREP_TIMES, PhotoField, assetUrl, foodTypeOf, menuCategories, SIZE_PRESETS } from './menuShared';
 
 const MAX_NAME = 70;
 const MAX_DESCRIPTION = 500;
@@ -312,6 +312,37 @@ export function ItemDetailsView() {
 
               <div>
                 <FieldLabel optional>Sizes</FieldLabel>
+
+                {/* Industry Standard Quick Presets */}
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-text-subtle">Quick presets:</span>
+                  {SIZE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const base = form.price || '';
+                        const newVariants = preset.sizes.map((name, index) => {
+                          const existing = form.variants[index];
+                          return {
+                            id: existing?.id || newId('size'),
+                            name,
+                            price: existing?.price || (index === 0 ? base : ''),
+                          };
+                        });
+                        const prices = newVariants.map((v) => Number(v.price)).filter((n) => n > 0);
+                        set({
+                          variants: newVariants,
+                          price: prices.length ? String(Math.min(...prices)) : form.price,
+                        });
+                      }}
+                      className="rounded-md border border-border/80 bg-surface px-2 py-0.5 text-[11px] font-medium text-text hover:border-accent hover:bg-accent/10 hover:text-accent transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
                 {form.variants.length === 0 ? (
                   <p className="text-[13px] text-text-muted">No sizes. Diners order this dish at the base price.</p>
                 ) : (
@@ -323,7 +354,7 @@ export function ItemDetailsView() {
                           maxLength={40}
                           value={v.name}
                           onChange={(e) => sizeRow({ name: e.target.value }, v.id)}
-                          placeholder={i === 0 ? 'Half' : 'Full'}
+                          placeholder={i === 0 ? 'e.g. Half' : i === 1 ? 'e.g. Full' : 'Size name'}
                           className="flex-1"
                         />
                         <div className="relative w-32 shrink-0">
@@ -332,16 +363,39 @@ export function ItemDetailsView() {
                             aria-label="Size price"
                             inputMode="decimal"
                             value={v.price}
-                            onChange={(e) => sizeRow({ price: e.target.value }, v.id)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const next = form.variants.map((x) => (x.id === v.id ? { ...x, price: val } : x));
+                              const prices = next.map((x) => Number(x.price)).filter((n) => n > 0);
+                              const minPrice = prices.length ? String(Math.min(...prices)) : form.price;
+                              set({ variants: next, price: minPrice || form.price });
+                            }}
                             className="pl-6 tabular-nums"
                           />
                         </div>
-                        <IconButton label="Remove size" variant="danger-ghost" onClick={() => set({ variants: form.variants.filter((x) => x.id !== v.id) })}>
+                        <IconButton
+                          label="Remove size"
+                          variant="danger-ghost"
+                          onClick={() => {
+                            const next = form.variants.filter((x) => x.id !== v.id);
+                            const prices = next.map((x) => Number(x.price)).filter((n) => n > 0);
+                            set({ variants: next, price: prices.length ? String(Math.min(...prices)) : form.price });
+                          }}
+                        >
                           <X />
                         </IconButton>
                       </div>
                     ))}
-                    <p className="text-xs text-text-muted">The base price shows on the menu; diners pick a size when they add the dish.</p>
+                    <div className="flex items-center justify-between pt-1">
+                      <p className="text-xs text-text-muted">The base price shows on the menu; diners pick a size when they add the dish.</p>
+                      <button
+                        type="button"
+                        onClick={() => set({ variants: [] })}
+                        className="text-xs text-tone-red-fg hover:underline cursor-pointer"
+                      >
+                        Remove all sizes
+                      </button>
+                    </div>
                   </div>
                 )}
                 {errors.variants && <p className="mt-1.5 text-xs text-tone-red-fg">{errors.variants}</p>}

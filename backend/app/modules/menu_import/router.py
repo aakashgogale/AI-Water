@@ -76,11 +76,14 @@ async def _annotate(db, cafe_id: str, items: List[Dict[str, Any]]) -> List[Dict[
     out = []
     for item in items:
         problems = []
+        variants = item.get("variants") or []
+        v_prices = [v.get("price_paise") for v in variants if v.get("price_paise")]
+        if not item.get("price_paise") and v_prices:
+            item["price_paise"] = min(v_prices)
         if not item.get("price_paise"):
             problems.append("Add a price")
         if not item.get("diet"):
             problems.append("Mark veg, non-veg or egg")
-        variants = item.get("variants") or []
         if any(not v.get("price_paise") for v in variants):
             problems.append("Add a price for every size")
         names = [_norm(v.get("name", "")) for v in variants]
