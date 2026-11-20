@@ -259,13 +259,31 @@ export function CardFooter({ className, children }) {
   );
 }
 
-/** Settings-style row: label and explanation on the left, controls on the right. */
-export function FormSection({ title, description, children, className }) {
+/** Settings-style row: label and explanation on the left, controls on the right (or stacked when stacked=true). */
+export function FormSection({ title, description, children, className, stacked = false, action }) {
+  if (stacked) {
+    return (
+      <section className={cn('py-6 first:pt-4 last:pb-4', className)}>
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
+            {description && <p className="mt-0.5 text-[13px] leading-5 text-text-muted">{description}</p>}
+          </div>
+          {action}
+        </div>
+        <div className="min-w-0 space-y-4">{children}</div>
+      </section>
+    );
+  }
+
   return (
     <section className={cn('grid gap-x-10 gap-y-4 py-6 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]', className)}>
-      <div>
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
-        {description && <p className="mt-1 text-[13px] leading-5 text-text-muted">{description}</p>}
+      <div className="flex items-start justify-between gap-4 md:block">
+        <div>
+          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
+          {description && <p className="mt-1 text-[13px] leading-5 text-text-muted">{description}</p>}
+        </div>
+        {action && <div className="md:mt-3">{action}</div>}
       </div>
       <div className="min-w-0 space-y-4">{children}</div>
     </section>

@@ -109,7 +109,7 @@ export function ItemDetailsView() {
 
   if (isLoading || (!form && (isNew || item))) {
     return (
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <Skeleton className="h-[640px] rounded-card" />
         <Skeleton className="h-80 rounded-card" />
       </div>
@@ -215,10 +215,10 @@ export function ItemDetailsView() {
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
-          <form id="item-form" onSubmit={submit} className="divide-y divide-border px-5">
-            <FormSection title="Basics" description="What diners see on the menu. The AI waiter also reads the description.">
+          <form id="item-form" onSubmit={submit} className="divide-y divide-border px-5 sm:px-6">
+            <FormSection stacked title="Basics" description="What diners see on the menu. The AI waiter also reads the description.">
               <TextField
                 label="Item name"
                 required
@@ -291,7 +291,7 @@ export function ItemDetailsView() {
               </div>
             </FormSection>
 
-            <FormSection title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
+            <FormSection stacked title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
               <div className="grid gap-4 sm:grid-cols-2">
                 <PriceField label="Base price" value={form.price} onChange={(v) => set({ price: v })} error={errors.price} required />
                 <Select
@@ -355,9 +355,9 @@ export function ItemDetailsView() {
                           value={v.name}
                           onChange={(e) => sizeRow({ name: e.target.value }, v.id)}
                           placeholder={i === 0 ? 'e.g. Half' : i === 1 ? 'e.g. Full' : 'Size name'}
-                          className="flex-1"
+                          className="flex-1 min-w-0"
                         />
-                        <div className="relative w-32 shrink-0">
+                        <div className="relative w-28 sm:w-32 shrink-0">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
                           <Input
                             aria-label="Size price"
@@ -411,7 +411,7 @@ export function ItemDetailsView() {
               </div>
             </FormSection>
 
-            <FormSection title="Availability">
+            <FormSection stacked title="Availability">
               <SwitchRow title="Live on menu" description={form.live ? 'Diners can see this dish.' : 'Hidden from diners until you turn it on.'} checked={form.live} onChange={(v) => set({ live: v })} />
               <SwitchRow title="Available" description={form.inStock ? 'Diners can order it now.' : 'Switched off by hand: shown as sold out.'} checked={form.inStock} onChange={(v) => set({ inStock: v })} />
               <StockOption form={form} set={set} item={item} />
@@ -440,6 +440,7 @@ export function ItemDetailsView() {
             </FormSection>
 
             <FormSection
+              stacked
               title="Spice level, tags & nutrition"
               description="All optional — empty fields stay hidden on the menu. The AI waiter and smart search read these live."
             >
@@ -524,7 +525,7 @@ export function ItemDetailsView() {
               </div>
             </FormSection>
 
-            <FormSection title="Allergens" description="Until staff verify allergens, the AI waiter asks diners to confirm with staff.">
+            <FormSection stacked title="Allergens" description="Until staff verify allergens, the AI waiter asks diners to confirm with staff.">
               <div>
                 <FieldLabel>Contains</FieldLabel>
                 <div className="flex flex-wrap gap-1.5">
@@ -555,12 +556,12 @@ export function ItemDetailsView() {
               />
             </FormSection>
 
-            <FormSection title="Add-ons" description="Paid extras, like extra cheese or a dip.">
+            <FormSection stacked title="Add-ons" description="Paid extras, like extra cheese or a dip.">
               {form.addOns.length === 0 && <p className="text-[13px] text-text-muted">No add-ons.</p>}
               {form.addOns.map((a) => (
                 <div key={a.id} className="flex items-center gap-2">
-                  <Input aria-label="Add-on name" value={a.name} onChange={(e) => addOnRow({ name: e.target.value }, a.id)} placeholder="Extra cheese" className="flex-1" />
-                  <div className="relative w-32 shrink-0">
+                  <Input aria-label="Add-on name" value={a.name} onChange={(e) => addOnRow({ name: e.target.value }, a.id)} placeholder="Extra cheese" className="flex-1 min-w-0" />
+                  <div className="relative w-28 sm:w-32 shrink-0">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
                     <Input aria-label="Add-on price" inputMode="decimal" value={a.price} onChange={(e) => addOnRow({ price: e.target.value }, a.id)} className="pl-6 tabular-nums" />
                   </div>
@@ -583,7 +584,7 @@ export function ItemDetailsView() {
           </CardFooter>
         </Card>
 
-        <div className="space-y-6 lg:sticky lg:top-20">
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-1 lg:sticky lg:top-20">
           <Card>
             <CardHeader title="Photo" description="Dishes with a photo get ordered more." />
             <div className="p-4">
