@@ -313,7 +313,7 @@ function SectionTabs({ item, counts, pathname }) {
   const plan = usePlan();
   if (!item || item.tabs.length < 2) return null;
   return (
-    <nav aria-label={item.label} className="-mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+    <nav aria-label={item.label} className="-mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0 no-scrollbar touch-pan-x">
       <ul className="flex w-max min-w-full gap-1 border-b border-border/80">
         {item.tabs.map((tab) => {
           const active = isActive(tab.href, pathname);
@@ -421,7 +421,7 @@ export function PanelShell({ children }) {
   return (
     <div
       className={cn(
-        'min-h-dvh bg-bg text-text transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
+        'min-h-dvh max-w-full overflow-x-hidden bg-bg text-text transition-[padding] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]',
         collapsed ? 'lg:pl-[64px]' : 'lg:pl-60'
       )}
     >
@@ -921,20 +921,20 @@ function TopBar({ section, cafeName, onMenu, onSearch }) {
   const conn = CONNECTION[usePanelConnection()] ?? CONNECTION.disconnected;
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border/70 bg-bg/70 px-4 backdrop-blur-xl backdrop-saturate-150 sm:px-6 lg:px-8">
-      <IconButton label="Open menu" onClick={onMenu} className="-ml-2 lg:hidden">
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-2 sm:gap-3 border-b border-border/70 bg-bg/70 px-3 sm:px-6 lg:px-8 backdrop-blur-xl backdrop-saturate-150">
+      <IconButton label="Open menu" onClick={onMenu} className="-ml-1 lg:hidden shrink-0">
         <MenuIcon />
       </IconButton>
 
       <div className="flex min-w-0 items-center gap-1.5 text-[13.5px]">
-        {cafeName && <span className="hidden truncate text-text-subtle sm:inline">{cafeName}</span>}
+        {cafeName && <span className="hidden truncate max-w-[140px] sm:max-w-[180px] md:max-w-[220px] text-text-subtle sm:inline">{cafeName}</span>}
         {cafeName && <ChevronRight className="hidden size-3.5 shrink-0 text-text-subtle/70 sm:inline" aria-hidden="true" />}
-        <span className="truncate font-semibold text-text">{section}</span>
+        <span className="truncate font-semibold text-text max-w-[150px] sm:max-w-[220px] md:max-w-none">{section}</span>
       </div>
 
       <span
         className={cn(
-          'ml-1 inline-flex h-[22px] items-center gap-1.5 rounded-full px-2 text-xs font-medium',
+          'ml-1 inline-flex h-[22px] items-center gap-1.5 rounded-full px-2 text-xs font-medium shrink-0',
           CONNECTION_PILL[conn.tone]
         )}
         title={conn.tone === 'green' ? 'Live updates are on' : 'Live updates are not connected'}
@@ -943,26 +943,26 @@ function TopBar({ section, cafeName, onMenu, onSearch }) {
         {conn.label}
       </span>
 
-      <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+      <div className="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
         <button
           type="button"
           onClick={onSearch}
-          className="hidden h-8 w-60 items-center gap-2 rounded-[9px] bg-text/[0.05] px-2.5 text-[13px] text-text-subtle transition-colors hover:bg-text/[0.08] md:flex dark:bg-surface-alt dark:hover:bg-surface-strong"
+          className="hidden h-8 w-36 md:w-44 lg:w-60 items-center gap-2 rounded-[9px] bg-text/[0.05] px-2.5 text-[13px] text-text-subtle transition-colors hover:bg-text/[0.08] md:flex dark:bg-surface-alt dark:hover:bg-surface-strong"
         >
-          <Search className="size-3.5" strokeWidth={2} />
-          <span className="flex-1 text-left">Search</span>
-          <Kbd className="border-transparent bg-surface/70 dark:bg-surface">Ctrl K</Kbd>
+          <Search className="size-3.5 shrink-0" strokeWidth={2} />
+          <span className="flex-1 text-left truncate">Search</span>
+          <Kbd className="border-transparent bg-surface/70 dark:bg-surface shrink-0 hidden lg:inline-flex">Ctrl K</Kbd>
         </button>
-        <IconButton label="Search" onClick={onSearch} className="md:hidden">
+        <IconButton label="Search" onClick={onSearch} className="md:hidden shrink-0">
           <Search />
         </IconButton>
         <Clock />
         <ThemeButton />
-        <ButtonLink to="/restaurant/new-order" size="md" variant="primary" className="hidden sm:inline-flex">
+        <ButtonLink to="/restaurant/new-order" size="md" variant="primary" className="hidden sm:inline-flex shrink-0">
           <Plus />
           New order
         </ButtonLink>
-        <ButtonLink to="/restaurant/kitchen" size="md" className="hidden lg:inline-flex">
+        <ButtonLink to="/restaurant/kitchen" size="md" className="hidden xl:inline-flex shrink-0">
           <ChefHat />
           Kitchen display
         </ButtonLink>

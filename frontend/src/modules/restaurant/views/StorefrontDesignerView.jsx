@@ -1,7 +1,20 @@
 'use client';
 
 import * as React from 'react';
-import { Check, Copy, ExternalLink, ImageOff, QrCode, Smartphone, Upload, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  ImageOff,
+  Plus,
+  QrCode,
+  Smartphone,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { env } from '@/shared/config/env';
 import { useToast } from '@/shared/ui/toast';
@@ -33,15 +46,51 @@ const assetUrl = (url) => (url && url.startsWith('/uploads') ? `${env.NEXT_PUBLI
 const TEXT_FIELDS = ['logo_url', 'cover_image_url', 'banner_link', 'welcome_message', 'announcement', 'wifi_name', 'wifi_password'];
 
 function draftFrom(cafe) {
-  return { tagline: cafe?.tagline || '', ...DEFAULT_STOREFRONT, ...(cafe?.storefront || {}) };
+  const sf = cafe?.storefront || {};
+  let banners = [];
+  if (Array.isArray(sf.banners) && sf.banners.length > 0) {
+    banners = sf.banners.map((b) => ({
+      image_url: b?.image_url || '',
+      link: b?.link || '',
+    }));
+  } else if (sf.cover_image_url) {
+    banners = [{ image_url: sf.cover_image_url, link: sf.banner_link || '' }];
+  }
+
+  return {
+    tagline: cafe?.tagline || '',
+    ...DEFAULT_STOREFRONT,
+    ...sf,
+    banners,
+  };
 }
 
 /** The draft as it would be saved: trimmed text, blanks as null, fixed key order (so it can be compared). */
 function normalizeDraft(d) {
   const out = { tagline: String(d.tagline ?? '').trim() || null };
   Object.keys(DEFAULT_STOREFRONT).forEach((k) => {
+    if (k === 'banners') return;
     out[k] = TEXT_FIELDS.includes(k) ? String(d[k] ?? '').trim() || null : d[k];
   });
+
+  const rawBanners = Array.isArray(d?.banners) ? d.banners : [];
+  const validBanners = rawBanners
+    .map((b) => ({
+      image_url: String(b?.image_url ?? '').trim() || null,
+      link: String(b?.link ?? '').trim() || null,
+    }))
+    .filter((b) => Boolean(b.image_url));
+
+  if (validBanners.length > 0) {
+    out.banners = validBanners;
+    out.cover_image_url = validBanners[0].image_url;
+    out.banner_link = validBanners[0].link;
+  } else {
+    out.banners = [];
+    out.cover_image_url = null;
+    out.banner_link = null;
+  }
+
   return out;
 }
 
@@ -127,8 +176,8 @@ export function StorefrontDesignerView() {
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0 space-y-6">
+      <div className="grid items-start gap-6 grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 xl:col-start-1 xl:row-start-1">
           {cafeLoading || !look ? (
             <Skeleton className="h-[520px] rounded-card" />
           ) : (
@@ -144,9 +193,38 @@ export function StorefrontDesignerView() {
               publishedAt={cafe?.storefront_updated_at}
             />
           )}
+        </div>
 
+        <div className="min-w-0 xl:col-start-2 xl:row-start-1 xl:row-span-3 xl:sticky xl:top-20">
+          <Card className="overflow-hidden">
+            <CardHeader
+              title={
+                <span className="flex items-center gap-2">
+                  <Smartphone className="size-4 text-text-subtle" />
+                  Diner preview
+                </span>
+              }
+              description={
+                dirty
+                  ? 'Showing your unsaved changes. Save to publish them to every table link and QR code.'
+                  : 'Exactly what diners see on your table link, with your live menu and deals.'
+              }
+            />
+            <div className="bg-surface-alt/60 p-4 sm:p-5">
+              {loading || !cafe?.slug || !look ? (
+                <Skeleton className="mx-auto h-[650px] w-full max-w-[300px] rounded-[36px]" />
+              ) : (
+                <LivePreview slug={cafe.slug} cafeName={cafe.name} look={look} tableNumber={tableNumber || '1'} />
+              )}
+            </div>
+          </Card>
+        </div>
+
+        <div className="min-w-0 xl:col-start-1 xl:row-start-2">
           <Readiness cafe={cafe} live={live} loading={loading} />
+        </div>
 
+        <div className="min-w-0 xl:col-start-1 xl:row-start-3">
           <Card>
             <CardHeader
               title="Table links"
@@ -189,31 +267,6 @@ export function StorefrontDesignerView() {
                   Print a QR standee
                 </Button>
               </div>
-            </div>
-          </Card>
-        </div>
-
-        <div className="lg:sticky lg:top-20">
-          <Card className="overflow-hidden">
-            <CardHeader
-              title={
-                <span className="flex items-center gap-2">
-                  <Smartphone className="size-4 text-text-subtle" />
-                  Diner preview
-                </span>
-              }
-              description={
-                dirty
-                  ? 'Showing your unsaved changes. Save to publish them to every table link and QR code.'
-                  : 'Exactly what diners see on your table link, with your live menu and deals.'
-              }
-            />
-            <div className="bg-surface-alt/60 p-5">
-              {loading || !cafe?.slug || !look ? (
-                <Skeleton className="mx-auto h-[650px] w-full max-w-[300px] rounded-[36px]" />
-              ) : (
-                <LivePreview slug={cafe.slug} cafeName={cafe.name} look={look} tableNumber={tableNumber || '1'} />
-              )}
             </div>
           </Card>
         </div>
@@ -289,35 +342,161 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div>
           <ImageInput
-            label="Logo"
-            hint="Square image, shown on the welcome screen and menu header."
+            label="Restaurant Logo"
+            hint="Square logo image, shown on the welcome screen and menu header."
             value={draft.logo_url}
             onChange={(url) => onChange({ logo_url: url })}
             disabled={readOnly}
             square
           />
-          <ImageInput
-            label="Cover banner"
-            hint="Wide photo or poster at the top of the menu, shown as it is with no text over it."
-            value={draft.cover_image_url}
-            onChange={(url) => onChange({ cover_image_url: url })}
-            disabled={readOnly}
-          />
         </div>
 
-        <TextField
-          label="Banner link"
-          optional
-          maxLength={500}
-          placeholder="https://instagram.com/yourcafe"
-          hint="Where diners go when they tap the banner. Left empty, tapping it shows your active offers, if any."
-          error={bannerLinkError(draft.banner_link)}
-          {...field('banner_link')}
-        />
+        <div className="space-y-3 rounded-2xl border border-border/80 bg-surface-alt/30 p-3.5 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[13.5px] font-semibold text-text">Promotional cover banners (Horizontal slide carousel)</p>
+              <p className="text-xs text-text-muted mt-0.5">
+                Upload one or multiple promotional banners. When multiple banners are uploaded, they automatically slide horizontally every 4 seconds on the diner page.
+              </p>
+            </div>
+            {!readOnly && (draft.banners || []).length < 6 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const curr = draft.banners || [];
+                  onChange({ banners: [...curr, { image_url: '', link: '' }] });
+                }}
+                className="shrink-0"
+              >
+                <Plus className="size-3.5" />
+                Add banner
+              </Button>
+            )}
+          </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+          {(draft.banners || []).length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-7 text-center">
+              <ImageOff className="size-8 text-text-subtle mb-2" />
+              <p className="text-[13px] font-medium text-text">No cover banners added yet</p>
+              <p className="text-xs text-text-muted max-w-sm mt-0.5">
+                Add wide banners to showcase special combos, seasonal offers, or your restaurant ambiance.
+              </p>
+              {!readOnly && (
+                <Button
+                  size="sm"
+                  onClick={() => onChange({ banners: [{ image_url: '', link: '' }] })}
+                  className="mt-3.5"
+                >
+                  <Plus className="size-3.5" />
+                  Add banner
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {(draft.banners || []).map((b, idx) => {
+                const isFirst = idx === 0;
+                const isLast = idx === (draft.banners.length - 1);
+                const linkErr = bannerLinkError(b.link);
+
+                const updateBanner = (patch) => {
+                  const updated = [...draft.banners];
+                  updated[idx] = { ...updated[idx], ...patch };
+                  onChange({ banners: updated });
+                };
+
+                const removeBanner = () => {
+                  const updated = draft.banners.filter((_, i) => i !== idx);
+                  onChange({ banners: updated });
+                };
+
+                const moveBanner = (dir) => {
+                  const targetIdx = idx + dir;
+                  if (targetIdx < 0 || targetIdx >= draft.banners.length) return;
+                  const updated = [...draft.banners];
+                  const temp = updated[idx];
+                  updated[idx] = updated[targetIdx];
+                  updated[targetIdx] = temp;
+                  onChange({ banners: updated });
+                };
+
+                return (
+                  <div key={idx} className="rounded-xl border border-border bg-surface p-3 sm:p-4 space-y-3 shadow-xs">
+                    <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex size-5 items-center justify-center rounded-full bg-text/5 text-[11px] font-bold text-text">
+                          {idx + 1}
+                        </span>
+                        <p className="text-[13px] font-semibold text-text">
+                          Banner {idx + 1} {isFirst && <span className="text-xs font-normal text-text-muted">(Primary)</span>}
+                        </p>
+                      </div>
+
+                      {!readOnly && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isFirst}
+                            onClick={() => moveBanner(-1)}
+                            className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-alt hover:text-text disabled:opacity-30 cursor-pointer"
+                            title="Move banner up"
+                          >
+                            <ChevronUp className="size-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isLast}
+                            onClick={() => moveBanner(1)}
+                            className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-alt hover:text-text disabled:opacity-30 cursor-pointer"
+                            title="Move banner down"
+                          >
+                            <ChevronDown className="size-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={removeBanner}
+                            className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-tone-red-bg hover:text-tone-red-fg cursor-pointer"
+                            title="Remove banner"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid gap-3.5 grid-cols-1 md:grid-cols-[auto_1fr] items-start">
+                      <div className="shrink-0">
+                        <BannerImagePicker
+                          value={b.image_url}
+                          onChange={(url) => updateBanner({ image_url: url })}
+                          disabled={readOnly}
+                        />
+                      </div>
+
+                      <div className="min-w-0 space-y-1 flex-1">
+                        <TextField
+                          label="Where tapping this banner goes"
+                          optional
+                          placeholder="https://instagram.com/yourcafe or /user/menu"
+                          hint="Left empty, tapping it shows your active offers."
+                          error={linkErr}
+                          value={b.link ?? ''}
+                          disabled={readOnly}
+                          onChange={(e) => updateBanner({ link: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <TextField label="Tagline" optional maxLength={160} placeholder="Wood-fired pizza & craft coffee" {...field('tagline')} />
           <TextField
             label="Welcome message"
@@ -337,7 +516,7 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
           {...field('announcement')}
         />
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2">
           <TextField label="Guest Wi-Fi name" optional maxLength={64} placeholder="RoyalCafe-Guest" {...field('wifi_name')} />
           <TextField label="Wi-Fi password" optional maxLength={64} placeholder="Shown on the welcome screen" {...field('wifi_password')} />
         </div>
@@ -358,8 +537,8 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
         </div>
       </div>
       {!readOnly && (
-        <CardFooter className="flex-wrap justify-between">
-          <p className={cn('min-w-0 text-xs', dirty ? 'text-tone-amber-fg' : 'text-text-muted')}>
+        <CardFooter className="flex-wrap items-center justify-between gap-3">
+          <p className={cn('min-w-0 flex-1 text-xs', dirty ? 'text-tone-amber-fg' : 'text-text-muted')}>
             {dirty
               ? 'You have unsaved changes. Diners still see the previous look until you publish.'
               : `Live on ${tableCount ? `all ${tableCount} table link${tableCount === 1 ? '' : 's'} & QR codes` : 'your diner link'}${
@@ -368,17 +547,75 @@ function StorefrontEditor({ draft, onChange, readOnly, dirty, saving, onSave, on
                     : ''
                 }`}
           </p>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Button onClick={onDiscard} disabled={!dirty || saving}>
               Discard
             </Button>
-            <Button variant="primary" onClick={onSave} disabled={!dirty || Boolean(bannerLinkError(draft.banner_link))} loading={saving}>
+            <Button
+              variant="primary"
+              onClick={onSave}
+              disabled={!dirty || (draft.banners || []).some((b) => Boolean(bannerLinkError(b.link)))}
+              loading={saving}
+            >
               Save &amp; publish
             </Button>
           </div>
         </CardFooter>
       )}
     </Card>
+  );
+}
+
+export function BannerImagePicker({ value, onChange, disabled }) {
+  const { toast } = useToast();
+  const inputRef = React.useRef(null);
+  const [uploading, setUploading] = React.useState(false);
+  const [broken, setBroken] = React.useState(false);
+
+  React.useEffect(() => setBroken(false), [value]);
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast('Image is larger than 5 MB', 'danger');
+      return;
+    }
+    setUploading(true);
+    try {
+      const res = await uploadImageRequest(file);
+      onChange(res.url);
+    } catch (err) {
+      toast(errorMessage(err) || 'Upload failed', 'danger');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap xs:flex-nowrap sm:flex-nowrap items-center gap-3">
+      <div className="relative flex h-16 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-alt text-text-subtle shadow-xs">
+        {value && !broken ? (
+          <img src={assetUrl(value)} alt="" className="size-full object-cover" onError={() => setBroken(true)} />
+        ) : (
+          <ImageOff className="size-5" />
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" onClick={() => inputRef.current?.click()} disabled={disabled} loading={uploading} className="shrink-0">
+          <Upload className="size-3.5" />
+          {value ? 'Replace' : 'Upload photo'}
+        </Button>
+        {value && (
+          <Button size="sm" variant="ghost" onClick={() => onChange(null)} disabled={disabled} className="shrink-0 text-text-subtle hover:text-tone-red-fg">
+            <X className="size-3.5" />
+            Clear
+          </Button>
+        )}
+      </div>
+      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={pick} />
+    </div>
   );
 }
 
@@ -410,35 +647,35 @@ export function ImageInput({ label, hint, value, onChange, disabled, square }) {
   };
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 rounded-xl border border-border/80 bg-surface-alt/30 p-3 sm:p-3.5">
       <FieldLabel optional>{label}</FieldLabel>
-      <div className="flex items-start gap-3">
+      <div className="mt-2 flex flex-wrap sm:flex-nowrap items-start gap-3">
         <div
           className={cn(
-            'flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-surface-alt text-text-subtle',
-            square ? 'size-16' : 'h-16 w-28'
+            'relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-surface text-text-subtle shadow-xs',
+            square ? 'size-16 sm:size-20' : 'h-16 w-28 sm:h-20 sm:w-32'
           )}
         >
           {value && !broken ? (
             <img src={assetUrl(value)} alt="" className="size-full object-cover" onError={() => setBroken(true)} />
           ) : (
-            <ImageOff className="size-4" />
+            <ImageOff className="size-5" />
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => inputRef.current?.click()} disabled={disabled} loading={uploading}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => inputRef.current?.click()} disabled={disabled} loading={uploading} className="shrink-0">
               <Upload />
               {value ? 'Replace' : 'Upload'}
             </Button>
             {value && (
-              <Button size="sm" variant="ghost" onClick={() => onChange(null)} disabled={disabled}>
+              <Button size="sm" variant="ghost" onClick={() => onChange(null)} disabled={disabled} className="shrink-0 text-text-subtle hover:text-tone-red-fg">
                 <X />
                 Remove
               </Button>
             )}
           </div>
-          <p className="text-xs text-text-muted">{broken ? "This image can't be loaded. Upload it again." : hint}</p>
+          <p className="text-xs text-text-muted leading-relaxed break-words">{broken ? "This image can't be loaded. Upload it again." : hint}</p>
         </div>
       </div>
       <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={pick} />

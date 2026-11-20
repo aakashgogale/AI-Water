@@ -420,7 +420,26 @@ function mapItem(it) {
 /** The restaurant's saved diner-page look (from the panel's Storefront page), images resolved to full URLs. */
 export function mapStorefront(sf) {
   if (!sf) return null;
-  return { ...sf, logo_url: assetUrl(sf.logo_url), cover_image_url: assetUrl(sf.cover_image_url) };
+  const banners = (sf.banners || [])
+    .map((b) => ({
+      ...b,
+      image_url: assetUrl(b.image_url),
+      link: b.link ? String(b.link).trim() : null,
+    }))
+    .filter((b) => Boolean(b.image_url));
+
+  const coverUrl = assetUrl(sf.cover_image_url);
+  if (banners.length === 0 && coverUrl) {
+    banners.push({ image_url: coverUrl, link: sf.banner_link || null });
+  }
+
+  return {
+    ...sf,
+    logo_url: assetUrl(sf.logo_url),
+    cover_image_url: coverUrl || banners[0]?.image_url || null,
+    banner_link: sf.banner_link || banners[0]?.link || null,
+    banners,
+  };
 }
 
 /** Shapes GET /v1/public/menu for the diner screens. Shared with the panel's Storefront preview. */
