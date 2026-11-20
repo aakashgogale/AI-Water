@@ -47,6 +47,10 @@ const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().t
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 function formFrom(item, defaultCategory) {
+  const variants = (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) }));
+  const variantPrices = variants.map((v) => Number(v.price)).filter((n) => n > 0);
+  const minVariantPrice = variantPrices.length > 0 ? String(Math.min(...variantPrices)) : '';
+
   return {
     name: item?.name ?? '',
     description: item?.description ?? '',
@@ -54,8 +58,8 @@ function formFrom(item, defaultCategory) {
     newCategory: '',
     foodType: item ? foodTypeOf(item) : 'Veg',
     extraTags: (item?.dietary_tags ?? []).filter((t) => t === 'vegan' || t === 'jain'),
-    price: paiseToRupeesInput(item?.price_paise),
-    variants: (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
+    price: minVariantPrice || paiseToRupeesInput(item?.price_paise),
+    variants,
     preparationTime: item?.preparation_time ?? '',
     imageUrl: item?.image_url ?? '',
     spiceLevel: item?.spice_level ?? '',
@@ -125,14 +129,34 @@ export function ItemDetailsView() {
     );
   }
 
+  const effectiveBasePricePaise = () => {
+    const variantPrices = form.variants
+      .map((v) => rupeesToPaise(v.price))
+      .filter((p) => p > 0);
+    if (variantPrices.length > 0) return Math.min(...variantPrices);
+    return rupeesToPaise(form.price);
+  };
+
   const validate = () => {
     const e = {};
     if (!form.name.trim()) e.name = 'Enter the dish name';
     if (form.category === NEW_CATEGORY ? !form.newCategory.trim() : !form.category) e.category = 'Choose or create a category';
-    if (rupeesToPaise(form.price) <= 0) e.price = 'Enter a price above ₹0';
-    if (form.variants.some((v) => !v.name.trim() || rupeesToPaise(v.price) <= 0)) e.variants = 'Give every size a name and a price above ₹0';
-    const names = form.variants.map((v) => v.name.trim().toLowerCase()).filter(Boolean);
-    if (new Set(names).size !== names.length) e.variants = 'Two sizes have the same name';
+
+    const hasSizes = form.variants.length > 0;
+    if (hasSizes) {
+      if (form.variants.some((v) => !v.name.trim() || rupeesToPaise(v.price) <= 0)) {
+        e.variants = 'Give every size a name and a price above ₹0';
+      }
+      const names = form.variants.map((v) => v.name.trim().toLowerCase()).filter(Boolean);
+      if (new Set(names).size !== names.length) {
+        e.variants = 'Two sizes have the same name';
+      }
+    } else {
+      if (rupeesToPaise(form.price) <= 0) {
+        e.price = 'Enter a price above ₹0';
+      }
+    }
+
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -142,7 +166,7 @@ export function ItemDetailsView() {
       name: form.name.trim(),
       description: form.description.trim(),
       category: categoryName,
-      price_paise: rupeesToPaise(form.price),
+      price_paise: effectiveBasePricePaise(),
       dietary_tags: form.foodType === 'Non-Veg' ? ['non-veg'] : form.foodType === 'Egg' ? ['egg'] : ['veg', ...form.extraTags],
       variants: form.variants.map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) })),
       preparation_time: form.preparationTime || null,
@@ -293,7 +317,29 @@ export function ItemDetailsView() {
 
             <FormSection stacked title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
               <div className="grid gap-4 sm:grid-cols-2">
-                <PriceField label="Base price" value={form.price} onChange={(v) => set({ price: v })} error={errors.price} required />
+                <PriceField
+                  label="Base price"
+                  value={
+                    form.variants.length > 0 && form.variants.some((v) => Number(v.price) > 0)
+                      ? String(Math.min(...form.variants.map((v) => Number(v.price)).filter((n) => n > 0)))
+                      : form.price
+                  }
+                  onChange={(v) => {
+                    if (form.variants.length === 0) set({ price: v });
+                  }}
+                  error={form.variants.length === 0 ? errors.price : undefined}
+                  required={form.variants.length === 0}
+                  readOnly={form.variants.length > 0}
+                  hint={
+                    form.variants.length > 0
+                      ? `Auto-synced from lowest size (₹${
+                          form.variants.some((v) => Number(v.price) > 0)
+                            ? Math.min(...form.variants.map((v) => Number(v.price)).filter((n) => n > 0))
+                            : '—'
+                        }). Diners see this starting price on the menu.`
+                      : 'Price charged to diners when there are no sizes.'
+                  }
+                />
                 <Select
                   label="Preparation time"
                   optional
@@ -604,7 +650,7 @@ export function ItemDetailsView() {
   );
 }
 
-function PriceField({ label, value, onChange, error, required }) {
+function PriceField({ label, value, onChange, error, required, readOnly, hint }) {
   const inputId = React.useId();
   return (
     <div>
@@ -614,14 +660,19 @@ function PriceField({ label, value, onChange, error, required }) {
         <Input
           id={inputId}
           required={required}
+          readOnly={readOnly}
           inputMode="decimal"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="240"
+          placeholder="e.g. 180"
           aria-invalid={error ? true : undefined}
-          className="pl-6 tabular-nums"
+          className={cn(
+            'pl-6 tabular-nums',
+            readOnly && 'bg-surface-alt/70 text-text font-medium cursor-default focus:border-border'
+          )}
         />
       </div>
+      {hint && !error && <p className="mt-1 text-xs text-text-muted">{hint}</p>}
       {error && <p className="mt-1.5 text-xs text-tone-red-fg">{error}</p>}
     </div>
   );
