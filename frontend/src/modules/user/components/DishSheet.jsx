@@ -71,13 +71,25 @@ export function AllergenInfo({ allergens }) {
  */
 export function DishSheet({ item, onClose, source }) {
   const { addToCart } = useUserCart();
-  const sizes = item.variants || [];
+  const rawSizes = item.variants || [];
+  // Sort sizes ascending by price so lowest price portion is first and pre-selected
+  const sizes = useMemo(
+    () => [...rawSizes].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0)),
+    [rawSizes]
+  );
   const extras = item.addOns || [];
-  const [sizeId, setSizeId] = useState(sizes[0]?.id || null);
+  const defaultSizeId = sizes[0]?.id || null;
+  const [sizeId, setSizeId] = useState(defaultSizeId);
   const [picked, setPicked] = useState([]);
   const [note, setNote] = useState('');
   const [quantity, setQuantity] = useState(1);
   const available = item.isAvailable !== false;
+
+  useEffect(() => {
+    if (defaultSizeId && (!sizeId || !sizes.some((s) => s.id === sizeId))) {
+      setSizeId(defaultSizeId);
+    }
+  }, [defaultSizeId, sizeId, sizes]);
 
   // Esc closes; the page behind doesn't scroll while the sheet is open.
   useEffect(() => {
@@ -91,7 +103,7 @@ export function DishSheet({ item, onClose, source }) {
     };
   }, [onClose]);
 
-  const size = sizes.find((s) => s.id === sizeId) || null;
+  const size = sizes.find((s) => s.id === sizeId) || sizes[0] || null;
   const chosenExtras = extras.filter((a) => picked.includes(a.id));
   const unit = useMemo(
     () => (size ? size.price : item.price) + chosenExtras.reduce((n, a) => n + a.price, 0),
@@ -312,7 +324,7 @@ export function DishSheet({ item, onClose, source }) {
             disabled={!available}
             className="flex h-11 flex-1 cursor-pointer items-center justify-between rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300"
           >
-            <span>{available ? 'Add to cart' : 'Sold out'}</span>
+            <span>{available ? (size ? `Add ${size.name}` : 'Add to cart') : 'Sold out'}</span>
             {available && <span className="tabular-nums">{formatCurrency(unit * quantity)}</span>}
           </button>
         </div>

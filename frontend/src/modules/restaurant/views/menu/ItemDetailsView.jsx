@@ -28,7 +28,7 @@ import {
   Textarea,
   Toggle,
 } from '../../components/ui';
-import { FoodTypeMark, PREP_TIMES, PhotoField, assetUrl, foodTypeOf, menuCategories } from './menuShared';
+import { FoodTypeMark, PREP_TIMES, PhotoField, assetUrl, foodTypeOf, menuCategories, SIZE_PRESETS } from './menuShared';
 
 const MAX_NAME = 70;
 const MAX_DESCRIPTION = 500;
@@ -47,6 +47,12 @@ const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().t
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 function formFrom(item, defaultCategory) {
+  const rawVariants = (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) }));
+  // Sort variants ascending by price so lowest size is first and default
+  const variants = [...rawVariants].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+  const variantPrices = variants.map((v) => Number(v.price)).filter((n) => n > 0);
+  const minVariantPrice = variantPrices.length > 0 ? String(Math.min(...variantPrices)) : '';
+
   return {
     name: item?.name ?? '',
     description: item?.description ?? '',
@@ -54,8 +60,8 @@ function formFrom(item, defaultCategory) {
     newCategory: '',
     foodType: item ? foodTypeOf(item) : 'Veg',
     extraTags: (item?.dietary_tags ?? []).filter((t) => t === 'vegan' || t === 'jain'),
-    price: paiseToRupeesInput(item?.price_paise),
-    variants: (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
+    price: minVariantPrice || paiseToRupeesInput(item?.price_paise),
+    variants,
     preparationTime: item?.preparation_time ?? '',
     imageUrl: item?.image_url ?? '',
     spiceLevel: item?.spice_level ?? '',
@@ -109,7 +115,7 @@ export function ItemDetailsView() {
 
   if (isLoading || (!form && (isNew || item))) {
     return (
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <Skeleton className="h-[640px] rounded-card" />
         <Skeleton className="h-80 rounded-card" />
       </div>
@@ -125,14 +131,34 @@ export function ItemDetailsView() {
     );
   }
 
+  const effectiveBasePricePaise = () => {
+    const variantPrices = form.variants
+      .map((v) => rupeesToPaise(v.price))
+      .filter((p) => p > 0);
+    if (variantPrices.length > 0) return Math.min(...variantPrices);
+    return rupeesToPaise(form.price);
+  };
+
   const validate = () => {
     const e = {};
     if (!form.name.trim()) e.name = 'Enter the dish name';
     if (form.category === NEW_CATEGORY ? !form.newCategory.trim() : !form.category) e.category = 'Choose or create a category';
-    if (rupeesToPaise(form.price) <= 0) e.price = 'Enter a price above ₹0';
-    if (form.variants.some((v) => !v.name.trim() || rupeesToPaise(v.price) <= 0)) e.variants = 'Give every size a name and a price above ₹0';
-    const names = form.variants.map((v) => v.name.trim().toLowerCase()).filter(Boolean);
-    if (new Set(names).size !== names.length) e.variants = 'Two sizes have the same name';
+
+    const hasSizes = form.variants.length > 0;
+    if (hasSizes) {
+      if (form.variants.some((v) => !v.name.trim() || rupeesToPaise(v.price) <= 0)) {
+        e.variants = 'Give every size a name and a price above ₹0';
+      }
+      const names = form.variants.map((v) => v.name.trim().toLowerCase()).filter(Boolean);
+      if (new Set(names).size !== names.length) {
+        e.variants = 'Two sizes have the same name';
+      }
+    } else {
+      if (rupeesToPaise(form.price) <= 0) {
+        e.price = 'Enter a price above ₹0';
+      }
+    }
+
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -142,9 +168,11 @@ export function ItemDetailsView() {
       name: form.name.trim(),
       description: form.description.trim(),
       category: categoryName,
-      price_paise: rupeesToPaise(form.price),
+      price_paise: effectiveBasePricePaise(),
       dietary_tags: form.foodType === 'Non-Veg' ? ['non-veg'] : form.foodType === 'Egg' ? ['egg'] : ['veg', ...form.extraTags],
-      variants: form.variants.map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) })),
+      variants: form.variants
+        .map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) }))
+        .sort((a, b) => (a.price_paise || 0) - (b.price_paise || 0)),
       preparation_time: form.preparationTime || null,
       image_url: form.imageUrl || null,
       spice_level: form.spiceLevel || null,
@@ -215,10 +243,10 @@ export function ItemDetailsView() {
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
         <Card>
-          <form id="item-form" onSubmit={submit} className="divide-y divide-border px-5">
-            <FormSection title="Basics" description="What diners see on the menu. The AI waiter also reads the description.">
+          <form id="item-form" onSubmit={submit} className="divide-y divide-border px-5 sm:px-6">
+            <FormSection stacked title="Basics" description="What diners see on the menu. The AI waiter also reads the description.">
               <TextField
                 label="Item name"
                 required
@@ -291,9 +319,31 @@ export function ItemDetailsView() {
               </div>
             </FormSection>
 
-            <FormSection title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
+            <FormSection stacked title="Price & sizes" description="Before GST; tax settings apply at checkout. Add sizes when a dish comes in portions like Half and Full.">
               <div className="grid gap-4 sm:grid-cols-2">
-                <PriceField label="Base price" value={form.price} onChange={(v) => set({ price: v })} error={errors.price} required />
+                <PriceField
+                  label="Base price"
+                  value={
+                    form.variants.length > 0 && form.variants.some((v) => Number(v.price) > 0)
+                      ? String(Math.min(...form.variants.map((v) => Number(v.price)).filter((n) => n > 0)))
+                      : form.price
+                  }
+                  onChange={(v) => {
+                    if (form.variants.length === 0) set({ price: v });
+                  }}
+                  error={form.variants.length === 0 ? errors.price : undefined}
+                  required={form.variants.length === 0}
+                  readOnly={form.variants.length > 0}
+                  hint={
+                    form.variants.length > 0
+                      ? `Auto-synced from lowest size (₹${
+                          form.variants.some((v) => Number(v.price) > 0)
+                            ? Math.min(...form.variants.map((v) => Number(v.price)).filter((n) => n > 0))
+                            : '—'
+                        }). Diners see this starting price on the menu.`
+                      : 'Price charged to diners when there are no sizes.'
+                  }
+                />
                 <Select
                   label="Preparation time"
                   optional
@@ -312,6 +362,37 @@ export function ItemDetailsView() {
 
               <div>
                 <FieldLabel optional>Sizes</FieldLabel>
+
+                {/* Industry Standard Quick Presets */}
+                <div className="mb-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-medium text-text-subtle">Quick presets:</span>
+                  {SIZE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        const base = form.price || '';
+                        const newVariants = preset.sizes.map((name, index) => {
+                          const existing = form.variants[index];
+                          return {
+                            id: existing?.id || newId('size'),
+                            name,
+                            price: existing?.price || (index === 0 ? base : ''),
+                          };
+                        });
+                        const prices = newVariants.map((v) => Number(v.price)).filter((n) => n > 0);
+                        set({
+                          variants: newVariants,
+                          price: prices.length ? String(Math.min(...prices)) : form.price,
+                        });
+                      }}
+                      className="rounded-md border border-border/80 bg-surface px-2 py-0.5 text-[11px] font-medium text-text hover:border-accent hover:bg-accent/10 hover:text-accent transition-colors cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
                 {form.variants.length === 0 ? (
                   <p className="text-[13px] text-text-muted">No sizes. Diners order this dish at the base price.</p>
                 ) : (
@@ -323,25 +404,48 @@ export function ItemDetailsView() {
                           maxLength={40}
                           value={v.name}
                           onChange={(e) => sizeRow({ name: e.target.value }, v.id)}
-                          placeholder={i === 0 ? 'Half' : 'Full'}
-                          className="flex-1"
+                          placeholder={i === 0 ? 'e.g. Half' : i === 1 ? 'e.g. Full' : 'Size name'}
+                          className="flex-1 min-w-0"
                         />
-                        <div className="relative w-32 shrink-0">
+                        <div className="relative w-28 sm:w-32 shrink-0">
                           <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
                           <Input
                             aria-label="Size price"
                             inputMode="decimal"
                             value={v.price}
-                            onChange={(e) => sizeRow({ price: e.target.value }, v.id)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const next = form.variants.map((x) => (x.id === v.id ? { ...x, price: val } : x));
+                              const prices = next.map((x) => Number(x.price)).filter((n) => n > 0);
+                              const minPrice = prices.length ? String(Math.min(...prices)) : form.price;
+                              set({ variants: next, price: minPrice || form.price });
+                            }}
                             className="pl-6 tabular-nums"
                           />
                         </div>
-                        <IconButton label="Remove size" variant="danger-ghost" onClick={() => set({ variants: form.variants.filter((x) => x.id !== v.id) })}>
+                        <IconButton
+                          label="Remove size"
+                          variant="danger-ghost"
+                          onClick={() => {
+                            const next = form.variants.filter((x) => x.id !== v.id);
+                            const prices = next.map((x) => Number(x.price)).filter((n) => n > 0);
+                            set({ variants: next, price: prices.length ? String(Math.min(...prices)) : form.price });
+                          }}
+                        >
                           <X />
                         </IconButton>
                       </div>
                     ))}
-                    <p className="text-xs text-text-muted">The base price shows on the menu; diners pick a size when they add the dish.</p>
+                    <div className="flex items-center justify-between pt-1">
+                      <p className="text-xs text-text-muted">The base price shows on the menu; diners pick a size when they add the dish.</p>
+                      <button
+                        type="button"
+                        onClick={() => set({ variants: [] })}
+                        className="text-xs text-tone-red-fg hover:underline cursor-pointer"
+                      >
+                        Remove all sizes
+                      </button>
+                    </div>
                   </div>
                 )}
                 {errors.variants && <p className="mt-1.5 text-xs text-tone-red-fg">{errors.variants}</p>}
@@ -357,7 +461,7 @@ export function ItemDetailsView() {
               </div>
             </FormSection>
 
-            <FormSection title="Availability">
+            <FormSection stacked title="Availability">
               <SwitchRow title="Live on menu" description={form.live ? 'Diners can see this dish.' : 'Hidden from diners until you turn it on.'} checked={form.live} onChange={(v) => set({ live: v })} />
               <SwitchRow title="Available" description={form.inStock ? 'Diners can order it now.' : 'Switched off by hand: shown as sold out.'} checked={form.inStock} onChange={(v) => set({ inStock: v })} />
               <StockOption form={form} set={set} item={item} />
@@ -386,6 +490,7 @@ export function ItemDetailsView() {
             </FormSection>
 
             <FormSection
+              stacked
               title="Spice level, tags & nutrition"
               description="All optional — empty fields stay hidden on the menu. The AI waiter and smart search read these live."
             >
@@ -470,7 +575,7 @@ export function ItemDetailsView() {
               </div>
             </FormSection>
 
-            <FormSection title="Allergens" description="Until staff verify allergens, the AI waiter asks diners to confirm with staff.">
+            <FormSection stacked title="Allergens" description="Until staff verify allergens, the AI waiter asks diners to confirm with staff.">
               <div>
                 <FieldLabel>Contains</FieldLabel>
                 <div className="flex flex-wrap gap-1.5">
@@ -501,12 +606,12 @@ export function ItemDetailsView() {
               />
             </FormSection>
 
-            <FormSection title="Add-ons" description="Paid extras, like extra cheese or a dip.">
+            <FormSection stacked title="Add-ons" description="Paid extras, like extra cheese or a dip.">
               {form.addOns.length === 0 && <p className="text-[13px] text-text-muted">No add-ons.</p>}
               {form.addOns.map((a) => (
                 <div key={a.id} className="flex items-center gap-2">
-                  <Input aria-label="Add-on name" value={a.name} onChange={(e) => addOnRow({ name: e.target.value }, a.id)} placeholder="Extra cheese" className="flex-1" />
-                  <div className="relative w-32 shrink-0">
+                  <Input aria-label="Add-on name" value={a.name} onChange={(e) => addOnRow({ name: e.target.value }, a.id)} placeholder="Extra cheese" className="flex-1 min-w-0" />
+                  <div className="relative w-28 sm:w-32 shrink-0">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-text-subtle">₹</span>
                     <Input aria-label="Add-on price" inputMode="decimal" value={a.price} onChange={(e) => addOnRow({ price: e.target.value }, a.id)} className="pl-6 tabular-nums" />
                   </div>
@@ -529,7 +634,7 @@ export function ItemDetailsView() {
           </CardFooter>
         </Card>
 
-        <div className="space-y-6 lg:sticky lg:top-20">
+        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-1 lg:sticky lg:top-20">
           <Card>
             <CardHeader title="Photo" description="Dishes with a photo get ordered more." />
             <div className="p-4">
@@ -549,7 +654,7 @@ export function ItemDetailsView() {
   );
 }
 
-function PriceField({ label, value, onChange, error, required }) {
+function PriceField({ label, value, onChange, error, required, readOnly, hint }) {
   const inputId = React.useId();
   return (
     <div>
@@ -559,14 +664,19 @@ function PriceField({ label, value, onChange, error, required }) {
         <Input
           id={inputId}
           required={required}
+          readOnly={readOnly}
           inputMode="decimal"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="240"
+          placeholder="e.g. 180"
           aria-invalid={error ? true : undefined}
-          className="pl-6 tabular-nums"
+          className={cn(
+            'pl-6 tabular-nums',
+            readOnly && 'bg-surface-alt/70 text-text font-medium cursor-default focus:border-border'
+          )}
         />
       </div>
+      {hint && !error && <p className="mt-1 text-xs text-text-muted">{hint}</p>}
       {error && <p className="mt-1.5 text-xs text-tone-red-fg">{error}</p>}
     </div>
   );
