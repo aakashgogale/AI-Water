@@ -293,10 +293,13 @@ function toForm(items) {
 
 function fromForm(rows) {
   return rows.map((r) => {
-    const validVariants = r.variants.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), price_paise: rupeesToPaise(v.price) || null }));
+    const validVariants = r.variants
+      .filter((v) => v.name.trim())
+      .map((v) => ({ name: v.name.trim(), price_paise: rupeesToPaise(v.price) || null }))
+      .sort((a, b) => (a.price_paise || 0) - (b.price_paise || 0));
     const variantPrices = validVariants.map((v) => v.price_paise).filter((p) => p && p > 0);
     const minVariantPrice = variantPrices.length ? Math.min(...variantPrices) : null;
-    const basePrice = rupeesToPaise(r.price) || minVariantPrice || null;
+    const basePrice = minVariantPrice || rupeesToPaise(r.price) || null;
     return {
       key: r.key,
       name: r.name.trim(),

@@ -190,6 +190,8 @@ def _consolidate_portion_items(items: List[Dict[str, Any]]) -> List[Dict[str, An
             valid_prices = [v["price_paise"] for v in combined_variants if v.get("price_paise")]
             merged_item = dict(first_item)
             merged_item["name"] = primary_base_name
+            # Sort variants by price ascending so lowest price size is first
+            combined_variants.sort(key=lambda v: v.get("price_paise") or 0)
             merged_item["variants"] = combined_variants
             merged_item["price_paise"] = min(valid_prices) if valid_prices else first_item.get("price_paise")
             merge_targets[first_idx] = merged_item
@@ -265,6 +267,8 @@ def normalize_extraction(data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], st
             price = _to_paise(raw.get("price"))
             size_prices = [v["price_paise"] for v in variants if v.get("price_paise")]
             if size_prices:
+                # Sort variants by price ascending so lowest price portion is first
+                variants.sort(key=lambda v: v.get("price_paise") or 0)
                 # Base price defaults to lowest size price ("from Rs ...")
                 if price is None or price not in size_prices:
                     price = min(size_prices)

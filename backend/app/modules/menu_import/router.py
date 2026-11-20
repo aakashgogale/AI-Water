@@ -314,15 +314,18 @@ async def publish_menu_import(
     now = _now()
     item_docs = []
     for item in chosen:
+        raw_variants = [v for v in (item.get("variants") or []) if v.get("price_paise")]
+        sorted_variants = sorted(raw_variants, key=lambda v: v.get("price_paise") or 0)
         variants = [
             {"id": f"{re.sub(r'[^a-z0-9]+', '-', v['name'].lower()).strip('-')[:30] or 'size'}-{n}", "name": v["name"], "price_paise": v["price_paise"]}
-            for n, v in enumerate(item.get("variants") or [], start=1)
+            for n, v in enumerate(sorted_variants, start=1)
         ]
+        effective_price = sorted_variants[0]["price_paise"] if sorted_variants else item["price_paise"]
         menu_item = MenuItemCreate(
             name=item["name"],
             description=item.get("description") or "",
             category=item["category"].strip(),
-            price_paise=item["price_paise"],
+            price_paise=effective_price,
             dietary_tags=[item["diet"]],
             variants=variants,
             image_url=(doc.get("images") or {}).get(item["key"]) if item.get("use_image", True) else None,

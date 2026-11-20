@@ -47,7 +47,9 @@ const newId = (prefix) => `${prefix}_${Date.now().toString(36)}${Math.random().t
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 function formFrom(item, defaultCategory) {
-  const variants = (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) }));
+  const rawVariants = (item?.variants ?? []).map((v) => ({ id: v.id, name: v.name, price: paiseToRupeesInput(v.price_paise) }));
+  // Sort variants ascending by price so lowest size is first and default
+  const variants = [...rawVariants].sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
   const variantPrices = variants.map((v) => Number(v.price)).filter((n) => n > 0);
   const minVariantPrice = variantPrices.length > 0 ? String(Math.min(...variantPrices)) : '';
 
@@ -168,7 +170,9 @@ export function ItemDetailsView() {
       category: categoryName,
       price_paise: effectiveBasePricePaise(),
       dietary_tags: form.foodType === 'Non-Veg' ? ['non-veg'] : form.foodType === 'Egg' ? ['egg'] : ['veg', ...form.extraTags],
-      variants: form.variants.map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) })),
+      variants: form.variants
+        .map((v) => ({ id: v.id, name: v.name.trim(), price_paise: rupeesToPaise(v.price) }))
+        .sort((a, b) => (a.price_paise || 0) - (b.price_paise || 0)),
       preparation_time: form.preparationTime || null,
       image_url: form.imageUrl || null,
       spice_level: form.spiceLevel || null,
