@@ -522,13 +522,50 @@ async def _retry_or_give_up(db, job: Dict[str, Any], reason: str) -> None:
             return
     if attempts < MAX_ATTEMPTS and job.get("status") == "sent":
         # Wait a little before trying again: a printer being restarted or refilled with paper gets time to come back.
-        later = utcnow() + timedelta(seconds=RETRY_DELAY_SECONDS * max(attempts, 1))
-        await db.print_jobs.update_one(
+        delay = RETRY_DELAY_SECONDS * max(attempts, 1)
+        later = utcnow() + timedelta(seconds=delay)
+        res = await db.print_jobs.update_one(
             {"_id": job["_id"], "status": "sent"},
             {"$set": {"status": "queued", "not_before": later, "queued_at": later, "updated_at": utcnow()}},
         )
+        if res.modified_count:
+            _wake_when_due(db, job["_id"], delay)
         return
     await _fail(db, job, reason)
+
+
+_WAKE_TASKS: set = set()
+
+
+def _wake_when_due(db, job_id, delay: float) -> None:
+    """
+    Wakes the print device when a retry becomes due. Without this the device only finds the retry on its
+    next 20-second poll, which added up to half a minute to every retried KOT. If the server restarts
+    before then, the poll still picks it up.
+    """
+    async def run():
+        await asyncio.sleep(delay + 0.5)
+        job = await db.print_jobs.find_one({"_id": job_id, "status": "queued"})
+        if job and job.get("delivery", "agent") == "agent":
+            await dispatch(db, job)
+
+    try:
+        task = asyncio.get_running_loop().create_task(run())
+    except RuntimeError:  # no event loop (scripts): the device's poll picks the retry up
+        return
+    _WAKE_TASKS.add(task)
+    task.add_done_callback(_WAKE_TASKS.discard)
+
+
+IN_FLIGHT_WINDOW = timedelta(minutes=3)
+
+
+async def kot_in_flight(db, cafe_id: str, order_id: str) -> Optional[Dict[str, Any]]:
+    """A KOT for this order that is still on its way to the printer (queued, or picked up and not yet confirmed)."""
+    return await db.print_jobs.find_one({
+        "cafe_id": cafe_id, "order_id": order_id, "kind": "kot", "status": {"$in": ["queued", "sent"]},
+        "created_at": {"$gte": utcnow() - IN_FLIGHT_WINDOW},
+    })
 
 
 async def sweep_once(db) -> None:

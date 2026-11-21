@@ -1,3 +1,4 @@
+import asyncio
 import base64
 from datetime import timedelta
 
@@ -195,6 +196,41 @@ async def test_a_failed_print_is_retried_after_a_pause(client, world):
     assert printer["status"] == "error"
 
 
+@pytest.mark.asyncio
+async def test_a_retry_wakes_the_device_when_it_is_due(client, world, monkeypatch):
+    db, owner, cafe = world["db"], world["owner_a"], world["cafe_a"]
+    monkeypatch.setattr(service, "RETRY_DELAY_SECONDS", 0)
+    agent_id, agent = await _pair(client, owner)
+    await _printer(client, owner, agent_id)
+    order = await _pos_order(client, world["staff_a"], db, cafe, ["Classic Cold Coffee"])
+    await service.handle_order(db, cafe, order["id"])
+    job = (await client.get("/v1/print-agent/jobs", headers=agent)).json()[0]
+    await client.post(f"/v1/print-agent/jobs/{job['id']}/ack", json={"ok": False, "error": "Bluetooth didn't connect"}, headers=agent)
+    wakes = lambda: db.events.count_documents({"event_type": "print.job", "data.job_id": job["id"]})
+    assert await wakes() == 1  # only the first one so far
+    await asyncio.sleep(0.8)
+    assert await wakes() == 2  # the device hears about the retry without waiting for its poll
+
+
+@pytest.mark.asyncio
+async def test_reprint_is_refused_while_the_kot_is_still_printing(client, world):
+    db, owner, staff, cafe = world["db"], world["owner_a"], world["staff_a"], world["cafe_a"]
+    agent_id, agent = await _pair(client, owner)
+    await _printer(client, owner, agent_id)
+    order = await _pos_order(client, staff, db, cafe, ["Classic Cold Coffee"])
+    await service.handle_order(db, cafe, order["id"])
+
+    busy = await client.post(f"/v1/printing/orders/{order['id']}/reprint", headers=bearer(staff))
+    assert busy.status_code == 409 and "KOT #1 is still printing" in busy.json()["detail"]
+    job = (await client.get("/v1/print-agent/jobs", headers=agent)).json()[0]
+    assert (await client.post(f"/v1/printing/orders/{order['id']}/reprint", headers=bearer(staff))).status_code == 409  # picked up, not confirmed
+
+    await client.post(f"/v1/print-agent/jobs/{job['id']}/ack", json={"ok": True}, headers=agent)
+    again = await client.post(f"/v1/printing/orders/{order['id']}/reprint", headers=bearer(staff))
+    assert again.status_code == 200 and again.json()[0]["reprint"]
+    assert await db.print_jobs.count_documents({"order_id": order["id"]}) == 2
+
+
 def test_print_device_socket_only_gets_its_own_jobs():
     class Bus:
         def subscribe(self, _):
@@ -333,9 +369,11 @@ async def test_guest_note_is_boxed_above_the_dishes_and_first_manual_kot_is_not_
 
     first = await client.post(f"/v1/printing/orders/{order['id']}/reprint", headers=bearer(staff))
     assert first.status_code == 200 and not first.json()[0]["reprint"]
-    text = base64.b64decode((await client.get("/v1/print-agent/jobs", headers=agent)).json()[0]["payload_b64"])
+    job = (await client.get("/v1/print-agent/jobs", headers=agent)).json()[0]
+    text = base64.b64decode(job["payload_b64"])
     assert b"REPRINT" not in text
     assert text.index(b"NOTE FROM GUEST") < text.index(b"No sugar") < text.index(b"Classic Cold Coffee")
+    await client.post(f"/v1/print-agent/jobs/{job['id']}/ack", json={"ok": True}, headers=agent)
 
     again = await client.post(f"/v1/printing/orders/{order['id']}/reprint", headers=bearer(staff))
     assert again.json()[0]["reprint"] and again.json()[0]["kot_no"] == first.json()[0]["kot_no"]

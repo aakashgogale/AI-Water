@@ -5,14 +5,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Base64
 import android.util.Log
+import androidx.core.content.IntentCompat
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -53,12 +58,56 @@ class PrintService : Service() {
         return START_STICKY
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        // A kept Bluetooth link must not outlive the connection: a KOT written into a dead link is lost.
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+        }
+        registerReceiver(btReceiver, filter)
+    }
+
     override fun onDestroy() {
         running = false
         socket?.close(1000, "stopping")
         worker?.interrupt()
+        runCatching { unregisterReceiver(btReceiver) }
+        Printers.dropAll()
         runCatching { wakeLock?.release() }
         super.onDestroy()
+    }
+
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                    device?.address?.let { Printers.drop(it) }
+                }
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    if (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1) != BluetoothAdapter.STATE_ON) Printers.dropAll()
+                }
+            }
+        }
+    }
+
+    // Printer discovery scans the whole LAN (several seconds): it runs on its own thread so KOTs never wait for it.
+    @Volatile private var discovered: JSONArray? = null
+    @Volatile private var discovering = false
+
+    private fun discoverInBackground() {
+        discovering = true
+        Thread({
+            try {
+                discovered = Printers.discover(this)
+                wake.offer(Unit) // send the result with the next heartbeat right away
+            } catch (e: Exception) {
+                Log.w(tag, "discovery failed: ${e.message}")
+            } finally {
+                discovering = false
+            }
+        }, "printer-discovery").start()
     }
 
     private fun loop() {
@@ -74,12 +123,18 @@ class PrintService : Service() {
                     lastSocketTry = now
                     openSocket(api)
                 }
-                if (now - lastHeartbeat > 20_000) {
+                if (now - lastDiscover > 5 * 60_000 && !discovering) {
+                    lastDiscover = now
+                    discoverInBackground()
+                }
+                if (now - lastHeartbeat > 20_000 || discovered != null) {
                     lastHeartbeat = now
-                    val discovered = if (now - lastDiscover > 5 * 60_000) { lastDiscover = now; Printers.discover(this) } else null
-                    api.heartbeat(discovered, takeStatuses())
+                    val found = discovered
+                    discovered = null
+                    api.heartbeat(found, takeStatuses())
                 }
                 processJobs(api, prefs)
+                Printers.closeIdle()
                 wake.poll(20, TimeUnit.SECONDS) // a print.job event wakes us early
             } catch (e: UnpairedException) {
                 prefs.clear()

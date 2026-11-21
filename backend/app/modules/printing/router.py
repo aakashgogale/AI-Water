@@ -383,6 +383,14 @@ async def reprint(order_id: str, current_user: StaffUserResponse = Depends(STAFF
     order = await db.orders.find_one({"_id": service._oid(order_id), "cafe_id": current_user.cafe_id})
     if not order:
         raise _not_found("Order")
+    # Pressing Print again while the KOT is still on its way only queues a duplicate that comes out with it.
+    pending = await service.kot_in_flight(db, current_user.cafe_id, order_id)
+    if pending:
+        label = f"KOT #{pending['kot_no']}" if pending.get("kot_no") else "The KOT"
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"{label} is still printing. Give it a few seconds; it retries by itself if the printer doesn't answer.",
+        )
     # The first KOT for an order (automatic printing off, or added after the order) is a normal one, not a REPRINT.
     printed = await db.print_jobs.find_one({"cafe_id": current_user.cafe_id, "order_id": order_id, "kind": "kot"}, {"_id": 1})
     jobs = await service.print_order(db, current_user.cafe_id, order, reprint=bool(printed))
