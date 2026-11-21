@@ -80,6 +80,7 @@ class ViewAsStart(BaseModel):
     cafe_id: str = Field(max_length=64)
     reason: str = Field(min_length=5, max_length=300)
     ticket_id: Optional[str] = Field(default=None, max_length=64)
+    mode: Optional[str] = Field(default="read_only", description="'read_only' or 'manage'")
 
 
 # =========================================================================== helpers
@@ -403,7 +404,7 @@ async def delete_note(note_id: str, user: StaffUserResponse = Depends(require_ad
 
 @router.post("/admin/support/view-as")
 async def start_view_as(data: ViewAsStart, user: StaffUserResponse = Depends(require_admin("support.impersonate")), db=Depends(get_database)):
-    """A 30-minute, read-only login to the restaurant's own panel. The reason and every request are recorded."""
+    """A login to the restaurant's panel. Super admins can open with full edit access (mode='manage')."""
     cafe = await db.cafes.find_one({"_id": oid(data.cafe_id)}, {"name": 1, "slug": 1, "business_type": 1})
     if not cafe:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Restaurant not found")
@@ -411,19 +412,22 @@ async def start_view_as(data: ViewAsStart, user: StaffUserResponse = Depends(req
     now = utcnow()
     session_id = uuid.uuid4().hex
     expires = now + timedelta(minutes=VIEW_AS_MINUTES)
+    is_manage = data.mode == "manage" and user.admin_role == "super_admin"
+    mode_str = "manage" if is_manage else "read_only"
     await db.support_view_sessions.insert_one({
         "_id": session_id, "cafe_id": data.cafe_id, "cafe_name": cafe.get("name"), "admin_id": user.id, "admin_email": user.email,
         "admin_name": user.name or user.email, "reason": data.reason.strip(), "ticket_id": data.ticket_id,
-        "started_at": now, "expires_at": expires, "ended_at": None, "requests": 0,
+        "mode": mode_str, "started_at": now, "expires_at": expires, "ended_at": None, "requests": 0,
     })
-    await audit(db, user, "support.view_as", "cafe", data.cafe_id, {"reason": data.reason.strip(), "session": session_id, "ticket_id": data.ticket_id})
+    await audit(db, user, "support.view_as", "cafe", data.cafe_id, {"reason": data.reason.strip(), "session": session_id, "ticket_id": data.ticket_id, "mode": mode_str})
     if data.ticket_id and ObjectId.is_valid(data.ticket_id):
         await _add_message(db, oid(data.ticket_id), "system", user.name or user.email, user.id,
-                           f"{user.name or user.email} opened the restaurant's panel (read-only): {data.reason.strip()}", internal=True)
+                           f"{user.name or user.email} opened the restaurant's panel ({mode_str}): {data.reason.strip()}", internal=True)
+    admin_title = "Super Admin" if is_manage else "HelloTable support"
     token = create_access_token({
-        "sub": user.id, "email": user.email, "name": f"{user.name or user.email} (HelloTable support)",
+        "sub": user.id, "email": user.email, "name": f"{user.name or user.email} ({admin_title})",
         "role": UserRole.OWNER.value, "cafe_id": data.cafe_id, "tv": int((admin or {}).get("token_version") or 0),
-        "view_as": {"session": session_id},
+        "view_as": {"session": session_id, "mode": mode_str},
     }, expires_delta=timedelta(minutes=VIEW_AS_MINUTES))
     return {
         "session_id": session_id,
@@ -431,9 +435,15 @@ async def start_view_as(data: ViewAsStart, user: StaffUserResponse = Depends(req
         # The restaurant panel stores this as its login, for this browser tab only.
         "panel_session": {
             "access_token": token, "token_type": "bearer", "role": "owner", "cafe_id": data.cafe_id,
-            "name": f"{user.name or user.email} (HelloTable support)", "cafe_name": cafe.get("name"), "cafe_slug": cafe.get("slug"),
+            "name": f"{user.name or user.email} ({admin_title})", "cafe_name": cafe.get("name"), "cafe_slug": cafe.get("slug"),
             "business_type": cafe.get("business_type") or "restaurant", "status": "approved",
-            "view_as": {"session_id": session_id, "admin": user.name or user.email, "expires_at": expires.isoformat(), "reason": data.reason.strip()},
+            "view_as": {
+                "session_id": session_id,
+                "admin": user.name or user.email,
+                "expires_at": expires.isoformat(),
+                "reason": data.reason.strip(),
+                "mode": mode_str,
+            },
         },
     }
 

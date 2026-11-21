@@ -97,7 +97,8 @@ async def _view_as_user(db, payload: Dict, request: Optional[Request]) -> StaffU
     if not session or session.get("ended_at"):
         raise ended
     path = request.url.path if request else ""
-    if request is not None and request.method not in ("GET", "HEAD", "OPTIONS") and path not in _VIEW_AS_WRITES:
+    is_manage = (session.get("mode") == "manage" or view.get("mode") == "manage") and account.get("admin_role") == "super_admin"
+    if not is_manage and request is not None and request.method not in ("GET", "HEAD", "OPTIONS") and path not in _VIEW_AS_WRITES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Read-only support view: nothing can be changed here. Ask the restaurant to make the change, or use the admin console.",
@@ -114,7 +115,7 @@ async def _view_as_user(db, payload: Dict, request: Optional[Request]) -> StaffU
         role=UserRole.OWNER,
         cafe_id=cafe_id,
         is_active=True,
-        read_only=True,
+        read_only=not is_manage,
         view_as_session=session_id,
         admin_role=normalize_role(account.get("admin_role")).value,
     )

@@ -44,6 +44,7 @@ import {
   Wallet,
   VolumeX,
   WifiOff,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
@@ -528,10 +529,11 @@ function AnnouncementBanners({ readOnly }) {
   );
 }
 
-/** Shown on every page while a platform admin looks at this panel through a read-only support session. */
+/** Shown on every page while a platform admin looks at this panel through a support or super admin manage session. */
 function ViewAsBanner({ viewAs, cafeName }) {
   const logout = usePanelAuth((st) => st.logout);
   const [left, setLeft] = React.useState('');
+  const isManage = viewAs.mode === 'manage';
   React.useEffect(() => {
     const tick = () => {
       const ms = new Date(viewAs.expires_at).getTime() - Date.now();
@@ -549,17 +551,28 @@ function ViewAsBanner({ viewAs, cafeName }) {
     }
     logout();
     window.close();
-    window.location.href = '/admin/support';
+    window.location.href = '/admin/restaurants';
   };
   return (
-    <div className="sticky top-2 z-30 mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-violet-300 bg-violet-600 px-4 py-2.5 text-sm text-white shadow-lg">
-      <Eye className="size-4 shrink-0" />
+    <div
+      className={cn(
+        'sticky top-2 z-30 mb-5 flex flex-wrap items-center gap-3 rounded-xl border px-4 py-2.5 text-sm text-white shadow-lg transition-colors',
+        isManage
+          ? 'border-emerald-500 bg-emerald-700 shadow-emerald-700/20'
+          : 'border-violet-300 bg-violet-600 shadow-violet-600/20'
+      )}
+    >
+      {isManage ? <ShieldCheck className="size-4 shrink-0 text-emerald-200" /> : <Eye className="size-4 shrink-0" />}
       <p className="min-w-0 flex-1">
-        <strong>Support view of {cafeName || 'this restaurant'}</strong> · read-only · {viewAs.admin} · {left}
-        <span className="block text-xs text-violet-100">Reason: {viewAs.reason}. Nothing can be changed, and this visit is recorded.</span>
+        <strong>{isManage ? 'Super Admin Manage Mode' : 'Support view of'}: {cafeName || 'this restaurant'}</strong> · {isManage ? 'Full Edit Access' : 'read-only'} · {viewAs.admin} · {left}
+        <span className={cn('block text-xs', isManage ? 'text-emerald-100' : 'text-violet-100')}>
+          {isManage
+            ? 'Root edit mode active. Changes to dishes, prices, categories, and settings go live on table menus immediately.'
+            : `Reason: ${viewAs.reason}. Nothing can be changed, and this visit is recorded.`}
+        </span>
       </p>
       <button type="button" onClick={exit} className="rounded-lg bg-white/15 px-3 py-1.5 text-xs font-semibold hover:bg-white/25">
-        Exit support view
+        {isManage ? 'Exit Manage Mode' : 'Exit support view'}
       </button>
     </div>
   );

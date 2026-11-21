@@ -115,7 +115,7 @@ export function ItemDetailsView() {
 
   if (isLoading || (!form && (isNew || item))) {
     return (
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
         <Skeleton className="h-[640px] rounded-card" />
         <Skeleton className="h-80 rounded-card" />
       </div>
@@ -243,7 +243,7 @@ export function ItemDetailsView() {
         }
       />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
         <Card>
           <form id="item-form" onSubmit={submit} className="divide-y divide-border px-5 sm:px-6">
             <FormSection stacked title="Basics" description="What diners see on the menu. The AI waiter also reads the description.">
@@ -634,7 +634,7 @@ export function ItemDetailsView() {
           </CardFooter>
         </Card>
 
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-1 lg:sticky lg:top-20">
+        <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-1 xl:sticky xl:top-20">
           <Card>
             <CardHeader title="Photo" description="Dishes with a photo get ordered more." />
             <div className="p-4">
