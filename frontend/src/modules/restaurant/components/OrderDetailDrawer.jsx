@@ -576,7 +576,12 @@ function KotButton({ order, inKitchen, onBrowserPrint }) {
   // A KOT still on its way blocks Reprint: pressing it again only queues a duplicate that comes out together.
   const inFlight = jobs.find((j) => j.kind === 'kot' && (j.status === 'queued' || j.status === 'sent'));
   const kot = inFlight ?? jobs.find((j) => j.kind === 'kot' && !j.reprint) ?? jobs.find((j) => j.kind === 'kot');
-  const label = kot?.status === 'printed' ? `KOT #${kot.kot_no} printed` : kot?.status === 'failed' ? `KOT #${kot.kot_no} didn't print` : kot ? `KOT #${kot.kot_no} printing…` : null;
+  const label =
+    kot?.status === 'printed' ? `KOT #${kot.kot_no} printed`
+    : kot?.status === 'failed' ? `KOT #${kot.kot_no} didn't print`
+    : kot?.status === 'queued' && kot.attempts > 0 ? `KOT #${kot.kot_no} retrying…`
+    : kot ? `KOT #${kot.kot_no} printing…`
+    : null;
   return (
     <div className="flex items-center gap-2">
       {label && (

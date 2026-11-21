@@ -152,6 +152,13 @@ func (a *Agent) printJob(job Job) {
 	}
 	target := TargetFromTransport(job.Printer.Transport)
 	err = Send(target, data, job.Title)
+	if u := (unreachable{}); errors.As(err, &u) {
+		// The first connect often wakes a sleeping printer (or a Bluetooth COM port), and the second one
+		// works. Try once more here instead of waiting for the server's retry.
+		log.Printf("job %s (%s): %v; trying once more", job.ID, job.Title, err)
+		time.Sleep(1500 * time.Millisecond)
+		err = Send(target, data, job.Title)
+	}
 	if err != nil {
 		log.Printf("job %s (%s) failed on %s: %v", job.ID, job.Title, job.Printer.Name, err)
 		a.setStatus(job.Printer.ID, "error", err.Error())

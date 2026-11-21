@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-const val APP_VERSION = "1.0.1"
+const val APP_VERSION = "1.0.2"
 
 class UnpairedException : Exception("This tablet was removed in the panel. Connect it again.")
 class ApiException(message: String) : Exception(message)

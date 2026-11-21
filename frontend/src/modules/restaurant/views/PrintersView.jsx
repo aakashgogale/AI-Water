@@ -53,10 +53,35 @@ const CONNECTION = {
   usb: { label: "USB", icon: Cable },
 };
 
-const STATUS_TONE = { online: "green", error: "red", offline: "amber", unknown: "gray" };
-const STATUS_LABEL = { online: "Working", error: "Error", offline: "Offline", unknown: "Not used yet" };
+const STATUS_TONE = { online: "green", retrying: "amber", error: "red", offline: "amber", unknown: "gray" };
+const STATUS_LABEL = { online: "Working", retrying: "Retrying", error: "Error", offline: "Offline", unknown: "Not used yet" };
 const JOB_TONE = { printed: "green", queued: "blue", sent: "blue", failed: "red", cancelled: "gray" };
 const JOB_LABEL = { printed: "Printed", queued: "Waiting", sent: "Printing", failed: "Failed", cancelled: "Cancelled" };
+
+/** A job that already had a try and is waiting for the next one. */
+const isRetrying = (j) => j.status === "queued" && j.attempts > 0;
+
+function seconds(from, to) {
+  if (!from || !to) return null;
+  const s = (new Date(to) - new Date(from)) / 1000;
+  return Number.isFinite(s) && s >= 0 ? (s < 10 ? s.toFixed(1) : Math.round(s)) : null;
+}
+
+/** Where a KOT's time went: getting to the print device, then the printer itself. */
+function jobTimings(j) {
+  if (j.status !== "printed") return null;
+  const reach = seconds(j.created_at, j.first_sent_at);
+  const print = seconds(j.sent_at, j.printed_at);
+  const total = seconds(j.created_at, j.printed_at);
+  const retries = Math.max((j.attempts || 1) - 1, 0);
+  const parts = [
+    total != null && `${total}s total`,
+    reach != null && `device got it in ${reach}s`,
+    print != null && `printer took ${print}s`,
+    retries > 0 && `${retries} ${retries === 1 ? "retry" : "retries"}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
 const KIND_LABEL = { kot: "KOT", kot_void: "Cancelled KOT", test: "Test print", bill: "Bill" };
 
 export function PrintersView() {
@@ -323,7 +348,11 @@ function PrintersCard({ printers, isOwner, onEdit, billPrinterId }) {
                     <Badge tone={p.agent_online === false ? "amber" : STATUS_TONE[p.status] ?? "gray"} dot>
                       {p.agent_online === false ? "Device offline" : STATUS_LABEL[p.status] ?? p.status}
                     </Badge>
-                    {p.last_error && p.status === "error" && <p className="mt-1 max-w-[260px] truncate text-xs text-tone-red-fg" title={p.last_error}>{p.last_error}</p>}
+                    {p.last_error && (p.status === "error" || p.status === "retrying") && (
+                      <p className={cn("mt-1 max-w-[260px] truncate text-xs", p.status === "error" ? "text-tone-red-fg" : "text-text-muted")} title={p.last_error}>
+                        {p.status === "retrying" ? `Trying again by itself. Last try: ${p.last_error}` : p.last_error}
+                      </p>
+                    )}
                   </TD>
                   <TD align="right">
                     <div className="flex justify-end gap-1.5">
@@ -778,8 +807,9 @@ function JobsCard() {
                 </TD>
                 <TD className="text-[13px]">{j.printer_name}</TD>
                 <TD>
-                  <Badge tone={JOB_TONE[j.status] ?? "gray"} dot>{JOB_LABEL[j.status] ?? j.status}</Badge>
+                  <Badge tone={isRetrying(j) ? "amber" : JOB_TONE[j.status] ?? "gray"} dot>{isRetrying(j) ? "Retrying" : JOB_LABEL[j.status] ?? j.status}</Badge>
                   {j.last_error && j.status !== "printed" && <p className="mt-1 max-w-[240px] truncate text-xs text-text-muted" title={j.last_error}>{j.last_error}</p>}
+                  {jobTimings(j) && <p className="mt-1 text-xs text-text-muted">{jobTimings(j)}</p>}
                 </TD>
                 <TD align="right">
                   <div className="flex justify-end gap-1.5">
