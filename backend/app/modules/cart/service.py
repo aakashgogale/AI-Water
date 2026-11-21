@@ -1,13 +1,14 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from app.modules.cafes.repository import CafeRepository
-from app.modules.cart.models import Cart, CartItem, SelectedAddOn
+from app.modules.cart.models import Cart, CartItem, ComboPart, ComboPick, SelectedAddOn
 from app.modules.cart.pricing import orderable_problem, price_line
 from app.modules.cart.repository import CartRepository
 from app.modules.group_orders.service import get_cart_lock, resolve_cart_context
 from app.modules.menu.deals import deal_discount
 from app.modules.cafes.hours import unorderable_sections
-from app.modules.menu.stock import apply_daily_restock, is_tracked, shortage_message
+from app.modules.menu.combos import combo_problem, combos_active, is_combo, load_components
+from app.modules.menu.stock import apply_daily_restock, first_shortage, portions_needed
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.totals import compute_totals
 from app.modules.realtime.event_bus import EventBus
@@ -122,24 +123,34 @@ class CartService:
         cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
         if not cart.items:
             return cart
-        hidden = await unorderable_sections(self.menu_repo.db, cafe_id)
+        db = self.menu_repo.db
+        hidden = await unorderable_sections(db, cafe_id)
+        docs = {line.item_id: await self.menu_repo.get_item(cafe_id, line.item_id) for line in cart.items}
+        components = await load_components(db, cafe_id, docs.values())
+        combos_on = await combos_active(db, cafe_id) if any(is_combo(d) for d in docs.values()) else True
         kept: List[CartItem] = []
         removed: List[str] = []
         changed = False
         for line in cart.items:
-            item = await self.menu_repo.get_item(cafe_id, line.item_id)
+            item = docs.get(line.item_id)
             try:
-                if orderable_problem(item, hidden):
+                if orderable_problem(item, hidden) or combo_problem(item, components, combos_on):
                     raise ValueError
-                priced = price_line(item, line.variant_id, [a.id for a in line.selected_add_ons])
+                priced = price_line(
+                    item, line.variant_id, [a.id for a in line.selected_add_ons],
+                    [p.model_dump() for p in line.combo_picks], components,
+                )
             except ValueError:
                 removed.append(line.name)
                 changed = True
                 continue
-            if priced.unit_price_paise != line.unit_price_paise or priced.name != line.name:
+            parts = [ComboPart(**p) for p in priced.combo_parts]
+            if priced.unit_price_paise != line.unit_price_paise or priced.name != line.name or parts != line.combo_parts:
                 changed = True
                 line.unit_price_paise = priced.unit_price_paise
                 line.name = priced.name
+                line.combo_parts = parts
+                line.combo_picks = [ComboPick(**p) for p in priced.combo_picks]
                 line.line_total_paise = priced.unit_price_paise * line.quantity
             kept.append(line)
         if changed:
@@ -161,18 +172,24 @@ class CartService:
         note: Optional[str] = None,
         by_ai: bool = False,
         source: Optional[str] = None,
+        combo_picks: Optional[Sequence[Dict[str, str]]] = None,
     ) -> Cart:
         if quantity < 1:
             raise ValueError("Quantity must be at least 1.")
         effective_id, group, participant = await self._context(cafe_id, session_id)
         self._assert_unlocked(group, session_id)
 
-        await apply_daily_restock(self.menu_repo.db, cafe_id)
+        db = self.menu_repo.db
+        await apply_daily_restock(db, cafe_id)
         item = await self.menu_repo.get_item(cafe_id, item_id)
-        problem = orderable_problem(item, await unorderable_sections(self.menu_repo.db, cafe_id))
+        problem = orderable_problem(item, await unorderable_sections(db, cafe_id))
+        components: Dict[str, Dict[str, Any]] = {}
+        if not problem and is_combo(item):
+            components = await load_components(db, cafe_id, [item])
+            problem = combo_problem(item, components, await combos_active(db, cafe_id))
         if problem:
             raise ValueError(problem)
-        priced = price_line(item, variant_id, add_on_ids)
+        priced = price_line(item, variant_id, add_on_ids, combo_picks, components)
         note = (note or "").strip() or None
 
         added_by_session_id = session_id if group else None
@@ -180,16 +197,21 @@ class CartService:
 
         async with get_cart_lock(cafe_id, effective_id):
             cart = await self._get_or_create_by_key(cafe_id, effective_id, table_id, group)
-            if is_tracked(item):
-                in_cart = sum(line.quantity for line in cart.items if line.item_id == item_id)
-                if in_cart + quantity > item["stock"]:
-                    raise ValueError(shortage_message(item, in_cart + quantity))
+            # Counted dishes: this one, and for a combo every dish inside it, against everything in the cart.
+            new_line = {"item_id": item_id, "quantity": quantity, "combo_parts": priced.combo_parts}
+            needed = portions_needed([line.model_dump() for line in cart.items] + [new_line])
+            shortage = first_shortage(
+                {item_id: item, **components}, needed, [item_id] + [p["item_id"] for p in priced.combo_parts]
+            )
+            if shortage:
+                raise ValueError(shortage)
             same = next(
                 (
                     line for line in cart.items
                     if line.item_id == item_id
                     and line.variant_id == priced.variant_id
                     and [a.id for a in line.selected_add_ons] == [a["id"] for a in priced.add_ons]
+                    and [p.model_dump() for p in line.combo_picks] == priced.combo_picks
                     and line.special_instructions == note
                     and (not group or line.added_by_session_id == added_by_session_id)
                 ),
@@ -211,6 +233,8 @@ class CartService:
                         quantity=min(50, quantity),
                         unit_price_paise=priced.unit_price_paise,
                         selected_add_ons=[SelectedAddOn(**a) for a in priced.add_ons],
+                        combo_picks=[ComboPick(**p) for p in priced.combo_picks],
+                        combo_parts=[ComboPart(**p) for p in priced.combo_parts],
                         special_instructions=note,
                         line_total_paise=priced.unit_price_paise * min(50, quantity),
                         image_url=item.get("image_url"),
@@ -263,10 +287,15 @@ class CartService:
                 # Re-check stock when increasing quantity in shared carts
                 if quantity > line.quantity:
                     item = await self.menu_repo.get_item(cafe_id, line.item_id)
-                    if item and is_tracked(item):
-                        other_qty = sum(l.quantity for l in cart.items if l.item_id == line.item_id and l.line_id != line_id)
-                        if other_qty + quantity > item["stock"]:
-                            raise ValueError(shortage_message(item, other_qty + quantity))
+                    if item:
+                        components = await load_components(self.menu_repo.db, cafe_id, [item])
+                        others = [l.model_dump() for l in cart.items if l.line_id != line_id]
+                        needed = portions_needed(others + [{**line.model_dump(), "quantity": quantity}])
+                        shortage = first_shortage(
+                            {line.item_id: item, **components}, needed, [line.item_id] + [p.item_id for p in line.combo_parts]
+                        )
+                        if shortage:
+                            raise ValueError(shortage)
                 line.quantity = min(50, quantity)
                 line.line_total_paise = line.unit_price_paise * line.quantity
                 if note is not None:

@@ -11,6 +11,7 @@ from app.modules.cart.pricing import orderable_problem, price_line
 from app.modules.cart.repository import CartRepository
 from app.modules.menu.deals import deal_discount
 from app.modules.cafes.hours import ordering_state, unorderable_sections
+from app.modules.menu.combos import combo_problem, combos_active, is_combo, load_components
 from app.modules.menu.stock import check_stock, give_back, reserve_stock
 from app.modules.menu.repository import DealRepository, MenuRepository
 from app.modules.orders.totals import compute_totals  # noqa: F401  (re-exported for older imports)
@@ -213,14 +214,21 @@ class OrderService:
 
     async def price_cart_lines(self, cafe_id: str, cart: Cart) -> List[Dict[str, Any]]:
         """Order line snapshots for a cart, priced from the live menu. Raises ValueError naming the first problem."""
-        hidden = await unorderable_sections(self.menu_repo.db, cafe_id)
+        db = self.menu_repo.db
+        hidden = await unorderable_sections(db, cafe_id)
+        docs = {c.item_id: await self.menu_repo.get_item(cafe_id, c.item_id) for c in cart.items}
+        components = await load_components(db, cafe_id, docs.values())
+        combos_on = await combos_active(db, cafe_id) if any(is_combo(d) for d in docs.values()) else True
         lines: List[Dict[str, Any]] = []
         for cart_item in cart.items:
-            db_item = await self.menu_repo.get_item(cafe_id, cart_item.item_id)
-            problem = orderable_problem(db_item, hidden)
+            db_item = docs.get(cart_item.item_id)
+            problem = orderable_problem(db_item, hidden) or combo_problem(db_item, components, combos_on)
             if problem:
                 raise ValueError(f"{problem} Please remove it from your cart.")
-            priced = price_line(db_item, cart_item.variant_id, [a.id for a in cart_item.selected_add_ons])
+            priced = price_line(
+                db_item, cart_item.variant_id, [a.id for a in cart_item.selected_add_ons],
+                [p.model_dump() for p in cart_item.combo_picks], components,
+            )
             lines.append({
                 "item_id": cart_item.item_id,
                 "name": priced.name,
@@ -229,6 +237,7 @@ class OrderService:
                 "quantity": cart_item.quantity,
                 "unit_price_paise": priced.unit_price_paise,
                 "selected_add_ons": priced.add_ons,
+                **({"combo_picks": priced.combo_picks, "combo_parts": priced.combo_parts} if priced.combo_parts else {}),
                 "special_instructions": cart_item.special_instructions,
                 "line_total_paise": priced.unit_price_paise * cart_item.quantity,
                 "source": cart_item.source if cart_item.source == "suggestion" else None,

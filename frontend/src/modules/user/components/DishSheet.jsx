@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Check, Minus, Plus, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, Check, Minus, Package, Plus, ShieldCheck, X } from 'lucide-react';
 import { formatCurrency } from '@/shared/utils/formatters';
 import { useUserCart } from '../context/UserCartContext';
 import { FoodImage } from './FoodImage';
@@ -65,9 +65,37 @@ export function AllergenInfo({ allergens }) {
   );
 }
 
+/** Dishes inside a combo: always included ones, with their veg mark and how many. */
+function ComboContents({ combo }) {
+  if (!combo?.items?.length) return null;
+  return (
+    <section aria-labelledby="combo-inside" className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3.5">
+      <h5 id="combo-inside" className="mb-2 flex items-center gap-1.5 text-[13px] font-bold text-zinc-900">
+        <Package className="h-4 w-4 text-amber-700" /> In this combo
+      </h5>
+      <ul className="space-y-1.5">
+        {combo.items.map((p) => (
+          <li key={p.itemId} className="flex items-center gap-2 text-[13px] font-semibold text-zinc-800">
+            <FoodMark item={{ foodType: p.foodType }} />
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            {p.quantity > 1 && <span className="text-[12px] font-bold text-zinc-500 tabular-nums">× {p.quantity}</span>}
+          </li>
+        ))}
+        {combo.choices.map((g) => (
+          <li key={g.id} className="flex items-center gap-2 text-[13px] font-medium text-zinc-500">
+            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-dashed border-zinc-400 text-[9px]">?</span>
+            <span>{g.name}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * The dish in full: big photo, whole description, sizes, extras with their price, allergens and a note for the
  * kitchen, then quantity and "Add" with the line's total. Opened by tapping a dish (or ADD on one with choices).
+ * A combo also shows the dishes inside it, what it saves, and one choice per group ("Choose your drink").
  */
 export function DishSheet({ item, onClose, source }) {
   const { addToCart } = useUserCart();
@@ -84,6 +112,17 @@ export function DishSheet({ item, onClose, source }) {
   const [note, setNote] = useState('');
   const [quantity, setQuantity] = useState(1);
   const available = item.isAvailable !== false;
+  const choiceGroups = item.combo?.choices || [];
+  // Each choice group starts on its cheapest dish, so "Add" works straight away; the guest can change it.
+  const [picks, setPicks] = useState(() =>
+    Object.fromEntries(
+      choiceGroups.map((g) => [g.id, [...g.options].sort((a, b) => a.extra - b.extra)[0]?.itemId || null]),
+    ),
+  );
+  const chosenOptions = choiceGroups
+    .map((g) => ({ group: g, option: g.options.find((o) => o.itemId === picks[g.id]) }))
+    .filter((c) => c.option);
+  const comboExtra = chosenOptions.reduce((n, c) => n + c.option.extra, 0);
 
   useEffect(() => {
     if (defaultSizeId && (!sizeId || !sizes.some((s) => s.id === sizeId))) {
@@ -106,8 +145,8 @@ export function DishSheet({ item, onClose, source }) {
   const size = sizes.find((s) => s.id === sizeId) || sizes[0] || null;
   const chosenExtras = extras.filter((a) => picked.includes(a.id));
   const unit = useMemo(
-    () => (size ? size.price : item.price) + chosenExtras.reduce((n, a) => n + a.price, 0),
-    [size, item.price, chosenExtras],
+    () => (size ? size.price : item.price) + chosenExtras.reduce((n, a) => n + a.price, 0) + comboExtra,
+    [size, item.price, chosenExtras, comboExtra],
   );
 
   const toggleExtra = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -127,6 +166,11 @@ export function DishSheet({ item, onClose, source }) {
         price: unit,
         addOnIds: chosenExtras.map((a) => a.id),
         addOnNames: chosenExtras.map((a) => a.name),
+        comboPicks: chosenOptions.map((c) => ({ group_id: c.group.id, item_id: c.option.itemId })),
+        comboPartNames: [
+          ...(item.combo?.items || []).map((p) => (p.quantity > 1 ? `${p.quantity} × ${p.name}` : p.name)),
+          ...chosenOptions.map((c) => c.option.name),
+        ],
         note: note.trim(),
         source,
       },
@@ -170,8 +214,13 @@ export function DishSheet({ item, onClose, source }) {
                 <h3 className="text-lg font-black leading-tight tracking-tight text-zinc-950">{item.name}</h3>
                 <HeartButton itemId={item.id} name={item.name} className="ml-auto -mt-0.5 [&_svg]:h-5 [&_svg]:w-5" />
               </div>
-              {(item.isSpecialToday || item.isChefsSpecial || item.isNew) && (
+              {(item.isSpecialToday || item.isChefsSpecial || item.isNew || item.isCombo) && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {item.isCombo && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-1.5 py-0.5 text-[11px] font-black uppercase tracking-wide text-white">
+                      Combo
+                    </span>
+                  )}
                   {item.isSpecialToday && (
                     <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700">
                       ★ Today&apos;s special{item.specialNote ? ` · ${item.specialNote}` : ''}
@@ -191,6 +240,14 @@ export function DishSheet({ item, onClose, source }) {
               )}
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-extrabold text-zinc-950">{formatCurrency(size ? size.price : item.price)}</span>
+                {item.isCombo && item.combo?.savings > 0 && !size && (
+                  <>
+                    <span className="text-xs text-zinc-400 line-through">{formatCurrency(item.combo.separatePrice)}</span>
+                    <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                      Save {formatCurrency(item.combo.savings)}
+                    </span>
+                  </>
+                )}
                 <SpiceBadge level={item.spiceLevel} />
                 {item.calories > 0 && (
                   <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 tabular-nums">
@@ -202,6 +259,43 @@ export function DishSheet({ item, onClose, source }) {
               </div>
               {item.description && <p className="mt-2 text-[13.5px] leading-relaxed text-zinc-600">{item.description}</p>}
             </div>
+
+            {item.isCombo && <ComboContents combo={item.combo} />}
+
+            {choiceGroups.map((g) => (
+              <section key={g.id} aria-labelledby={`combo-choice-${g.id}`}>
+                <h5 id={`combo-choice-${g.id}`} className="mb-2 text-[13px] font-bold text-zinc-900">
+                  {g.name}
+                  {g.quantity > 1 ? ` (× ${g.quantity})` : ''} <span className="font-medium text-zinc-400">· choose one</span>
+                </h5>
+                <div className="space-y-2" role="radiogroup" aria-labelledby={`combo-choice-${g.id}`}>
+                  {g.options.map((o) => {
+                    const on = picks[g.id] === o.itemId;
+                    return (
+                      <button
+                        key={o.itemId}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => setPicks((p) => ({ ...p, [g.id]: o.itemId }))}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-left transition-colors ${
+                          on ? 'border-emerald-600 bg-emerald-50/60' : 'border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-zinc-900">
+                          <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${on ? 'border-emerald-600' : 'border-zinc-300'}`}>
+                            {on && <span className="h-2 w-2 rounded-full bg-emerald-600" />}
+                          </span>
+                          <FoodMark item={{ foodType: o.foodType }} />
+                          <span className="truncate">{o.name}</span>
+                        </span>
+                        <span className="shrink-0 text-sm font-bold text-zinc-700">{o.extra > 0 ? `+${formatCurrency(o.extra)}` : 'Included'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
 
             {sizes.length > 0 && (
               <section aria-labelledby="dish-sizes">

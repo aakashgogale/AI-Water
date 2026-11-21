@@ -177,6 +177,7 @@ async def _merge_personal_cart_into_group(
                 if line.item_id == p_item.item_id
                 and line.variant_id == p_item.variant_id
                 and [a.id for a in line.selected_add_ons] == [a.id for a in p_item.selected_add_ons]
+                and line.combo_picks == p_item.combo_picks
                 and line.special_instructions == p_item.special_instructions
                 and line.added_by_session_id == personal_session_id
             ),

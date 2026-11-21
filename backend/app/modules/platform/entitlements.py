@@ -10,6 +10,7 @@ prompt naming the cheapest plan that has it.
   ai_menu_tools            menu import from photos, AI photos and descriptions, AI menu review
   storefront_design        own colours, logo, banner and welcome text on the diner pages
   deals                    promo codes and deals (diners stop seeing them on a plan without)
+  combos                   combo meals: several dishes sold together at one price (each restaurant can also switch them off)
   guest_crm                guest list with phone numbers and marketing consent
   advanced_analytics       Growth and dish insights
   whatsapp_daily_report    the daily report sent to WhatsApp automatically
@@ -31,6 +32,7 @@ FEATURES: Dict[str, Dict[str, Any]] = {
     "ai_menu_tools": {"label": "AI menu tools (photo import, AI photos and descriptions, AI review)", "type": "bool"},
     "storefront_design": {"label": "Custom storefront design", "type": "bool"},
     "deals": {"label": "Deals and promo codes", "type": "bool"},
+    "combos": {"label": "Combo meals", "type": "bool"},
     "guest_crm": {"label": "Guest list and marketing", "type": "bool"},
     "advanced_analytics": {"label": "Growth and dish insights", "type": "bool"},
     "whatsapp_daily_report": {"label": "Daily report on WhatsApp", "type": "bool"},
@@ -41,13 +43,13 @@ FEATURES: Dict[str, Dict[str, Any]] = {
 # Matches what each plan's card promises; platform admins change them on the Plans page.
 DEFAULTS: Dict[str, Dict[str, Any]] = {
     "free": {"max_tables": 8, "max_staff": 3, "ai_waiter": False, "ai_messages_per_month": 0, "ai_menu_tools": False,
-             "storefront_design": False, "deals": False, "guest_crm": False, "advanced_analytics": False, "whatsapp_daily_report": False,
+             "storefront_design": False, "deals": False, "combos": True, "guest_crm": False, "advanced_analytics": False, "whatsapp_daily_report": False,
              "whatsapp_campaigns": False, "campaign_messages_per_month": 0},
     "pro": {"max_tables": 25, "max_staff": 15, "ai_waiter": True, "ai_messages_per_month": 3000, "ai_menu_tools": True,
-            "storefront_design": True, "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
+            "storefront_design": True, "deals": True, "combos": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
             "whatsapp_campaigns": True, "campaign_messages_per_month": 1000},
     "enterprise": {"max_tables": 100, "max_staff": 0, "ai_waiter": True, "ai_messages_per_month": 0, "ai_menu_tools": True,
-                   "storefront_design": True, "deals": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
+                   "storefront_design": True, "deals": True, "combos": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
                    "whatsapp_campaigns": True, "campaign_messages_per_month": 0},
 }
 _UNKNOWN_PLAN = DEFAULTS["free"]

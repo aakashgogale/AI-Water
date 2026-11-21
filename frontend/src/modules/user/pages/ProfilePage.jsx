@@ -146,6 +146,7 @@ export function ProfilePage() {
               ) : null
             }
           />
+          {session.cafeFoodType === 'both' && (
           <Row
             Icon={Leaf}
             label="Veg Mode"
@@ -164,6 +165,7 @@ export function ProfilePage() {
               </span>
             }
           />
+          )}
 
           <SectionTitle>Need something?</SectionTitle>
           {REQUESTS.map(({ reason, title, hint, Icon, page }) => {

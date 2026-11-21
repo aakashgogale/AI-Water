@@ -92,11 +92,29 @@ async def apply_daily_restock(db, cafe_id: str) -> int:
 
 
 def _wanted(lines: Iterable[Dict[str, Any]]) -> "OrderedDict[str, int]":
+    """Portions per dish for these lines; a combo line also needs each dish inside it (per combo ordered)."""
     wanted: "OrderedDict[str, int]" = OrderedDict()
     for line in lines:
         item_id = str(line.get("item_id"))
-        wanted[item_id] = wanted.get(item_id, 0) + int(line.get("quantity") or 0)
+        qty = int(line.get("quantity") or 0)
+        wanted[item_id] = wanted.get(item_id, 0) + qty
+        for part in line.get("combo_parts") or []:
+            part_id = str(part.get("item_id"))
+            wanted[part_id] = wanted.get(part_id, 0) + qty * int(part.get("quantity") or 1)
     return wanted
+
+
+def portions_needed(lines: Iterable[Dict[str, Any]]) -> Dict[str, int]:
+    return dict(_wanted(lines))
+
+
+def first_shortage(docs: Dict[str, Dict[str, Any]], needed: Dict[str, int], only: Iterable[str]) -> Optional[str]:
+    """The message for the first counted dish among `only` that has fewer portions than needed, else None."""
+    for item_id in dict.fromkeys(str(i) for i in only):
+        doc = docs.get(item_id)
+        if is_tracked(doc) and needed.get(item_id, 0) > int(doc["stock"]):
+            return shortage_message(doc, needed[item_id])
+    return None
 
 
 async def check_stock(db, cafe_id: str, lines: Iterable[Dict[str, Any]]) -> None:

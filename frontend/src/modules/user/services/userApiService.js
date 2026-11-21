@@ -381,6 +381,47 @@ export function foodTypeOf(item) {
   return item?.foodType || (item?.isVeg === false ? 'non-veg' : 'veg');
 }
 
+/** A combo's contents for the diner screens; prices in rupees. */
+function mapCombo(c) {
+  return {
+    items: (c.items || []).map((p) => ({
+      itemId: String(p.item_id),
+      name: p.name,
+      quantity: Number(p.quantity) || 1,
+      foodType: p.food_type || 'veg',
+      imageUrl: assetUrl(p.image_url),
+    })),
+    choices: (c.choices || []).map((g) => ({
+      id: String(g.id),
+      name: g.name,
+      quantity: Number(g.quantity) || 1,
+      options: (g.options || []).map((o) => ({
+        itemId: String(o.item_id),
+        name: o.name,
+        extra: Number(o.extra_price_paise || 0) / 100,
+        foodType: o.food_type || 'veg',
+        imageUrl: assetUrl(o.image_url),
+      })),
+    })),
+    separatePrice: Number(c.separate_price_paise || 0) / 100,
+    savings: Number(c.savings_paise || 0) / 100,
+  };
+}
+
+/** "Veg Burger + Fries + Drink": what a combo has, in one short line. */
+export function comboSummary(combo) {
+  if (!combo) return '';
+  return [
+    ...combo.items.map((p) => (p.quantity > 1 ? `${p.quantity} × ${p.name}` : p.name)),
+    ...combo.choices.map((g) => (g.options.length === 1 ? g.options[0].name : g.name.replace(/^choose (your |a |an )?/i, ''))),
+  ].join(' + ');
+}
+
+/** Whether adding this combo needs the guest to choose something (a group with more than one dish left). */
+export function comboNeedsChoice(item) {
+  return Boolean(item?.combo?.choices?.some((g) => g.options.length > 1));
+}
+
 function mapItem(it) {
   const price = Number(it.price ?? (it.price_paise || 0) / 100);
   return {
@@ -408,6 +449,10 @@ function mapItem(it) {
     variants: (it.variants || []).map((v) => ({ id: String(v.id), name: v.name, price: Number(v.price_paise || 0) / 100 })),
     // Extras the restaurant offers on this dish ("Extra cheese +₹30"); the server prices them again at checkout.
     addOns: (it.add_ons || []).map((a) => ({ id: String(a.id), name: a.name, price: Number(a.price_paise || 0) / 100 })),
+    // A combo: the dishes inside, the choices the guest makes, and what the dishes cost separately.
+    isCombo: Boolean(it.is_combo && it.combo),
+    combo: it.combo ? mapCombo(it.combo) : null,
+    originalPrice: it.combo?.savings_paise > 0 ? Number(it.combo.separate_price_paise) / 100 : null,
     // What the restaurant says the dish contains, and whether staff have confirmed it.
     allergens: {
       contains: (it.allergens?.contains || []).filter(Boolean),
@@ -541,6 +586,8 @@ function orderLine(i) {
     variantId: i.variantId || null,
     variantName: i.variantName || null,
     addOnIds: i.addOnIds || [],
+    comboPicks: i.comboPicks || [],
+    comboParts: i.comboParts || [],
     note: i.note || '',
     addedByName: i.addedByName || null,
   };
@@ -597,6 +644,8 @@ export function mapCart(c) {
       imageUrl: assetUrl(l.image_url),
       note: l.special_instructions || '',
       addOns: (l.selected_add_ons || []).map((a) => a.name),
+      comboPicks: (l.combo_picks || []).map((p) => ({ group_id: p.group_id, item_id: p.item_id })),
+      comboParts: (l.combo_parts || []).map((p) => (p.quantity > 1 ? `${p.quantity} × ${p.name}` : p.name)),
       addedBySessionId: l.added_by_session_id || null,
       addedByName: l.added_by_name || null,
     })),
@@ -735,6 +784,7 @@ export const userApiService = {
         items: (payload.items || []).map((it) => ({
           id: it.itemId || it.id,
           variant_id: it.variantId || undefined,
+          combo_picks: it.comboPicks?.length ? it.comboPicks : undefined,
           quantity: Number(it.quantity) || 1,
           specialInstructions: it.specialInstructions || undefined,
           source: it.source === 'suggestion' ? 'suggestion' : undefined,
@@ -905,7 +955,7 @@ export const userApiService = {
   async getCart() {
     return mapCart(await request('/v1/cart', { session: true }));
   },
-  async addCartItem({ itemId, variantId, quantity = 1, note, addOnIds, source }) {
+  async addCartItem({ itemId, variantId, quantity = 1, note, addOnIds, comboPicks, source }) {
     return mapCart(await request('/v1/cart/items', {
       method: 'POST',
       session: true,
@@ -914,6 +964,7 @@ export const userApiService = {
         variant_id: variantId || undefined,
         quantity,
         selected_add_ons: addOnIds?.length ? addOnIds : undefined,
+        combo_picks: comboPicks?.length ? comboPicks : undefined,
         special_instructions: note || undefined,
         source: source || undefined,
       },

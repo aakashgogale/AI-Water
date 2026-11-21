@@ -182,6 +182,11 @@ function OrderBody({ order }) {
                     <span className="mr-1.5 tabular-nums text-text-muted">{item.quantity}×</span>
                     {item.name}
                   </p>
+                  {item.combo_parts?.length > 0 && (
+                    <p className="mt-0.5 pl-6 text-xs text-text-muted">
+                      {item.combo_parts.map((p) => ((p.quantity || 1) > 1 ? `${p.quantity} × ${p.name}` : p.name)).join(' + ')}
+                    </p>
+                  )}
                   {addOns.length > 0 && <p className="mt-0.5 pl-6 text-xs text-text-subtle">+ {addOns.map((a) => a.name || a).join(', ')}</p>}
                   {note && <p className="ml-6 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 text-xs font-medium text-tone-amber-fg">» {note}</p>}
                 </div>

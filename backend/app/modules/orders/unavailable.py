@@ -57,6 +57,7 @@ def take_off(items: List[Dict[str, Any]], picks: Dict[int, int]) -> Tuple[List[D
             removed.append({
                 "item_id": item.get("item_id"), "name": item.get("name"), "variant_name": item.get("variant_name"),
                 "quantity": off, "amount_paise": unit * off,
+                **({"combo_parts": item["combo_parts"]} if item.get("combo_parts") else {}),
             })
         if quantity - off > 0:
             kept.append({**item, "quantity": quantity - off, "line_total_paise": unit * (quantity - off)})
@@ -214,6 +215,8 @@ async def mark_unavailable(
     taken = {}
     for r in removed:
         taken[str(r["item_id"])] = taken.get(str(r["item_id"]), 0) + r["quantity"]
+        for part in r.get("combo_parts") or []:  # a combo's dishes were taken from stock too
+            taken[str(part["item_id"])] = taken.get(str(part["item_id"]), 0) + r["quantity"] * int(part.get("quantity") or 1)
     stock_lines = []
     for line in order.get("stock_lines") or []:
         left = int(line["quantity"]) - taken.pop(str(line["item_id"]), 0)

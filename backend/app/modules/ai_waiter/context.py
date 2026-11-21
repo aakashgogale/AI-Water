@@ -48,11 +48,21 @@ STATUS_WORDS = {
 }
 
 
+RESTAURANT_TYPE = {
+    "veg": "This is a pure vegetarian restaurant: every dish is vegetarian (no meat, fish or egg). Say so when "
+           "guests ask, and never suggest that anything non-veg is available.",
+    "non_veg": "This is a non-vegetarian restaurant: most dishes have meat, fish or egg. The menu marks each dish "
+               "veg/egg/non-veg; for vegetarian guests point out the veg dishes.",
+    "both": "The restaurant serves veg and non-veg dishes; the menu marks each one.",
+}
+
+
 @dataclass
 class WaiterContext:
     prompt: str
     menu: MenuIndex
     cart: Cart
+    preferences: List[str]  # the guest's choices that apply here (Veg Mode means nothing in a pure veg place)
 
 
 def _offers_text(deals: List[Dict[str, Any]]) -> str:
@@ -76,6 +86,8 @@ def _cart_text(cart: Cart, menu: MenuIndex) -> str:
     lines = []
     for line in cart.items:
         extras = [a.name for a in line.selected_add_ons]
+        if line.combo_parts:
+            extras.insert(0, "with " + ", ".join(p.name for p in line.combo_parts))
         if line.special_instructions:
             extras.append(f'note: "{line.special_instructions}"')
         tail = f" ({'; '.join(extras)})" if extras else ""
@@ -119,6 +131,10 @@ async def build_context(
         get_platform_settings(db),
     )
     cafe = cafe or {}
+    kitchen = str(cafe.get("food_type") or "both")
+    if kitchen in ("veg", "non_veg"):
+        # The diner app has no Veg Mode here, so a switch left on at another restaurant must not apply.
+        preferences = [p for p in preferences if p != "veg_only"]
 
     upsell = str(cafe.get("upsell_level", "normal"))
     if not platform["ai_upsell_enabled"]:
@@ -127,7 +143,7 @@ async def build_context(
     if menu.fits_in_prompt:
         menu_text = (
             "Every dish the guest can order right now, by section. Format: code name · price · veg/egg/non-veg · "
-            "sizes · extras · short description.\n\n" + (menu.as_prompt_text() or "The menu is empty right now.")
+            "sizes · extras · COMBO contents and choices · short description.\n\n" + (menu.as_prompt_text() or "The menu is empty right now.")
         )
     else:
         menu_text = (
@@ -137,6 +153,8 @@ async def build_context(
 
     prompt = f"""You are the AI waiter for {cafe.get('name') or 'the restaurant'}.
 Help the guest discover dishes, answer questions about them, build their cart and get them ready to order.
+
+{RESTAURANT_TYPE.get(kitchen, RESTAURANT_TYPE["both"])}
 
 RULES
 1. Facts only from this prompt and your tools. Never invent dishes, prices, offers, taxes or availability.
@@ -154,6 +172,9 @@ RULES
 6. Orders already placed (listed below) cannot be edited here; use request_order_change for changes and
    call_staff or request_bill for anything at the table.
 7. Suggestions: {UPSELL_RULES.get(upsell, UPSELL_RULES['normal'])}
+   Combos (marked COMBO on the menu) bundle dishes at one price. If the guest wants most of what a combo has,
+   tell them the combo and what it saves, and let them choose; never swap their dishes for a combo on your own.
+   Adding a combo with choice groups needs `choices`: ask which option they want unless they already said.
 8. After every tool call, answer the guest in words. Be warm and brief, and reply in the guest's language,
    keeping dish names as they appear on the menu.
 
@@ -175,4 +196,4 @@ CURRENT CART
 ORDERS PLACED IN THIS SESSION
 {_orders_text(orders)}
 """
-    return WaiterContext(prompt=prompt, menu=menu, cart=cart)
+    return WaiterContext(prompt=prompt, menu=menu, cart=cart, preferences=preferences)

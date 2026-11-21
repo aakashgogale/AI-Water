@@ -14,6 +14,7 @@ from app.modules.cart.models import Cart
 from app.modules.cart.service import CartService
 from app.modules.menu.repository import DealRepository
 from app.modules.menu.deals import deal_min_total
+from app.modules.menu import combos as combo_rules
 from app.modules.menu.serializers import food_type
 from app.logging import logger
 
@@ -31,20 +32,27 @@ def _fn(name: str, description: str, properties: Dict[str, Any], required: Optio
 BASE_TOOLS: List[Dict[str, Any]] = [
     _fn(
         "get_item_details",
-        "Full details of one dish: description, sizes, add-ons, preparation time and allergens. Call it before "
-        "answering any allergen or ingredient question, and when the guest asks about a dish in detail.",
+        "Full details of one dish: description, sizes, add-ons, preparation time and allergens; for a combo, the "
+        "dishes inside it and the choices the guest makes. Call it before answering any allergen or ingredient "
+        "question, and when the guest asks about a dish or combo in detail.",
         {"item": _ITEM},
         ["item"],
     ),
     _fn(
         "add_item",
-        "Add a dish to the guest's cart. A dish with sizes needs `size`; ask the guest if they have not said.",
+        "Add a dish or combo to the guest's cart. A dish with sizes needs `size`; a combo with choices needs "
+        "`choices` (one dish per choice group); ask the guest if they have not said.",
         {
             "item": _ITEM,
             "quantity": {"type": "integer", "description": "How many, 1 to 50", "default": 1},
             "size": {"type": "string", "description": "Size name as listed, e.g. \"Half\" or \"Full\""},
             "add_ons": {"type": "array", "items": {"type": "string"}, "description": "Add-on names from get_item_details"},
             "note": {"type": "string", "description": "Cooking note for the kitchen, e.g. \"less spicy\""},
+            "choices": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "For a combo: the dish picked in each choice group, by name as listed, e.g. [\"Coke\"]",
+            },
         },
         ["item"],
     ),
@@ -132,6 +140,7 @@ def cart_for_model(cart: Cart, menu: MenuIndex) -> Dict[str, Any]:
                 "name": line.name,
                 "quantity": line.quantity,
                 "line_total": _rupees(line.line_total_paise),
+                **({"combo_has": [combo_rules.combo_part_label(p.model_dump()) for p in line.combo_parts]} if line.combo_parts else {}),
                 **({"add_ons": [a.name for a in line.selected_add_ons]} if line.selected_add_ons else {}),
                 **({"note": line.special_instructions} if line.special_instructions else {}),
             }
@@ -280,6 +289,7 @@ class AIWaiterToolExecutor:
             "is_new": bool(item.get("is_new")),
             "calories": f"{int(item['calories'])} kcal" if isinstance(item.get("calories"), (int, float)) and not isinstance(item.get("calories"), bool) else "not listed",
             "preparation_time": item.get("preparation_time"),
+            **self._combo_details(item),
             "allergens": {
                 "verified": verified,
                 # Unverified data is never passed on as fact.
@@ -292,6 +302,62 @@ class AIWaiterToolExecutor:
                 ),
             },
         })
+
+    def _combo_details(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        if not combo_rules.is_combo(item):
+            return {}
+        parts = self.menu.components
+        details: Dict[str, Any] = {
+            "is_combo": True,
+            "comes_with": [
+                combo_rules.combo_part_label({"name": parts[str(c["item_id"])]["name"], "quantity": c.get("quantity")})
+                for c in combo_rules.fixed_parts(item) if str(c["item_id"]) in parts
+            ],
+            "choices": [
+                {
+                    "choose": g.get("name"),
+                    "options": [
+                        {"name": parts[str(o["item_id"])]["name"], "extra": _rupees(int(o.get("extra_price_paise") or 0))}
+                        for o in g.get("options") or [] if combo_rules.part_orderable(parts.get(str(o.get("item_id"))))
+                    ],
+                }
+                for g in combo_rules.choice_groups(item)
+            ],
+        }
+        separate = combo_rules.separate_price_paise(item, parts)
+        if separate > int(item["price_paise"]):
+            details["price_separately"] = _rupees(separate)
+            details["saves"] = _rupees(separate - int(item["price_paise"]))
+        return details
+
+    def _combo_picks(self, item: Dict[str, Any], wanted: Any) -> List[Dict[str, str]]:
+        """The guest's choices (dish names) matched to the combo's choice groups; asks for any that is missing."""
+        if not combo_rules.is_combo(item):
+            return []
+        names = [str(w).strip().lower() for w in (wanted or []) if str(w).strip()]
+        picks, missing = [], []
+        for group in combo_rules.choice_groups(item):
+            offered = {}
+            for option in group.get("options") or []:
+                doc = self.menu.components.get(str(option.get("item_id")))
+                if combo_rules.part_orderable(doc):
+                    offered[str(doc["name"]).strip().lower()] = str(option["item_id"])
+                    offered[self.menu.code(option["item_id"]).lower()] = str(option["item_id"])
+            hit = next((offered[n] for n in names if n in offered), None)
+            if hit is None:
+                hit = next((iid for n in names for key, iid in offered.items() if n and (n in key or key in n)), None)
+            if hit is None and len(set(offered.values())) == 1:
+                hit = next(iter(offered.values()))
+            if hit is None:
+                options = " / ".join(sorted({self.menu.components[i]["name"] for i in offered.values()}))
+                missing.append(f"{group.get('name')}: {options}")
+                continue
+            picks.append({"group_id": str(group["id"]), "item_id": hit})
+            if self.veg_only and food_type(self.menu.components[hit]) != "veg":
+                raise ValueError(f"Veg Mode is on, so '{self.menu.components[hit]['name']}' cannot be chosen in this combo.")
+        if missing:
+            raise ValueError(f"'{item['name']}' needs a choice. Ask the guest: " + "; ".join(missing) + ".")
+        return picks
 
     async def _tool_search_menu(self, args: Dict[str, Any]) -> ToolOutcome:
         raw_query = str(args.get("query") or "")
@@ -321,6 +387,8 @@ class AIWaiterToolExecutor:
             if query:
                 name_w = _words(item["name"])
                 meta_w = _words(f"{item.get('category', '')} {item.get('description', '')}")
+                if combo_rules.is_combo(item):
+                    meta_w.update({"combo", "meal", "deal"} | _words(self.menu.combo_text(item)))
                 if item_spice:
                     meta_w.add(item_spice)
                 if item.get("is_chefs_special"):
@@ -376,10 +444,12 @@ class AIWaiterToolExecutor:
             if not add_on_id:
                 raise ValueError(f"'{item['name']}' has no add-on called {wanted!r}.")
             add_on_ids.append(add_on_id)
+        picks = self._combo_picks(item, args.get("choices"))
         quantity = int(args.get("quantity") or 1)
         cart = await self.cart_service.add_item(
             self.cafe_id, self.session_id, self.table_id, str(item["_id"]),
             quantity=quantity, variant_id=variant_id, add_on_ids=add_on_ids, note=args.get("note"), by_ai=True,
+            combo_picks=picks,
         )
         return ToolOutcome({"status": "added", "cart": cart_for_model(cart, self.menu)}, cart=cart)
 

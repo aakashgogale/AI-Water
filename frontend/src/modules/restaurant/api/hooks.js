@@ -126,6 +126,27 @@ export function useFullMenu() {
   return useQuery({ queryKey: panelKeys.menu, queryFn: () => panelFetch('/v1/admin/menu'), enabled: enabled() });
 }
 
+/** Combo ideas learnt from the restaurant's orders; fetched only once the owner opens the ideas panel. */
+export function useComboIdeas(open) {
+  return useQuery({
+    queryKey: ['panel', 'combo-ideas'],
+    queryFn: () => panelFetch('/v1/menu/combos/ideas', { noMock: true }),
+    enabled: enabled() && Boolean(open),
+    staleTime: 60_000,
+  });
+}
+
+/** Whether this restaurant can sell combos now: its plan includes them and Settings has them on. */
+export function useCombosAvailable() {
+  const { data: cafe } = useCafe();
+  const plan = cafe?.plan_info;
+  return {
+    inPlan: !plan || Boolean(plan.entitlements?.combos),
+    switchedOn: cafe?.combos_enabled !== false,
+    active: (!plan || Boolean(plan.entitlements?.combos)) && cafe?.combos_enabled !== false,
+  };
+}
+
 export function useSuggestMenuItemMeta() {
   return useMutation({
     mutationFn: (payload) => panelFetch('/v1/menu/items/suggest-meta', { method: 'POST', body: payload, noMock: true }),

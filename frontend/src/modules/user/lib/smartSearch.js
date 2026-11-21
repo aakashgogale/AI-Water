@@ -407,7 +407,12 @@ function indexItem(item) {
 
   const nameNorm = normalizeText(item.name || '');
   const catNorm = normalizeText(item.category || '');
-  const descNorm = normalizeText(item.description || '');
+  const comboWords = item.isCombo
+    ? ` combo meal deal ${(item.combo?.items || []).map((p) => p.name).join(' ')} ${(item.combo?.choices || [])
+        .flatMap((g) => g.options.map((o) => o.name))
+        .join(' ')}`
+    : '';
+  const descNorm = normalizeText(`${item.description || ''}${comboWords}`);
   const extraNorm = normalizeText(
     [
       ...(item.variants || []).map((v) => v.name),

@@ -24,6 +24,7 @@ from app.modules.menu.stock import apply_daily_restock, today_ist, tomorrow_ist
 from app.modules.menu.repository import DealRepository, MenuCategoryRepository, MenuRepository
 from app.modules.menu.serializers import normalize_doc_id, normalize_item, normalize_public_item
 from app.modules.menu.suggestions import suggest_for_cart
+from app.modules.menu import combos as combo_rules
 from app.modules.platform.service import get_platform_settings
 
 router = APIRouter(prefix="/v1", tags=["Menu & Deals"])
@@ -46,6 +47,11 @@ async def get_public_menu(
     # Switched-off sections and sections outside their time slot (breakfast at night) are not offered.
     hidden = await unorderable_sections(db, cid)
     items = [i for i in items if (i.get("category") or "").strip().lower() not in hidden]
+    # Combos: only while the plan has them and the restaurant has them on; each one says what is inside.
+    combos_on = await combo_rules.combos_active(db, cid, cafe)
+    if not combos_on:
+        items = [i for i in items if not combo_rules.is_combo(i)]
+    components = await combo_rules.load_components(db, cid, items)
     categories = [c for c in categories if (c.get("name") or "").strip().lower() not in hidden]
     state = ordering_state(cafe)
 
@@ -61,9 +67,68 @@ async def get_public_menu(
         # Pay-by-UPI needs the restaurant's UPI ID; without one the diner is not offered UPI.
         "payments": _payment_options(cafe, await get_platform_settings(db)),
         "categories": [normalize_doc_id(c) for c in categories],
-        "items": [normalize_public_item(i) for i in items],
+        "items": [public_menu_item(i, components) for i in items],
         "deals": [normalize_doc_id(d) for d in deals],
+        "combos_enabled": combos_on,
     }
+
+
+def public_menu_item(doc, components):
+    """A dish as the diner app gets it; a combo also lists its dishes and choices, and is sold out with them."""
+    item = normalize_public_item(doc)
+    if combo_rules.is_combo(doc):
+        item["combo"] = combo_rules.public_combo(doc, components)
+        if combo_rules.combo_problem(doc, components):
+            item["is_available"] = False
+    item.pop("combo_items", None)
+    item.pop("combo_choices", None)
+    return item
+
+
+async def _check_pure_veg(db, cafe_id, doc, current=None):
+    """A pure veg restaurant cannot add a non-veg or egg dish (a combo's type follows its dishes)."""
+    if "dietary_tags" not in doc:
+        return
+    from app.modules.cafes.public import cafe_food_type
+    from app.modules.menu.serializers import food_type as dish_food_type
+
+    if cafe_food_type(await CafeRepository(db).get_by_id(cafe_id)) != "veg":
+        return
+    if dish_food_type({"dietary_tags": doc.get("dietary_tags") or []}) != "veg":
+        name = doc.get("name") or (current or {}).get("name") or "This dish"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Your restaurant is set to Pure veg, so '{name}' can't be non-veg or egg. "
+                   "Change the restaurant type in Settings if you now serve non-veg.",
+        )
+
+
+async def _combo_fields(db, current_user, doc, current=None):
+    """Checks a combo being saved (plan, the restaurant's switch, its dishes) and returns the fields to store."""
+    wants_combo = doc.get("is_combo") if "is_combo" in doc else bool((current or {}).get("is_combo"))
+    if not wants_combo:
+        if doc.get("is_combo") is False:
+            doc["combo_items"], doc["combo_choices"] = [], []
+        return doc
+    if not {"is_combo", "combo_items", "combo_choices"} & set(doc):
+        # Only the food type changed: it still follows the dishes inside (a broken combo keeps what was sent).
+        if "dietary_tags" in doc:
+            try:
+                return await combo_rules.prepare_combo_fields(db, current_user.cafe_id, doc, current)
+            except ValueError:
+                return doc
+        return doc
+    await gate(db, current_user, "combos")
+    cafe = await CafeRepository(db).get_by_id(current_user.cafe_id) or {}
+    if cafe.get("combos_enabled", True) is False:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Combos are switched off for your restaurant. Turn them on in Settings to create or edit combos.",
+        )
+    try:
+        return await combo_rules.prepare_combo_fields(db, current_user.cafe_id, doc, current)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 def _payment_options(cafe, platform):
@@ -158,6 +223,19 @@ async def suggest_menu_item_meta(
     )
 
 
+@router.get("/menu/combos/ideas")
+async def get_combo_ideas(
+    limit: int = Query(6, ge=1, le=12),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF)),
+    db=Depends(get_database),
+):
+    """Combo ideas from this restaurant's orders (dishes guests order together), each with a suggested price."""
+    from app.modules.menu.combo_ideas import combo_ideas
+
+    await gate(db, current_user, "combos")
+    return await combo_ideas(db, current_user.cafe_id, limit)
+
+
 @router.post("/menu/items", response_model=MenuItemResponse)
 async def create_menu_item(
     data: MenuItemCreate,
@@ -167,6 +245,8 @@ async def create_menu_item(
     menu_repo = MenuRepository(db)
     doc = data.model_dump()
     doc["special_on"] = today_ist() if doc.pop("special_today", None) else None
+    doc = await _combo_fields(db, current_user, doc)
+    await _check_pure_veg(db, current_user.cafe_id, doc)
     item_id = await menu_repo.create_item(current_user.cafe_id, doc)
     await CafeRepository(db).bump_cache_version(current_user.cafe_id)
 
@@ -191,6 +271,12 @@ async def update_menu_item(
         # A staff login trusted with "Mark dishes sold out" switches dishes in and out of stock, nothing more.
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="You can mark dishes sold out, but not edit them. Ask the owner for 'Edit the menu'.")
+    if {"is_combo", "combo_items", "combo_choices", "dietary_tags"} & set(upd_dict):
+        current = await menu_repo.get_item(current_user.cafe_id, item_id)
+        if current is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
+        upd_dict = await _combo_fields(db, current_user, upd_dict, current)
+        await _check_pure_veg(db, current_user.cafe_id, upd_dict, current)
     if "special_today" in upd_dict:
         upd_dict["special_on"] = today_ist() if upd_dict.pop("special_today") else None
     if "special_note" in upd_dict:

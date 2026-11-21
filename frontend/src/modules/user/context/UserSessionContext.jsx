@@ -21,6 +21,22 @@ const EMPTY_SESSION = {
   storefront: null,
 };
 
+/**
+ * The restaurant's kitchen type from its Settings ("veg" pure veg, "non_veg", or "both"), sent with the storefront.
+ * Only "both" has a Veg Mode: elsewhere a switch the guest left on (maybe at another restaurant) is ignored, so
+ * a non-veg place never hides its menu behind a filter the guest cannot see.
+ */
+export function kitchenTypeOf(session) {
+  const value = session?.storefront?.food_type;
+  return value === 'veg' || value === 'non_veg' ? value : 'both';
+}
+
+function withKitchenType(session) {
+  const cafeFoodType = kitchenTypeOf(session);
+  if (cafeFoodType === 'both') return { ...session, cafeFoodType };
+  return { ...session, cafeFoodType, dietaryPreferences: (session.dietaryPreferences || []).filter((p) => p !== 'veg_only') };
+}
+
 function loadSession() {
   const stored = storage.get(SHARED_STORAGE_KEYS.USER_SESSION, null);
   if (!stored) return { ...EMPTY_SESSION };
@@ -87,8 +103,10 @@ export function UserSessionProvider({ children }) {
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
   };
 
+  const effective = React.useMemo(() => withKitchenType(session), [session]);
+
   const value = {
-    session,
+    session: effective,
     updateSession,
     toggleDietaryPreference,
     setDietaryPreference,
@@ -109,7 +127,7 @@ export function UserSessionProvider({ children }) {
 export function PreviewUserSessionProvider({ session, children }) {
   const noop = () => {};
   const value = {
-    session: { ...EMPTY_SESSION, ...session, isPreview: true },
+    session: withKitchenType({ ...EMPTY_SESSION, ...session, isPreview: true }),
     updateSession: noop,
     toggleDietaryPreference: noop,
     setDietaryPreference: noop,

@@ -37,8 +37,11 @@ export function kotHtml(order, { cafeName } = {}) {
     .map((item) => {
       const addOns = (item.selected_add_ons ?? item.add_ons ?? []).map((a) => a?.name || a).filter(Boolean);
       const note = item.special_instructions ?? item.notes;
+      // A combo lists every dish the kitchen makes for it (per combo x combos ordered).
+      const parts = (item.combo_parts ?? []).map((p) => `${(Number(item.quantity) || 1) * (Number(p.quantity) || 1)} × ${p.name}`);
       return `<li>
         <div class="row"><b class="qty">${esc(item.quantity)} ×</b><span>${esc(item.name)}</span></div>
+        ${parts.map((p) => `<div class="part">– ${esc(p)}</div>`).join('')}
         ${addOns.length ? `<div class="sub">+ ${addOns.map(esc).join(', ')}</div>` : ''}
         ${note ? `<div class="item-note">» ${esc(note)}</div>` : ''}
       </li>`;
@@ -62,6 +65,7 @@ export function kotHtml(order, { cafeName } = {}) {
   .row { display: flex; gap: 6px; font-size: 15px; }
   .qty { min-width: 30px; }
   .sub { padding-left: 36px; font-size: 11px; }
+  .part { padding-left: 36px; font-size: 13px; font-weight: 700; }
   .item-note { padding-left: 36px; font-weight: 700; font-size: 12px; }
   .note { border: 2px solid #000; padding: 6px 8px; margin-top: 8px; font-size: 15px; font-weight: 800; white-space: pre-wrap; word-break: break-word; }
   .note small { display: block; font-size: 10px; letter-spacing: .1em; font-weight: 700; }

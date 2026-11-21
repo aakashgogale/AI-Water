@@ -1,10 +1,12 @@
 """
 One pricing rule for every cart line and every order line: the dish (or its chosen size) plus its add-ons,
-always read from the cafe's own menu. Nothing the browser or the AI says about money is trusted.
+plus, for a combo, the extra price of the options picked; always read from the cafe's own menu. Nothing the
+browser or the AI says about money is trusted.
 """
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
+from app.modules.menu.combos import is_combo, resolve_combo
 from app.modules.menu.stock import is_sold_out
 
 
@@ -15,6 +17,8 @@ class PricedLine:
     variant_id: Optional[str] = None
     variant_name: Optional[str] = None
     add_ons: List[Dict[str, Any]] = field(default_factory=list)  # [{id, name, price_paise}]
+    combo_picks: List[Dict[str, str]] = field(default_factory=list)  # [{group_id, item_id}]
+    combo_parts: List[Dict[str, Any]] = field(default_factory=list)  # [{item_id, name, quantity, group_name...}]
 
 
 def orderable_problem(item: Optional[Dict[str, Any]], hidden_categories: Sequence[str] = ()) -> Optional[str]:
@@ -32,8 +36,17 @@ def orderable_problem(item: Optional[Dict[str, Any]], hidden_categories: Sequenc
     return None
 
 
-def price_line(item: Dict[str, Any], variant_id: Optional[str] = None, add_on_ids: Sequence[str] = ()) -> PricedLine:
-    """Prices one line from the menu document. Raises ValueError for a size or add-on the dish does not offer."""
+def price_line(
+    item: Dict[str, Any],
+    variant_id: Optional[str] = None,
+    add_on_ids: Sequence[str] = (),
+    combo_picks: Optional[Sequence[Any]] = None,
+    components: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> PricedLine:
+    """
+    Prices one line from the menu document. Raises ValueError for a size, add-on or combo choice the dish does
+    not offer. A combo needs `components` (menu.combos.load_components) to know the dishes inside it.
+    """
     name = item["name"]
     unit = int(item["price_paise"])
     variant_name = None
@@ -55,4 +68,13 @@ def price_line(item: Dict[str, Any], variant_id: Optional[str] = None, add_on_id
         add_ons.append({"id": add_on_id, "name": add_on["name"], "price_paise": int(add_on["price_paise"])})
         unit += int(add_on["price_paise"])
 
-    return PricedLine(name=name, unit_price_paise=unit, variant_id=variant_id or None, variant_name=variant_name, add_ons=add_ons)
+    parts: List[Dict[str, Any]] = []
+    picks: List[Dict[str, str]] = []
+    if is_combo(item):
+        parts, picks, extra = resolve_combo(item, components or {}, combo_picks)
+        unit += extra
+
+    return PricedLine(
+        name=name, unit_price_paise=unit, variant_id=variant_id or None, variant_name=variant_name, add_ons=add_ons,
+        combo_picks=picks, combo_parts=parts,
+    )
