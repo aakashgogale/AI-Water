@@ -6,7 +6,7 @@ import pytest
 
 from app.modules.printing import kot, service
 from app.modules.realtime.ws_hub import WSClientConnection, WebSocketHub
-from app.timeutil import utcnow
+from app.timeutil import as_utc, utcnow
 from tests.conftest import bearer
 
 
@@ -193,13 +193,13 @@ async def test_a_failed_print_is_retried_after_a_pause(client, world):
     await db.print_jobs.update_one({}, {"$set": {"not_before": utcnow() - timedelta(seconds=1)}})
     assert len((await client.get("/v1/print-agent/jobs", headers=agent)).json()) == 1
     printer = await db.printers.find_one({})
-    assert printer["status"] == "error"
+    assert printer["status"] == "retrying"  # not "error" yet: the server tries again by itself
 
 
 @pytest.mark.asyncio
 async def test_a_retry_wakes_the_device_when_it_is_due(client, world, monkeypatch):
     db, owner, cafe = world["db"], world["owner_a"], world["cafe_a"]
-    monkeypatch.setattr(service, "RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr(service, "RETRY_DELAYS_SECONDS", (0, 0))
     agent_id, agent = await _pair(client, owner)
     await _printer(client, owner, agent_id)
     order = await _pos_order(client, world["staff_a"], db, cafe, ["Classic Cold Coffee"])
@@ -210,6 +210,55 @@ async def test_a_retry_wakes_the_device_when_it_is_due(client, world, monkeypatc
     assert await wakes() == 1  # only the first one so far
     await asyncio.sleep(0.8)
     assert await wakes() == 2  # the device hears about the retry without waiting for its poll
+
+
+@pytest.mark.asyncio
+async def test_a_failed_try_shows_retrying_until_the_last_one_fails(client, world):
+    db, owner, cafe = world["db"], world["owner_a"], world["cafe_a"]
+    agent_id, agent = await _pair(client, owner)
+    printer = await _printer(client, owner, agent_id)
+    order = await _pos_order(client, world["staff_a"], db, cafe, ["Classic Cold Coffee"])
+    await service.handle_order(db, cafe, order["id"])
+    printer_status = lambda: db.printers.find_one({}, {"status": 1})
+
+    for attempt in range(1, service.MAX_ATTEMPTS + 1):
+        before = utcnow()
+        jobs = (await client.get("/v1/print-agent/jobs", headers=agent)).json()
+        assert len(jobs) == 1, attempt
+        await client.post(f"/v1/print-agent/jobs/{jobs[0]['id']}/ack", json={"ok": False, "error": "didn't answer"}, headers=agent)
+        stored = await db.print_jobs.find_one({})
+        if attempt < service.MAX_ATTEMPTS:
+            assert stored["status"] == "queued" and (await printer_status())["status"] == "retrying"
+            wait = (as_utc(stored["not_before"]) - before).total_seconds()
+            assert abs(wait - service.RETRY_DELAYS_SECONDS[attempt - 1]) < 2  # 3 s, then 15 s
+            # The device reports the failed try too: still "retrying", not "error".
+            await client.post("/v1/print-agent/heartbeat", json={
+                "version": "1.0.2", "platform": "android",
+                "statuses": [{"printer_id": printer["id"], "status": "error", "error": "didn't answer"}],
+            }, headers=agent)
+            assert (await printer_status())["status"] == "retrying"
+            await db.print_jobs.update_one({}, {"$set": {"not_before": utcnow() - timedelta(seconds=1)}})
+    assert stored["status"] == "failed" and (await printer_status())["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_a_printed_job_shows_where_the_time_went(client, world):
+    db, owner, cafe = world["db"], world["owner_a"], world["cafe_a"]
+    agent_id, agent = await _pair(client, owner)
+    await _printer(client, owner, agent_id)
+    order = await _pos_order(client, world["staff_a"], db, cafe, ["Classic Cold Coffee"])
+    await service.handle_order(db, cafe, order["id"])
+    job = (await client.get("/v1/print-agent/jobs", headers=agent)).json()[0]
+    await client.post(f"/v1/print-agent/jobs/{job['id']}/ack", json={"ok": False, "error": "x"}, headers=agent)
+    first = (await db.print_jobs.find_one({}))["first_sent_at"]
+    await db.print_jobs.update_one({}, {"$set": {"not_before": utcnow() - timedelta(seconds=1)}})
+    job = (await client.get("/v1/print-agent/jobs", headers=agent)).json()[0]
+    await client.post(f"/v1/print-agent/jobs/{job['id']}/ack", json={"ok": True}, headers=agent)
+
+    shown = service.public_job(await db.print_jobs.find_one({}))
+    assert shown["first_sent_at"] == first  # the second try doesn't move it
+    assert shown["created_at"] <= shown["first_sent_at"] <= shown["sent_at"] <= shown["printed_at"]
+    assert shown["attempts"] == 2
 
 
 @pytest.mark.asyncio
