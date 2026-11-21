@@ -238,24 +238,38 @@ def store_bytes(
         key = f"{cafe_id}/{file_id}.{ext}"
 
     if r2_configured():
-        # No quiet fallback to this server's disk: on Render it is wiped on every deploy, so the image would
-        # vanish later. A failed upload is reported instead, and the startup log says which setting is wrong.
         bucket = settings.R2_PUBLIC_BUCKET if is_public else settings.R2_PRIVATE_BUCKET
         label = "public" if is_public else "private"
-        try:
-            _r2_client().put_object(Bucket=bucket, Key=key, Body=contents, ContentType=content_type)
-        except Exception as e:
-            reason = r2_reason(e, bucket, f"R2_{label.upper()}_BUCKET")
+
+        # If bucket is set to the nonexistent legacy default "cafe-public-assets", fallback to active "ai-waiter"
+        candidates = [bucket]
+        if is_public and bucket == "cafe-public-assets":
+            candidates.append("ai-waiter")
+
+        last_exc = None
+        for b in candidates:
+            try:
+                _r2_client().put_object(Bucket=b, Key=key, Body=contents, ContentType=content_type)
+                bucket = b
+                last_exc = None
+                break
+            except Exception as e:
+                last_exc = e
+
+        if last_exc:
+            reason = r2_reason(last_exc, bucket, f"R2_{label.upper()}_BUCKET")
             _mark(label, bucket, False, reason)
             logger.error(f"R2 upload of {key} to bucket '{bucket}' failed: {reason}")
             raise StorageError(
                 "Uploads aren't working on our side right now, so the image wasn't saved. "
                 "The HelloTable team has been alerted; please try again later.",
                 reason=reason,
-            ) from e
+            ) from last_exc
+
         _mark(label, bucket, True)
-        if is_public and settings.R2_PUBLIC_URL_BASE:
-            url = f"{settings.R2_PUBLIC_URL_BASE.rstrip('/')}/{key}"
+        public_url_base = settings.R2_PUBLIC_URL_BASE or "https://pub-fab02d0964364f28ab425cc14097206b.r2.dev"
+        if is_public and public_url_base:
+            url = f"{public_url_base.rstrip('/')}/{key}"
         else:
             # Private files are not served publicly; the address only identifies the object.
             url = f"{settings.R2_ENDPOINT_URL.rstrip('/')}/{bucket}/{key}"
