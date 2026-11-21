@@ -1,7 +1,9 @@
 "use client";
 import * as React from "react";
-import { AlertTriangle, Bluetooth, Cable, Cloud, Copy, Laptop, Monitor, Plus, Printer, RefreshCw, Smartphone, Trash2, Wifi } from "lucide-react";
+import { AlertTriangle, Bluetooth, Cable, Cloud, Copy, Download, Laptop, Monitor, Plus, Printer, RefreshCw, Smartphone, Trash2, Wifi } from "lucide-react";
+import QRCode from "qrcode";
 import { cn } from "@/shared/lib/cn";
+import { buttonVariants } from "@/shared/ui/button";
 import { formatDateTimeIST, formatTimeIST } from "@/shared/lib/formatTime";
 import { env } from "@/shared/config/env";
 import { usePanelAuth } from "../api/client";
@@ -288,6 +290,10 @@ function PairingDrawer({ onClose }) {
           </ol>
         ) : (
           <ol className="list-decimal space-y-3 pl-5 text-[13px] leading-5 text-text">
+            <li>
+              Install the <b>HelloTable Print</b> app on the tablet.
+              <AndroidAppDownload />
+            </li>
             <li>Pair the Bluetooth printer in the tablet's Bluetooth settings (PIN is usually 0000 or 1234).</li>
             <li>Open the <b>HelloTable Print</b> app, tap <b>Connect</b>, and enter the server address and the code above.</li>
             <li>Keep the app's "Printing" notification on: it lets KOTs print with the screen off.</li>
@@ -295,6 +301,42 @@ function PairingDrawer({ onClose }) {
         )}
       </div>
     </Drawer>
+  );
+}
+
+/**
+ * Download for the Android print app, hosted in R2. The QR code lets a tablet grab it straight from the
+ * PC screen; on the tablet itself, the button downloads it.
+ */
+function AndroidAppDownload() {
+  const { data, isLoading } = usePrinting({ poll: false });
+  const app = data?.apps?.android;
+  const [qr, setQr] = React.useState(null);
+  React.useEffect(() => {
+    if (!app?.url) return undefined;
+    let live = true;
+    QRCode.toDataURL(app.url, { width: 240, margin: 1, errorCorrectionLevel: "M" })
+      .then((d) => live && setQr(d))
+      .catch(() => live && setQr(null));
+    return () => {
+      live = false;
+    };
+  }, [app?.url]);
+
+  if (isLoading) return <Skeleton className="mt-2 h-24 w-full" />;
+  if (!app) return <p className="mt-1 text-xs text-text-muted">The download isn't available yet. Ask HelloTable support for the app.</p>;
+  const size = app.size_bytes ? ` · ${(app.size_bytes / 1e6).toFixed(1)} MB` : "";
+  return (
+    <div className="mt-2 flex flex-col gap-3 rounded-md border border-border bg-surface-alt/50 p-3 sm:flex-row sm:items-center">
+      {qr && <img src={qr} alt="QR code to download the HelloTable Print app" className="size-28 shrink-0 self-center rounded bg-white p-1" />}
+      <div className="min-w-0 space-y-2">
+        <a href={app.url} download className={buttonVariants({ size: "sm" })}>
+          <Download /> Download app
+        </a>
+        <p className="text-xs text-text-muted">Version {app.version}{size}. Scan the code with the tablet's camera, or open this page on the tablet and tap Download.</p>
+        <p className="text-xs text-text-muted">When Android asks, allow installing apps from this source (Chrome or Files).</p>
+      </div>
+    </div>
   );
 }
 

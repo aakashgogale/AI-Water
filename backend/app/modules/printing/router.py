@@ -9,7 +9,7 @@ from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.auth_tenancy.security import create_ws_ticket
 from app.modules.platform.service import audit
-from app.modules.printing import kot, printnode, service
+from app.modules.printing import apps, kot, printnode, service
 from app.ratelimit import login_rate_limit
 from app.timeutil import ist_day_start, utcnow
 
@@ -72,6 +72,7 @@ async def overview(current_user: StaffUserResponse = Depends(STAFF), db=Depends(
         "agents": [_agent_out(a) for a in agents],
         "profiles": [{"key": k, **v} for k, v in kot.PROFILES.items()],
         "failed_today": failed,
+        "apps": {"android": await apps.latest_android_app()},  # download link for the Android print app
     }
 
 

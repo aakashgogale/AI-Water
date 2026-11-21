@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from app.modules.printing import kot, service
+from app.modules.printing import apps, kot, service
 from app.modules.realtime.ws_hub import WSClientConnection, WebSocketHub
 from app.timeutil import as_utc, utcnow
 from tests.conftest import bearer
@@ -12,6 +12,31 @@ from tests.conftest import bearer
 
 async def _item(db, cafe_id, name):
     return await db.menu_items.find_one({"cafe_id": cafe_id, "name": name})
+
+
+class _FakeR2:
+    """Stands in for the R2 bucket, so these tests never reach the real one."""
+
+    def __init__(self):
+        self.objects = {}
+
+    def put_object(self, Bucket, Key, Body, **meta):
+        self.objects[(Bucket, Key)] = (Body, meta)
+
+    def get_object(self, Bucket, Key):
+        if (Bucket, Key) not in self.objects:
+            raise Exception("An error occurred (NoSuchKey) when calling the GetObject operation")
+        body = self.objects[(Bucket, Key)][0]
+        return {"Body": type("B", (), {"read": lambda self: body})()}
+
+
+@pytest.fixture(autouse=True)
+def fake_r2(monkeypatch):
+    r2 = _FakeR2()
+    monkeypatch.setattr(apps, "r2_configured", lambda: True)
+    monkeypatch.setattr(apps, "_r2_client", lambda: r2)
+    apps._cache.update(at=0.0, value=None)
+    return r2
 
 
 async def _pair(client, owner, name="Counter PC"):
@@ -426,3 +451,25 @@ async def test_guest_note_is_boxed_above_the_dishes_and_first_manual_kot_is_not_
 
     again = await client.post(f"/v1/printing/orders/{order['id']}/reprint", headers=bearer(staff))
     assert again.json()[0]["reprint"] and again.json()[0]["kot_no"] == first.json()[0]["kot_no"]
+
+
+@pytest.mark.asyncio
+async def test_printers_page_offers_the_published_android_app(client, world, fake_r2, tmp_path):
+    owner = world["owner_a"]
+    overview = (await client.get("/v1/printing/overview", headers=bearer(owner))).json()
+    assert overview["apps"]["android"] is None  # nothing published yet
+
+    apk = tmp_path / "app-release.apk"
+    apk.write_bytes(b"PK fake apk")
+    published = apps.publish_android_app(apk, "1.0.2", 3)
+    body, meta = fake_r2.objects[(apps.settings.R2_PUBLIC_BUCKET, "apps/print-android/hellotable-print-1.0.2.apk")]
+    assert body == apk.read_bytes() and meta["ContentType"] == apps.APK_TYPE
+
+    offered = (await client.get("/v1/printing/overview", headers=bearer(owner))).json()["apps"]["android"]
+    assert offered["version"] == "1.0.2" and offered["url"] == published["url"]
+    assert offered["url"].endswith("/apps/print-android/hellotable-print-1.0.2.apk")
+
+    with pytest.raises(RuntimeError):
+        bad = tmp_path / "notes.txt"
+        bad.write_text("hello")
+        apps.publish_android_app(bad, "1.0.3", 4)
