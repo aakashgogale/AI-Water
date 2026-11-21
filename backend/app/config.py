@@ -118,8 +118,8 @@ class Settings(BaseSettings):
     R2_ACCESS_KEY_ID: Optional[str] = None
     R2_SECRET_ACCESS_KEY: Optional[str] = None
     R2_PRIVATE_BUCKET: str = "cafe-private-uploads"
-    R2_PUBLIC_BUCKET: str = "cafe-public-assets"
-    R2_PUBLIC_URL_BASE: Optional[str] = None
+    R2_PUBLIC_BUCKET: str = "ai-waiter"
+    R2_PUBLIC_URL_BASE: Optional[str] = "https://pub-fab02d0964364f28ab425cc14097206b.r2.dev"
 
     # WhatsApp Cloud API (Meta) for the owner's daily summary. Business-started messages must use a template
     # that Meta has approved; see .env.example for the template body this sends.
