@@ -65,11 +65,13 @@ import {
 } from '../api/hooks';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
 import {
+  isAudioReady,
   isSoundEnabled,
   playAlert,
   requestNotificationPermission,
   setOrderRinging,
   setSoundEnabled,
+  subscribeAlertState,
   unlockAudio,
 } from '../lib/alerts';
 import { CommandPalette } from './CommandPalette';
@@ -460,6 +462,7 @@ export function PanelShell({ children }) {
 
       <main className="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {viewAs && <ViewAsBanner viewAs={viewAs} cafeName={cafe?.name} />}
+        {!viewAs && <SoundBlockedBanner ordersWaiting={counts.orders} />}
         <AnnouncementBanners readOnly={Boolean(viewAs)} />
         {cafeQuery.isError && !cafe && (
           <Callout
@@ -494,6 +497,38 @@ export function PanelShell({ children }) {
       />
       <OrderDetailDrawer orderId={paletteOrderId} onClose={() => setPaletteOrderId(null)} />
     </div>
+  );
+}
+
+/**
+ * Browsers stay silent until someone taps the page once. Until then, say so plainly, so a freshly
+ * opened or refreshed panel doesn't miss the next order without anyone noticing.
+ */
+function SoundBlockedBanner({ ordersWaiting }) {
+  const ready = React.useSyncExternalStore(subscribeAlertState, isAudioReady, () => true);
+  const enabled = React.useSyncExternalStore(subscribeAlertState, isSoundEnabled, () => true);
+  if (ready || !enabled) return null;
+  const urgent = ordersWaiting > 0;
+  return (
+    <Callout
+      tone={urgent ? 'red' : 'amber'}
+      icon={<VolumeX />}
+      title={urgent ? `${ordersWaiting} new ${ordersWaiting === 1 ? 'order is' : 'orders are'} waiting, but sound is blocked` : 'New-order sound is not on yet'}
+      className="mb-6"
+      actions={
+        <Button
+          size="sm"
+          onClick={() => {
+            unlockAudio();
+            playAlert('preview');
+          }}
+        >
+          <Volume2 /> Turn on sound
+        </Button>
+      }
+    >
+      The browser plays sound only after you tap this page once. Tap the button so new orders ring.
+    </Callout>
   );
 }
 

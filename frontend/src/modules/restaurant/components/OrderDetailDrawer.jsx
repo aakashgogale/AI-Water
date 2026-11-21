@@ -568,14 +568,16 @@ function KotButton({ order, inKitchen, onBrowserPrint }) {
     ) : null;
   }
   if (!show) return null;
-  const kot = jobs.find((j) => j.kind === 'kot' && !j.reprint) ?? jobs.find((j) => j.kind === 'kot');
+  // A KOT still on its way blocks Reprint: pressing it again only queues a duplicate that comes out together.
+  const inFlight = jobs.find((j) => j.kind === 'kot' && (j.status === 'queued' || j.status === 'sent'));
+  const kot = inFlight ?? jobs.find((j) => j.kind === 'kot' && !j.reprint) ?? jobs.find((j) => j.kind === 'kot');
   const label = kot?.status === 'printed' ? `KOT #${kot.kot_no} printed` : kot?.status === 'failed' ? `KOT #${kot.kot_no} didn't print` : kot ? `KOT #${kot.kot_no} printing…` : null;
   return (
     <div className="flex items-center gap-2">
       {label && (
         <span className={cn('text-xs', kot.status === 'failed' ? 'text-tone-red-fg' : 'text-text-muted')}>{label}</span>
       )}
-      <Button loading={reprint.isPending} onClick={() => reprint.mutate(order.id)}>
+      <Button loading={reprint.isPending} disabled={Boolean(inFlight)} onClick={() => reprint.mutate(order.id)}>
         <Printer /> {kot ? 'Reprint KOT' : 'Print KOT'}
       </Button>
     </div>
