@@ -51,6 +51,9 @@ class OrderItemSnapshot(BaseModel):
     quantity: int = Field(ge=1)
     unit_price_paise: int = Field(ge=0)
     selected_add_ons: List[Dict[str, Any]] = Field(default_factory=list)
+    # A combo: the guest's choices and every dish inside it ([{item_id, name, quantity, group_name...}]).
+    combo_picks: List[Dict[str, Any]] = Field(default_factory=list)
+    combo_parts: List[Dict[str, Any]] = Field(default_factory=list)
     special_instructions: Optional[str] = None
     line_total_paise: int = Field(ge=0)
     added_by_name: Optional[str] = None

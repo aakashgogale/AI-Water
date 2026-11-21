@@ -214,7 +214,7 @@ export function StorefrontDesignerView() {
               {loading || !cafe?.slug || !look ? (
                 <Skeleton className="mx-auto h-[650px] w-full max-w-[300px] rounded-[36px]" />
               ) : (
-                <LivePreview slug={cafe.slug} cafeName={cafe.name} look={look} tableNumber={tableNumber || '1'} />
+                <LivePreview slug={cafe.slug} cafeName={cafe.name} look={look} tableNumber={tableNumber || '1'} foodType={cafe.food_type} />
               )}
             </div>
           </Card>
@@ -820,11 +820,14 @@ const FRAME_WIDTH = 300;
  * diner app's /user/preview route renders the actual Welcome and Menu screens with this restaurant's live
  * menu; the look comes from the unsaved draft, posted in on every change.
  */
-function LivePreview({ slug, cafeName, look, tableNumber }) {
+function LivePreview({ slug, cafeName, look, tableNumber, foodType }) {
   const frameRef = React.useRef(null);
   const [screen, setScreen] = React.useState('menu');
   const { tagline, ...storefront } = look;
-  const payload = React.useMemo(() => ({ storefront, tagline, cafeName }), [JSON.stringify(look), cafeName]);
+  const payload = React.useMemo(
+    () => ({ storefront: { ...storefront, food_type: foodType || 'both' }, tagline, cafeName }),
+    [JSON.stringify(look), cafeName, foodType]
+  );
 
   const post = React.useCallback(() => {
     frameRef.current?.contentWindow?.postMessage({ type: PREVIEW_DRAFT_MESSAGE, payload }, window.location.origin);

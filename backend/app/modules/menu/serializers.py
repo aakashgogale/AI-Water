@@ -23,6 +23,9 @@ def normalize_item(doc: Dict[str, Any]) -> Dict[str, Any]:
         item["allergens"] = AllergenInfo().model_dump()
     item["add_ons"] = item.get("add_ons") or []
     item["variants"] = item.get("variants") or []
+    item["is_combo"] = bool(item.get("is_combo"))
+    item["combo_items"] = item.get("combo_items") or [] if item["is_combo"] else []
+    item["combo_choices"] = item.get("combo_choices") or [] if item["is_combo"] else []
     item.setdefault("preparation_time", None)
     item.setdefault("description", "")
     item.setdefault("is_available", True)

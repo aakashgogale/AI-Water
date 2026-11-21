@@ -39,7 +39,7 @@ export function MenuCategoriesPage() {
   // Non-Veg is just a way to browse this list.
   const vegMode = session.dietaryPreferences?.includes('veg_only') ?? false;
   const [nonVegOnly, setNonVegOnly] = useState(false);
-  const vegFilter = vegMode ? 'veg' : nonVegOnly ? 'non_veg' : 'all';
+  const vegFilter = session.cafeFoodType !== 'both' ? 'all' : vegMode ? 'veg' : nonVegOnly ? 'non_veg' : 'all';
   const setVegFilter = (filter) => {
     setDietaryPreference('veg_only', filter === 'veg');
     setNonVegOnly(filter === 'non_veg');
@@ -273,7 +273,8 @@ export function MenuCategoriesPage() {
           />
         </div>
 
-        {/* 1-Click Dietary Filter: All | Pure Veg | Non-Veg */}
+        {/* 1-Click Dietary Filter: All | Pure Veg | Non-Veg (only where the kitchen serves both) */}
+        {session.cafeFoodType === 'both' && (
         <div className="flex items-center gap-2 py-1 overflow-x-auto no-scrollbar">
           <button
             type="button"
@@ -311,6 +312,7 @@ export function MenuCategoriesPage() {
             <span>Non-Veg</span>
           </button>
         </div>
+        )}
 
         {/* Category / Search Title Heading */}
         <div className="pt-2 pb-2 space-y-1">

@@ -490,6 +490,20 @@ export function FestivalHeroBanner({
             )}
           </form>
 
+          {session?.cafeFoodType === 'veg' ? (
+            <span
+              className="flex items-center gap-1.5 px-3 py-2.5 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-800 shrink-0 select-none shadow-md"
+              title="Everything on this menu is vegetarian"
+            >
+              <span className="w-3.5 h-3.5 rounded-sm border border-emerald-600 flex items-center justify-center">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+              </span>
+              <span className="flex flex-col items-start leading-none">
+                <span className="text-[9px] font-extrabold uppercase tracking-tight">Pure</span>
+                <span className="text-[9px] font-extrabold uppercase tracking-tight">Veg</span>
+              </span>
+            </span>
+          ) : session?.cafeFoodType === 'non_veg' ? null : (
           <button
             type="button"
             onClick={onToggleVegMode}
@@ -511,6 +525,7 @@ export function FestivalHeroBanner({
               <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
             </div>
           </button>
+          )}
         </div>
 
         {/* Live Smart Search Popover: Recent Searches, Dynamic Mood Chips & Instant Results */}

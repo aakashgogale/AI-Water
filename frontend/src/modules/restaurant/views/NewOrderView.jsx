@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { posQuoteRequest, useCreateStaffOrder, useFullMenu, useTables } from '../api/hooks';
+import { posQuoteRequest, useCombosAvailable, useCreateStaffOrder, useFullMenu, useTables } from '../api/hooks';
 import { PrintBillButton } from '../components/PrintBillButton';
 import { errorMessage } from '../api/client';
 import { orderNo, orderPlace } from '../lib/order-flow';
@@ -60,7 +60,25 @@ const PAY_OPTIONS = [
 
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `pos-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-const lineKey = (l) => [l.itemId, l.variantId || '', [...l.addOns.map((a) => a.id)].sort().join('+'), (l.note || '').trim()].join('|');
+const lineKey = (l) =>
+  [
+    l.itemId,
+    l.variantId || '',
+    [...l.addOns.map((a) => a.id)].sort().join('+'),
+    (l.comboPicks || []).map((p) => `${p.group_id}:${p.item_id}`).sort().join('+'),
+    (l.note || '').trim(),
+  ].join('|');
+
+/** A dish that can go into a combo now (on the menu, switched on, not sold out). */
+const canServe = (dish) => Boolean(dish) && dish.status === 'published' && dish.is_available !== false && !isSoldOutByStock(dish);
+
+/** A combo's choice groups with only the options that can be served now (each option with its dish). */
+function comboGroups(item, byId) {
+  return (item.combo_choices ?? []).map((g) => ({
+    ...g,
+    options: (g.options ?? []).map((o) => ({ ...o, dish: byId.get(o.item_id) })).filter((o) => canServe(o.dish)),
+  }));
+}
 
 /** Price shown before the server's quote arrives (the quote is what gets charged). */
 function estimate(line) {
@@ -79,6 +97,7 @@ export function NewOrderView() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { data: menu, isLoading: menuLoading } = useFullMenu();
+  const combos = useCombosAvailable();
   const { data: tables } = useTables();
   const create = useCreateStaffOrder();
   const searchRef = React.useRef(null);
@@ -108,10 +127,12 @@ export function NewOrderView() {
   const quoteSeq = React.useRef(0);
 
   // ------------------------------------------------------------------ menu
+  // Combos only while the restaurant sells them (plan and Settings), like on the diner menu.
   const items = React.useMemo(
-    () => (menu?.items ?? []).filter((i) => (i.status ?? 'published') === 'published'),
-    [menu]
+    () => (menu?.items ?? []).filter((i) => (i.status ?? 'published') === 'published' && (!i.is_combo || combos.active)),
+    [menu, combos.active]
   );
+  const menuById = React.useMemo(() => new Map((menu?.items ?? []).map((i) => [i.id, i])), [menu]);
   const categories = React.useMemo(() => menuCategories(menu).filter((c) => c.is_active !== false && items.some((i) => i.category === c.name)), [menu, items]);
   const shown = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -152,14 +173,15 @@ export function NewOrderView() {
   const activeTables = (tables ?? []).filter((t) => t.is_active !== false);
 
   // ------------------------------------------------------------------ ticket editing
-  const addLine = (item, { variant = null, addOns = [], lineNote = '' } = {}) => {
+  const addLine = (item, { variant = null, addOns = [], comboPicks = [], lineNote = '' } = {}) => {
     const line = {
       itemId: item.id,
       name: item.name,
       variantId: variant?.id || null,
       variantName: variant?.name || null,
-      unitPrice: variant ? variant.price_paise : item.price_paise,
+      unitPrice: (variant ? variant.price_paise : item.price_paise) + comboPicks.reduce((s, p) => s + (p.extra || 0), 0),
       addOns,
+      comboPicks,
       note: lineNote,
       quantity: 1,
     };
@@ -173,7 +195,8 @@ export function NewOrderView() {
 
   const tapDish = (item) => {
     if (item.is_available === false || isSoldOutByStock(item) || blockedSections.has(item.category)) return;
-    if ((item.variants?.length ?? 0) > 0 || (item.add_ons?.length ?? 0) > 0) setPicking(item);
+    const needsChoice = item.is_combo && comboGroups(item, menuById).some((g) => g.options.length > 1);
+    if ((item.variants?.length ?? 0) > 0 || (item.add_ons?.length ?? 0) > 0 || needsChoice) setPicking(item);
     else addLine(item);
   };
 
@@ -214,6 +237,7 @@ export function NewOrderView() {
         id: l.itemId,
         variant_id: l.variantId || undefined,
         add_on_ids: l.addOns.map((a) => a.id),
+        combo_picks: (l.comboPicks || []).map((p) => ({ group_id: p.group_id, item_id: p.item_id })),
         quantity: l.quantity,
         note: l.note.trim() || undefined,
       })),
@@ -395,7 +419,8 @@ export function NewOrderView() {
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
               {shown.map((item) => {
                 const blockedWhy = blockedSections.get(item.category);
-                const soldOut = item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy);
+                const soldOut =
+                  item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy) || (item.is_combo && item.combo_info?.problems?.length > 0);
                 const qty = qtyByItem[item.id];
                 const from = item.variants?.length ? Math.min(...item.variants.map((v) => v.price_paise)) : item.price_paise;
                 return (
@@ -448,7 +473,8 @@ export function NewOrderView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-3 gap-2">
               {shown.map((item) => {
                 const blockedWhy = blockedSections.get(item.category);
-                const soldOut = item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy);
+                const soldOut =
+                  item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy) || (item.is_combo && item.combo_info?.problems?.length > 0);
                 const qty = qtyByItem[item.id];
                 const from = item.variants?.length ? Math.min(...item.variants.map((v) => v.price_paise)) : item.price_paise;
                 return (
@@ -614,7 +640,7 @@ export function NewOrderView() {
         </Card>
       </div>
 
-      <OptionsPicker item={picking} onClose={() => setPicking(null)} onAdd={(opts) => { addLine(picking, opts); setPicking(null); }} />
+      <OptionsPicker item={picking} menuById={menuById} onClose={() => setPicking(null)} onAdd={(opts) => { addLine(picking, opts); setPicking(null); }} />
     </div>
   );
 }
@@ -630,7 +656,9 @@ function Row({ label, value }) {
 
 function TicketLine({ line, total, onQty, onNote }) {
   const [editing, setEditing] = React.useState(false);
-  const extras = [line.variantName, ...line.addOns.map((a) => `+ ${a.name}`)].filter(Boolean).join(' · ');
+  const extras = [line.variantName, ...(line.comboPicks || []).map((p) => p.name), ...line.addOns.map((a) => `+ ${a.name}`)]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <li className="rounded-xl border border-border/70 p-2.5">
       <div className="flex items-start gap-2">
@@ -671,19 +699,31 @@ function TicketLine({ line, total, onQty, onNote }) {
   );
 }
 
-/** Size and add-ons for a dish that has them. */
-function OptionsPicker({ item, onClose, onAdd }) {
+/** Size, add-ons and (for a combo) the guest's choice in each group, for a dish that has them. */
+function OptionsPicker({ item, menuById, onClose, onAdd }) {
   const [variantId, setVariantId] = React.useState(null);
   const [addOns, setAddOns] = React.useState([]);
+  const [picks, setPicks] = React.useState({});
   const [lineNote, setLineNote] = React.useState('');
+  const groups = React.useMemo(() => (item?.is_combo ? comboGroups(item, menuById) : []), [item, menuById]);
   React.useEffect(() => {
     setVariantId(item?.variants?.[0]?.id ?? null);
     setAddOns([]);
+    setPicks(Object.fromEntries(groups.map((g) => [g.id, g.options[0]?.item_id ?? null])));
     setLineNote('');
-  }, [item]);
+  }, [item, groups]);
   if (!item) return null;
   const variant = item.variants?.find((v) => v.id === variantId) ?? null;
-  const price = (variant ? variant.price_paise : item.price_paise) + addOns.reduce((s, a) => s + (a.price_paise || 0), 0);
+  const comboPicks = groups
+    .map((g) => {
+      const o = g.options.find((x) => x.item_id === picks[g.id]);
+      return o && { group_id: g.id, item_id: o.item_id, name: o.dish.name, extra: o.extra_price_paise || 0 };
+    })
+    .filter(Boolean);
+  const price =
+    (variant ? variant.price_paise : item.price_paise) +
+    addOns.reduce((s, a) => s + (a.price_paise || 0), 0) +
+    comboPicks.reduce((s, p) => s + p.extra, 0);
   const toggle = (a) => setAddOns((list) => (list.some((x) => x.id === a.id) ? list.filter((x) => x.id !== a.id) : [...list, a]));
 
   return (
@@ -693,11 +733,44 @@ function OptionsPicker({ item, onClose, onAdd }) {
       title={item.name}
       description={item.category}
       footer={
-        <Button variant="primary" size="lg" onClick={() => onAdd({ variant, addOns, lineNote: lineNote.trim() })} disabled={Boolean(item.variants?.length) && !variant}>
+        <Button
+          variant="primary"
+          size="lg"
+          onClick={() => onAdd({ variant, addOns, comboPicks, lineNote: lineNote.trim() })}
+          disabled={(Boolean(item.variants?.length) && !variant) || comboPicks.length < groups.length}
+        >
           <Plus /> Add · {formatCurrency(price)}
         </Button>
       }
     >
+      {item.is_combo && item.combo_info?.summary && (
+        <p className="mb-4 rounded-xl bg-surface-alt px-3 py-2 text-[13px] text-text-muted">Combo: {item.combo_info.summary}</p>
+      )}
+      {groups.map((g) => (
+        <section key={g.id} className="mb-5">
+          <p className="mb-2 text-[13px] font-semibold text-text">{g.name}</p>
+          <div className="space-y-1.5">
+            {g.options.map((o) => (
+              <label
+                key={o.item_id}
+                className={cn('flex cursor-pointer items-center justify-between rounded-xl border px-3 py-2.5 text-[14px]', picks[g.id] === o.item_id ? 'border-accent bg-accent/5' : 'border-border')}
+              >
+                <span className="flex items-center gap-2.5">
+                  <input
+                    type="radio"
+                    name={`combo-${g.id}`}
+                    checked={picks[g.id] === o.item_id}
+                    onChange={() => setPicks((p) => ({ ...p, [g.id]: o.item_id }))}
+                    className="accent-[rgb(var(--color-accent))]"
+                  />
+                  {o.dish.name}
+                </span>
+                <span className="tabular-nums text-text-muted">{o.extra_price_paise ? `+${formatCurrency(o.extra_price_paise)}` : 'Included'}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+      ))}
       {item.variants?.length > 0 && (
         <section className="mb-5">
           <p className="mb-2 text-[13px] font-semibold text-text">Size</p>

@@ -73,8 +73,14 @@ async def _annotate(db, cafe_id: str, items: List[Dict[str, Any]]) -> List[Dict[
         key = (_norm(item["name"]), _norm(item["category"]))
         seen[key] = seen.get(key, 0) + 1
 
+    # A pure veg restaurant's dishes are veg, whatever the photo reading guessed.
+    from app.modules.cafes.public import cafe_food_type
+
+    pure_veg = cafe_food_type(await db.cafes.find_one({"_id": ObjectId(cafe_id) if ObjectId.is_valid(str(cafe_id)) else cafe_id}, {"food_type": 1})) == "veg"
     out = []
     for item in items:
+        if pure_veg:
+            item = {**item, "diet": "veg"}
         problems = []
         variants = item.get("variants") or []
         v_prices = [v.get("price_paise") for v in variants if v.get("price_paise")]

@@ -85,18 +85,37 @@ async def route_items(db, cafe_id: str, order: Dict[str, Any]) -> List[Tuple[Dic
         default = {"_id": "default", "name": "Kitchen", "printer_id": _id(printers[0]), "copies": 1}
         return [(default, items)] if items else []
 
-    categories = await _menu_categories(db, cafe_id, [str(i.get("item_id")) for i in items])
+    ids = [str(i.get("item_id")) for i in items]
+    ids += [str(p.get("item_id")) for i in items for p in i.get("combo_parts") or []]
+    categories = await _menu_categories(db, cafe_id, list(dict.fromkeys(ids)))
     default = next((s for s in stations if s.get("is_default")), stations[0])
-    groups: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
-    for item in items:
-        item_id = str(item.get("item_id"))
+
+    def station_for(item_id: str) -> Dict[str, Any]:
         cat = categories.get(item_id, "")
-        station = (
+        return (
             next((s for s in stations if item_id in (s.get("item_ids") or [])), None)
             or next((s for s in stations if cat and cat in [c.strip().lower() for c in s.get("categories") or []]), None)
             or default
         )
-        groups.setdefault(str(station["_id"]), (station, []))[1].append(item)
+
+    groups: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
+    for item in items:
+        item_id = str(item.get("item_id"))
+        parts = item.get("combo_parts") or []
+        own = next((s for s in stations if item_id in (s.get("item_ids") or [])), None)
+        if not parts or own is not None:
+            # A plain dish, or a combo a station asked for by name: the whole line prints there.
+            station = own or station_for(item_id)
+            groups.setdefault(str(station["_id"]), (station, []))[1].append(item)
+            continue
+        # A combo: each station gets the combo line with only the dishes it makes.
+        by_station: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
+        for part in parts:
+            station = station_for(str(part.get("item_id")))
+            by_station.setdefault(str(station["_id"]), (station, []))[1].append(part)
+        for key, (station, its_parts) in by_station.items():
+            line = item if len(by_station) == 1 else {**item, "combo_parts": its_parts}
+            groups.setdefault(key, (station, []))[1].append(line)
     return list(groups.values())
 
 

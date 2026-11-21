@@ -14,6 +14,22 @@ class SelectedAddOn(BaseModel):
     price_paise: int
 
 
+class ComboPick(BaseModel):
+    """The dish chosen in one of a combo's choice groups."""
+    group_id: str = Field(min_length=1, max_length=40)
+    item_id: str = Field(min_length=1, max_length=64)
+
+
+class ComboPart(BaseModel):
+    """One dish inside a combo line, per combo (the kitchen makes quantity x line quantity)."""
+    item_id: str
+    name: str
+    quantity: int = 1
+    group_id: Optional[str] = None
+    group_name: Optional[str] = None
+    extra_price_paise: int = 0
+
+
 class CartItem(BaseModel):
     """One cart line. The same dish appears on several lines when the size, add-ons or note differ."""
     line_id: str = Field(default_factory=new_line_id)
@@ -24,6 +40,9 @@ class CartItem(BaseModel):
     quantity: int = Field(ge=1)
     unit_price_paise: int = Field(ge=0)
     selected_add_ons: List[SelectedAddOn] = Field(default_factory=list)
+    # Combo meals: what the guest chose, and every dish inside (filled by the server from the menu).
+    combo_picks: List[ComboPick] = Field(default_factory=list)
+    combo_parts: List[ComboPart] = Field(default_factory=list)
     special_instructions: Optional[str] = None
     line_total_paise: int = Field(ge=0)
     image_url: Optional[str] = None
@@ -59,6 +78,7 @@ class AddToCartRequest(BaseModel):
     variant_id: Optional[str] = Field(default=None, max_length=40)
     quantity: int = Field(default=1, ge=1, le=50)
     selected_add_ons: List[str] = Field(default_factory=list, max_length=20)  # add-on IDs
+    combo_picks: List[ComboPick] = Field(default_factory=list, max_length=6)  # a combo's chosen dishes
     special_instructions: Optional[str] = Field(default=None, max_length=200)
     source: Optional[str] = Field(default=None, max_length=20)  # "suggestion" = from "Complete your meal"
 

@@ -44,6 +44,30 @@ class ItemVariant(BaseModel):
     price_paise: int = Field(ge=0, le=10_000_000)
 
 
+class ComboComponent(BaseModel):
+    """A dish that always comes in the combo, e.g. 1 x Veg Burger."""
+    item_id: str = Field(min_length=1, max_length=64)
+    quantity: int = Field(default=1, ge=1, le=10)
+
+
+class ComboChoiceOption(BaseModel):
+    """One dish the guest may pick in a choice group, optionally for a little more (a large shake +₹30)."""
+    item_id: str = Field(min_length=1, max_length=64)
+    extra_price_paise: int = Field(default=0, ge=0, le=1_000_000)
+
+
+class ComboChoiceGroup(BaseModel):
+    """"Choose your drink": the guest picks exactly one of the options for each combo."""
+    id: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=1, max_length=60)
+    quantity: int = Field(default=1, ge=1, le=10)
+    options: List[ComboChoiceOption] = Field(min_length=1, max_length=20)
+
+
+MAX_COMBO_ITEMS = 12
+MAX_COMBO_CHOICES = 6
+
+
 class MenuItemStatus(str, Enum):
     DRAFT = "draft"
     PUBLISHED = "published"
@@ -72,6 +96,10 @@ class MenuItemBase(BaseModel):
     allergens: AllergenInfo = Field(default_factory=AllergenInfo)
     add_ons: List[AddOnOption] = Field(default_factory=list)
     variants: List[ItemVariant] = Field(default_factory=list, max_length=12)
+    # Combo meal: several dishes sold together at this item's price (see menu/combos.py).
+    is_combo: bool = False
+    combo_items: List[ComboComponent] = Field(default_factory=list, max_length=MAX_COMBO_ITEMS)
+    combo_choices: List[ComboChoiceGroup] = Field(default_factory=list, max_length=MAX_COMBO_CHOICES)
     preparation_time: Optional[str] = Field(default=None, max_length=30)
     image_url: Optional[str] = None
     status: MenuItemStatus = MenuItemStatus.PUBLISHED
@@ -104,6 +132,9 @@ class MenuItemUpdate(BaseModel):
     allergens: Optional[AllergenInfo] = None
     add_ons: Optional[List[AddOnOption]] = None
     variants: Optional[List[ItemVariant]] = Field(default=None, max_length=12)
+    is_combo: Optional[bool] = None
+    combo_items: Optional[List[ComboComponent]] = Field(default=None, max_length=MAX_COMBO_ITEMS)
+    combo_choices: Optional[List[ComboChoiceGroup]] = Field(default=None, max_length=MAX_COMBO_CHOICES)
     preparation_time: Optional[str] = Field(default=None, max_length=30)
     image_url: Optional[str] = None
     status: Optional[MenuItemStatus] = None

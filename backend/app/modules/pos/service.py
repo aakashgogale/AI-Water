@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.modules.cart.models import Cart, CartItem, SelectedAddOn
+from app.modules.cart.models import Cart, CartItem, ComboPick, SelectedAddOn
 from app.modules.cart.repository import CartRepository
 from app.modules.cafes.repository import CafeRepository
 from app.modules.customers.phone import clean_phone
@@ -35,6 +35,7 @@ class StaffOrderLine(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     variant_id: Optional[str] = Field(default=None, max_length=40)
     add_on_ids: List[str] = Field(default_factory=list, max_length=12)
+    combo_picks: List[ComboPick] = Field(default_factory=list, max_length=6)
     quantity: int = Field(default=1, ge=1, le=50)
     note: Optional[str] = Field(default=None, max_length=200)
 
@@ -67,6 +68,7 @@ def _cart(cafe_id: str, lines: List[StaffOrderLine]) -> Cart:
             item_id=line.id, name=line.id, variant_id=line.variant_id or None, quantity=line.quantity,
             unit_price_paise=0, line_total_paise=0,
             selected_add_ons=[SelectedAddOn(id=a, name=a, price_paise=0) for a in dict.fromkeys(line.add_on_ids)],
+            combo_picks=list(line.combo_picks),
             special_instructions=(line.note or "").strip() or None,
         )
         for line in lines

@@ -69,10 +69,14 @@ def kot_doc(
     created = as_utc(order.get("created_at")) or utcnow()
     lines = []
     for it in items:
+        qty = int(it.get("quantity") or 1)
         lines.append({
-            "qty": int(it.get("quantity") or 1),
+            "qty": qty,
             "name": str(it.get("name") or "Item"),
             "variant": it.get("variant_name"),
+            "parts": [
+                f"{qty * int(p.get('quantity') or 1)} x {p.get('name') or 'Dish'}" for p in it.get("combo_parts") or []
+            ],
             "add_ons": [str(a.get("name")) for a in (it.get("selected_add_ons") or []) if a.get("name")],
             "note": (it.get("special_instructions") or "").strip() or None,
             "price_paise": it.get("line_total_paise") if show_prices else None,
@@ -144,6 +148,8 @@ def doc_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
         name = it["name"] + (f" ({it['variant']})" if it.get("variant") else "")
         price = f"  Rs {it['price_paise'] / 100:.0f}" if it.get("price_paise") is not None else ""
         rows.append(("big", f"{it['qty']} x {name}{price}"))
+        for part in it.get("parts") or []:
+            rows.append(("bold", f"   - {part}"))
         for add in it.get("add_ons") or []:
             rows.append(("normal", f"   + {add}"))
         if it.get("note"):
@@ -176,6 +182,8 @@ def bill_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             "qty": qty,
             "name": str(it.get("name") or "Item") + (f" ({it['variant_name']})" if it.get("variant_name") else ""),
             "add_ons": [str(a.get("name")) for a in (it.get("selected_add_ons") or []) if a.get("name")],
+            "parts": [str(p.get("name")) + (f" x{int(p['quantity'])}" if int(p.get("quantity") or 1) > 1 else "")
+                      for p in it.get("combo_parts") or [] if p.get("name")],
             "unit_paise": int(it.get("unit_price_paise") or (line // qty if qty else 0)),
             "line_paise": line,
         })
@@ -253,6 +261,8 @@ def bill_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
     for it in doc["items"]:
         rows.append(("normal", it["name"]))
         rows.append(("pair", f"   {it['qty']} x {money(it['unit_paise'])}\x1f{money(it['line_paise'])}"))
+        if it.get("parts"):
+            rows.append(("small", f"   ({', '.join(it['parts'])})"))
         for add in it.get("add_ons") or []:
             rows.append(("small", f"   + {add}"))
     rows.append(("rule", ""))

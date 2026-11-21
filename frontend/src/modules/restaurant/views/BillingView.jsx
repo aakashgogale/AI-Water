@@ -270,7 +270,7 @@ function BillingScreen({ data }) {
   );
 }
 
-const INCLUDED = ['ai_menu_tools', 'storefront_design', 'deals', 'guest_crm', 'advanced_analytics', 'whatsapp_daily_report'];
+const INCLUDED = ['ai_menu_tools', 'storefront_design', 'deals', 'combos', 'guest_crm', 'advanced_analytics', 'whatsapp_daily_report'];
 
 const count = (n) => Number(n).toLocaleString('en-IN');
 

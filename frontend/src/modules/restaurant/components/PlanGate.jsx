@@ -11,6 +11,7 @@ export const FEATURE_TEXT = {
   ai_menu_tools: { title: 'AI menu tools', body: 'Read a menu from photos, create dish photos and descriptions, and get an AI review of your menu.' },
   storefront_design: { title: 'Your own storefront', body: 'Your colours, logo, banner and welcome message on the pages guests see.' },
   deals: { title: 'Deals and promo codes', body: 'Offers and codes that bring guests back and lift the bill.' },
+  combos: { title: 'Combo meals', body: 'Sell dishes together at one price, with choices like “Choose your drink”, and get combo ideas from your orders.' },
   guest_crm: { title: 'Guest list', body: 'Every guest with their visits, spend and marketing consent.' },
   advanced_analytics: { title: 'Growth and dish insights', body: 'How sales grow since you started, and which dishes guests look at but do not order.' },
   whatsapp_daily_report: { title: 'Daily report on WhatsApp', body: 'The day’s numbers sent to your WhatsApp every evening.' },

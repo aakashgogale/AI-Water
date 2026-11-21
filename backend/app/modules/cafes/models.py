@@ -19,6 +19,13 @@ class UpsellLevel(str, Enum):
     AGGRESSIVE = "aggressive"
 
 
+class CafeFoodType(str, Enum):
+    """What the kitchen serves: decides the veg filter and veg/non-veg marks guests see."""
+    BOTH = "both"  # veg and non-veg: guests get Veg Mode and a mark on every dish
+    VEG = "veg"  # pure veg: no filter and no marks, one "Pure Veg" badge; non-veg and egg dishes are refused
+    NON_VEG = "non_veg"  # a non-veg kitchen: no Veg Mode filter; dishes keep their marks (drinks are veg)
+
+
 class TaxConfig(BaseModel):
     gst_enabled: bool = False
     gst_rate_percent: float = 5.0  # Common for Indian restaurants/cafes
@@ -147,6 +154,9 @@ class CafeBase(BaseModel):
     ifsc_code: Optional[str] = None
     payment_mode: PaymentMode = PaymentMode.PAY_NOW
     upsell_level: UpsellLevel = UpsellLevel.NORMAL
+    # Combo meals on this restaurant's menu (when the plan includes them). Off: combos are hidden everywhere.
+    combos_enabled: bool = True
+    food_type: CafeFoodType = CafeFoodType.BOTH
     tax_config: TaxConfig = Field(default_factory=TaxConfig)
     auto_expire_unpaid_minutes: int = 15
     start_kitchen_before_payment: bool = False  # [Open] configurable setting
@@ -191,6 +201,8 @@ class CafeUpdate(BaseModel):
     upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
     payment_mode: Optional[PaymentMode] = None
     upsell_level: Optional[UpsellLevel] = None
+    combos_enabled: Optional[bool] = None
+    food_type: Optional[CafeFoodType] = None
     tax_config: Optional[TaxConfig] = None
     auto_expire_unpaid_minutes: Optional[int] = Field(default=None, ge=1, le=1440)
     start_kitchen_before_payment: Optional[bool] = None

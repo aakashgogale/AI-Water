@@ -167,6 +167,16 @@ export function OrderCard({ order, now, onOpen, kitchen = false }) {
                   <span className="w-5 shrink-0 font-medium tabular-nums text-text-muted">{item.quantity}×</span>
                   <span className="min-w-0 flex-1 text-text">{item.name}</span>
                 </div>
+                {/* A combo: every dish the kitchen makes for it (per combo x combos ordered). */}
+                {item.combo_parts?.length > 0 && (
+                  <ul className={cn('pl-7 font-medium text-text-muted', kitchen ? 'text-[13px]' : 'text-xs')}>
+                    {item.combo_parts.map((p, j) => (
+                      <li key={`${p.item_id}-${j}`}>
+                        – {(item.quantity || 1) * (p.quantity || 1)} × {p.name}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {addOns.length > 0 && (
                   <p className="pl-7 text-xs text-text-subtle">{addOns.map((a) => `+ ${a.name || a}`).join('  ')}</p>
                 )}
