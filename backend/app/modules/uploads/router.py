@@ -19,24 +19,36 @@ MAX_DOC_BYTES = 10 * 1024 * 1024  # 10MB
 ALLOWED_IMAGE_TYPES = {
     "image/jpeg": "jpg",
     "image/jpg": "jpg",
+    "image/pjpeg": "jpg",
+    "image/jfif": "jpg",
     "image/png": "png",
+    "image/x-png": "png",
     "image/webp": "webp",
+    "application/octet-stream": "jpg",
 }
 
 ALLOWED_DOC_TYPES = {
     "application/pdf": "pdf",
     "image/jpeg": "jpg",
     "image/jpg": "jpg",
+    "image/pjpeg": "jpg",
+    "image/jfif": "jpg",
     "image/png": "png",
+    "image/x-png": "png",
     "image/webp": "webp",
+    "application/octet-stream": "pdf",
 }
 
 def _canonical(content_type: str) -> str:
-    return "image/jpeg" if content_type == "image/jpg" else content_type
+    if content_type in ("image/jpg", "image/pjpeg", "image/jfif"):
+        return "image/jpeg"
+    if content_type == "image/x-png":
+        return "image/png"
+    return content_type
 
 
 def sniff_content_type(data: bytes) -> Optional[str]:
-    if data.startswith(b"\xff\xd8\xff"):
+    if data.startswith(b"\xff\xd8"):
         return "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -48,7 +60,7 @@ def sniff_content_type(data: bytes) -> Optional[str]:
 
 
 # Ensure base uploads folder exists
-LOCAL_UPLOADS_DIR = Path("uploads")
+LOCAL_UPLOADS_DIR = Path("uploads").resolve()
 LOCAL_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -157,12 +169,7 @@ async def _save_file(
     is_public: bool = True,
     db=None,
 ) -> UploadedFileResponse:
-    content_type = (file.content_type or "").lower().strip()
-    if content_type not in allowed_types:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid file type '{content_type}'. Allowed types: {list(allowed_types.keys())}",
-        )
+    raw_content_type = (file.content_type or "").lower().strip()
 
     # Read at most one byte past the limit so an oversized upload is rejected without buffering all of it.
     contents = await file.read(max_bytes + 1)
@@ -174,16 +181,33 @@ async def _save_file(
             detail=f"File exceeds maximum allowed size of {max_mb}MB",
         )
 
-    # The declared Content-Type is client-controlled; the file's real signature must agree with it.
+    # Detect real file type from content signature first (most reliable)
     detected = sniff_content_type(contents)
-    if detected is None or detected != _canonical(content_type):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="File content does not match its declared type",
-        )
+    if detected is not None:
+        content_type = detected
+    elif raw_content_type in allowed_types:
+        content_type = _canonical(raw_content_type)
+    else:
+        # Check filename extension fallback
+        ext = (file.filename or "").split(".")[-1].lower() if file.filename else ""
+        if ext in ("jpg", "jpeg", "jfif"):
+            content_type = "image/jpeg"
+        elif ext == "png":
+            content_type = "image/png"
+        elif ext == "webp":
+            content_type = "image/webp"
+        elif ext == "pdf":
+            content_type = "application/pdf"
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid file type '{raw_content_type}'. Please upload a JPG, PNG or WebP image.",
+            )
+
+    ext = allowed_types.get(content_type, "jpg")
 
     try:
-        return store_bytes(cafe_id, contents, allowed_types[content_type], _canonical(content_type), subfolder, is_public)
+        return store_bytes(cafe_id, contents, ext, content_type, subfolder, is_public)
     except StorageError as e:
         # The admins see the cause on Health > Errors; the restaurant gets a message it can act on.
         try:
@@ -245,6 +269,13 @@ def store_bytes(
 
     local_url = f"/uploads/{key}"
     logger.info(f"Saved upload to local storage: {local_target}")
+
+    return UploadedFileResponse(
+        url=local_url,
+        key=key,
+        content_type=content_type,
+        size_bytes=size_bytes,
+    )
 
     return UploadedFileResponse(
         url=local_url,

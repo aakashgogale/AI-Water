@@ -34,7 +34,13 @@ export function assetUrl(url) {
 
 /** Checks then uploads one photo; resolves to the stored URL. */
 export async function uploadPhoto(file) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+  const name = file.name || '';
+  const ext = name.split('.').pop()?.toLowerCase();
+  const validExts = ['jpg', 'jpeg', 'png', 'webp', 'jfif'];
+  const validTypes = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/x-png', 'image/webp', 'image/jfif'];
+
+  const isValid = (file.type && validTypes.includes(file.type.toLowerCase())) || validExts.includes(ext);
+  if (!isValid) {
     throw new Error('Use a JPG, PNG or WebP photo.');
   }
   if (file.size > MAX_PHOTO_BYTES) throw new Error('Photo is larger than 5 MB.');
@@ -212,7 +218,7 @@ export function PhotoField({ value, onChange, disabled, hint, previewClassName }
         )}
       </div>
       <p className="mt-2 text-xs text-text-muted">{hint ?? 'JPG, PNG or WebP, up to 5 MB.'}</p>
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={pick} />
+      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,.jfif" className="hidden" onChange={pick} />
     </div>
   );
 }
