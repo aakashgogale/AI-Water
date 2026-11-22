@@ -493,6 +493,26 @@ async def complete_refund(
     return OrderResponse(**updated)
 
 
+@router.post("/orders/{order_id}/refunds/{refund_id}/keep", response_model=OrderResponse)
+async def keep_late_payment(
+    order_id: str,
+    refund_id: str,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)),
+    db=Depends(get_database),
+):
+    """Owner only: keep a payment that arrived after the order closed instead of refunding it (guest served after all)."""
+    cafe = await CafeRepository(db).get_by_id(current_user.cafe_id)
+    try:
+        updated = await unavailable.keep_late_payment(db, cafe or {"_id": current_user.cafe_id}, order_id, refund_id, _actor(current_user))
+    except unavailable.OrderChangeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    kept = next((r for r in updated.get("refunds") or [] if r.get("refund_id") == refund_id), {})
+    await audit(db, current_user, "order.late_payment_kept", "order", order_id,
+                {"refund_id": refund_id, "amount_paise": kept.get("amount_paise")})
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)
+
+
 @router.get("/board")
 async def get_kanban_board(
     current_user: StaffUserResponse = Depends(get_current_user),

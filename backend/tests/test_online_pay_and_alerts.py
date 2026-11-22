@@ -473,3 +473,103 @@ async def test_guest_gets_a_phone_alert_when_the_order_is_ready(client, world, m
     titles = [n["title"] for n in sent]
     assert titles.count("Your order is being prepared") == 1 and titles.count("Your order is ready!") == 1
     assert "Table 3" in [n for n in sent if n["title"] == "Your order is ready!"][0]["body"]
+
+
+# --------------------------------------------------------------------------- late payments: auto-refund switch
+
+async def _late_payment(client, world, gateway, pid, event_id):
+    """An online order that expired, then got paid; returns (order, saved order)."""
+    db = world["db"]
+    view = (await client.get("/v1/cafes/payment-gateway", headers=bearer(world["owner_a"]))).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    await db.orders.update_one({"_id": ObjectId(order["id"])}, {"$set": {"order_status": "expired"}})
+    payment = gateway.pay(order["gateway"]["razorpay_order_id"], pid)
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, event_id)
+    assert res.status_code == 200, res.text
+    return order, await db.orders.find_one({"_id": ObjectId(order["id"])})
+
+
+@pytest.mark.asyncio
+async def test_auto_refund_switch_is_on_by_default_owner_only_and_audited(client, world, gateway):
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    assert view["auto_refund_late"] is True
+
+    off = await client.patch("/v1/cafes/payment-gateway", json={"auto_refund_late": False}, headers=bearer(world["owner_a"]))
+    assert off.status_code == 200 and off.json()["auto_refund_late"] is False
+    assert off.json()["enabled"] is True  # the other switch is untouched
+    entry = await db.audit_logs.find_one({"action": "payment_gateway.settings"})
+    assert entry is not None
+
+    # Guards: nothing to change, unknown fields, wrong types, staff instead of owner.
+    assert (await client.patch("/v1/cafes/payment-gateway", json={}, headers=bearer(world["owner_a"]))).status_code == 400
+    assert (await client.patch("/v1/cafes/payment-gateway", json={"auto_refund": False}, headers=bearer(world["owner_a"]))).status_code == 422
+    assert (await client.patch("/v1/cafes/payment-gateway", json={"auto_refund_late": "maybe"}, headers=bearer(world["owner_a"]))).status_code == 422
+    if world.get("staff_a"):
+        assert (await client.patch("/v1/cafes/payment-gateway", json={"auto_refund_late": True}, headers=bearer(world["staff_a"]))).status_code == 403
+
+    # Reconnecting (new keys) keeps the owner's choice.
+    again = (await _connect(client, world)).json()
+    assert again["auto_refund_late"] is False
+
+    # A corrupt stored value never turns automatic refunds off.
+    await db.cafes.update_one({"_id": ObjectId(world["cafe_a"])}, {"$set": {"payment_gateway.auto_refund_late": "no"}})
+    assert (await client.get("/v1/cafes/payment-gateway", headers=bearer(world["owner_a"]))).json()["auto_refund_late"] is True
+
+
+@pytest.mark.asyncio
+async def test_switch_off_holds_late_payment_until_staff_refunds_it(client, world, gateway):
+    await _connect(client, world)
+    await client.patch("/v1/cafes/payment-gateway", json={"auto_refund_late": False}, headers=bearer(world["owner_a"]))
+    order, saved = await _late_payment(client, world, gateway, "pay_h1", "evt_h1")
+    [refund] = saved["refunds"]
+    assert refund["status"] == "held" and gateway.refunded == []  # no money moved on its own
+    event = await world["db"].events.find_one({"event_type": "payment.after_close", "data.order_id": order["id"]})
+    assert event["data"]["refund_status"] == "held"
+    tracked = (await client.get(f"/v1/public/orders/{order['id']}", params={"token": order["trackingToken"]})).json()
+    assert tracked["refund"]["state"] == "held"
+
+    url = f"/v1/orders/{order['id']}/refunds/{refund['refund_id']}/done"
+    sent = await client.post(url, headers=bearer(world["owner_a"]))
+    assert sent.status_code == 200 and sent.json()["refunds"][0]["status"] == "processed"
+    assert gateway.refunded == [("pay_h1", refund["amount_paise"])]
+    # A second tap can't refund twice, and a refunded payment can't be kept.
+    assert (await client.post(url, headers=bearer(world["owner_a"]))).status_code == 409
+    keep = await client.post(f"/v1/orders/{order['id']}/refunds/{refund['refund_id']}/keep", headers=bearer(world["owner_a"]))
+    assert keep.status_code == 409 and len(gateway.refunded) == 1
+
+
+@pytest.mark.asyncio
+async def test_owner_can_keep_a_held_late_payment_and_then_it_cannot_be_refunded(client, world, gateway):
+    db = world["db"]
+    await _connect(client, world)
+    await client.patch("/v1/cafes/payment-gateway", json={"auto_refund_late": False}, headers=bearer(world["owner_a"]))
+    order, saved = await _late_payment(client, world, gateway, "pay_k1", "evt_k1")
+    refund_id = saved["refunds"][0]["refund_id"]
+    keep_url = f"/v1/orders/{order['id']}/refunds/{refund_id}/keep"
+
+    if world.get("staff_a"):
+        assert (await client.post(keep_url, headers=bearer(world["staff_a"]))).status_code == 403
+    # Another restaurant's owner can't touch it.
+    assert (await client.post(keep_url, headers=bearer(world["owner_b"]))).status_code == 404
+
+    kept = await client.post(keep_url, headers=bearer(world["owner_a"]))
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["refunds"][0]["status"] == "kept"
+    assert await db.audit_logs.find_one({"action": "order.late_payment_kept"})
+    assert (await client.post(f"/v1/orders/{order['id']}/refunds/{refund_id}/done", headers=bearer(world["owner_a"]))).status_code == 409
+    assert gateway.refunded == []
+    tracked = (await client.get(f"/v1/public/orders/{order['id']}", params={"token": order["trackingToken"]})).json()
+    assert tracked["refund"] is None  # nothing is coming back to the guest
+
+
+@pytest.mark.asyncio
+async def test_only_late_payments_can_be_kept(client, world, gateway):
+    """A refund for dishes the kitchen couldn't make is owed to the guest: the owner can't keep it."""
+    db = world["db"]
+    await _connect(client, world)
+    order = await _order_online(client, db, world["cafe_a"])
+    await db.orders.update_one({"_id": ObjectId(order["id"])}, {"$push": {"refunds": {
+        "refund_id": "r_dish", "amount_paise": 100, "method": "online", "status": "failed", "reason": None}}})
+    res = await client.post(f"/v1/orders/{order['id']}/refunds/r_dish/keep", headers=bearer(world["owner_a"]))
+    assert res.status_code == 409

@@ -45,7 +45,13 @@ class GatewayKeys(BaseModel):
 
 
 class GatewaySwitch(BaseModel):
-    enabled: bool
+    """Owner's switches for their gateway; send only the ones being changed."""
+
+    model_config = {"extra": "forbid"}  # a typo'd field is an error, never a silent no-op
+
+    enabled: Optional[bool] = None
+    # Refund payments that land after the order expired/was cancelled, automatically.
+    auto_refund_late: Optional[bool] = None
 
 
 class GatewayToken(BaseModel):
@@ -297,12 +303,25 @@ async def connect_payment_gateway(data: GatewayKeys, user: StaffUserResponse = D
 
 @router.patch("/cafes/payment-gateway")
 async def switch_payment_gateway(data: GatewaySwitch, user: StaffUserResponse = Depends(owner_only), db=Depends(get_database)):
-    """Pause or resume in-menu payment without removing the keys."""
+    """Pause or resume in-menu payment, or turn automatic refunds of late payments on/off, keeping the keys."""
     cafe = await _own_cafe(db, user)
     if not cafe_gateway.gateway_of(cafe).get("key_id"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Connect your Razorpay account first.")
-    await db.cafes.update_one({"_id": cafe["_id"]}, {"$set": {"payment_gateway.enabled": data.enabled}})
-    await audit(db, user, "payment_gateway.switch", "cafe", str(cafe["_id"]), {"enabled": data.enabled})
+    changes = {k: v for k, v in data.model_dump().items() if v is not None}
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Nothing to change.")
+    before = {"enabled": bool(cafe_gateway.gateway_of(cafe).get("enabled", True)),
+              "auto_refund_late": cafe_gateway.auto_refund_late(cafe)}
+    # Only touches a connected gateway (the key must still be there), so a disconnect racing this can't half-create one.
+    result = await db.cafes.update_one(
+        {"_id": cafe["_id"], "payment_gateway.key_id": {"$exists": True}},
+        {"$set": {f"payment_gateway.{k}": v for k, v in changes.items()}},
+    )
+    if not result.matched_count:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Razorpay was disconnected meanwhile. Connect it again first.")
+    action = "payment_gateway.switch" if set(changes) == {"enabled"} else "payment_gateway.settings"
+    await audit(db, user, action, "cafe", str(cafe["_id"]), {
+        **changes, "before": {k: before[k] for k in changes}})
     return await _gateway_response(db, await _own_cafe(db, user))
 
 

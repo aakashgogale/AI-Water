@@ -228,7 +228,7 @@ async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = N
             "$set": {"paid_after_close": True},
             "$push": {"status_history": {
                 "status": "payment:paid_after_close", "actor_type": "system", "actor_id": "razorpay", "timestamp": now,
-                "notes": f"Paid after the order was {updated['order_status']}: refunding it to the guest",
+                "notes": f"Paid after the order was {updated['order_status']}",
             }},
         })
         cafe = await db.cafes.find_one({"_id": oid(updated["cafe_id"])}) or {"_id": updated["cafe_id"]}

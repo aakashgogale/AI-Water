@@ -7,6 +7,7 @@ import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
 import {
   useCompleteRefund,
+  useKeepLatePayment,
   useKotPrinting,
   useMarkPaid,
   useMarkUnavailable,
@@ -16,6 +17,7 @@ import {
   useTransitionOrder,
   useVerifyPayment,
 } from '../api/hooks';
+import { usePanelAuth } from '../api/client';
 import { WhatsAppBillButton } from './WhatsAppBillButton';
 import { OrderNote, usePrintKot } from './OrderCard';
 import {
@@ -511,63 +513,111 @@ function UnavailableForm({ order, onClose }) {
   );
 }
 
-/** Money going back to the guest for dishes taken off, and what is left to do about it. */
+/** Money going back to the guest (dishes taken off, or paid after the order closed), and what is left to do. */
 function Refunds({ order }) {
   const complete = useCompleteRefund();
+  const keep = useKeepLatePayment();
+  const isOwner = usePanelAuth((st) => st.session?.role) === 'owner';
   const refunds = order.refunds ?? [];
   if (!refunds.length && !order.paid_after_close) return null;
   const lateRefund = refunds.find((r) => r.reason === 'paid_after_close');
-  const lateOk = ['processed', 'pending', 'done'].includes(lateRefund?.status);
+  const lateState = !lateRefund
+    ? 'failed'
+    : ['processed', 'pending', 'done'].includes(lateRefund.status)
+      ? 'refunded'
+      : lateRefund.status === 'kept'
+        ? 'kept'
+        : lateRefund.status === 'held'
+          ? 'held'
+          : lateRefund.status === 'processing'
+            ? 'sending'
+            : 'failed';
+  const lateText = {
+    refunded: 'The money was refunded to them.',
+    kept: 'The owner kept the payment.',
+    held: isOwner
+      ? 'Automatic refunds are off: refund it, or keep it if you are serving the guest.'
+      : 'Automatic refunds are off: refund it, or ask the owner to keep it if you are serving the guest.',
+    sending: 'The refund is being sent.',
+    failed: 'The refund did not go through: retry it below.',
+  }[lateState];
+  const quiet = ['refunded', 'kept', 'sending'].includes(lateState);
   const label = {
     due: 'To hand back',
+    held: 'Waiting for you',
     processing: 'Sending',
     pending: 'On its way (Razorpay)',
     processed: 'Refunded (Razorpay)',
     done: 'Handed back',
     failed: 'Refund failed',
+    kept: 'Kept (no refund)',
   };
   return (
     <>
-    {order.paid_after_close && (
-      <p
-        role={lateOk ? undefined : 'alert'}
-        className={cn(
-          'mt-2 rounded-lg px-3 py-2 text-xs font-medium',
-          lateOk ? 'bg-tone-gray-soft text-text-muted' : 'bg-tone-red-soft text-tone-red-fg',
-        )}
-      >
-        The guest paid online after this order was {order.order_status}.{' '}
-        {lateOk ? 'The money was refunded to them automatically.' : 'The automatic refund did not go through: retry it below.'}
-      </p>
-    )}
-    {refunds.length > 0 && (
-    <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
-      {refunds.map((r) => (
-        <li key={r.refund_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-[13px]">
-          <span className="flex min-w-0 items-center gap-2 text-text">
-            <Undo2 className="size-3.5 shrink-0 text-text-muted" />
-            Refund {formatCurrency(r.amount_paise)} · {REFUND_HOW[r.method] ?? r.method}
-          </span>
-          <span className="flex items-center gap-2">
-            <span className={cn('text-xs', r.status === 'failed' ? 'text-tone-red-fg' : r.status === 'due' ? 'text-tone-amber-fg' : 'text-text-muted')}>
-              {label[r.status] ?? r.status}
-            </span>
-            {(r.status === 'due' || r.status === 'failed') && (
-              <Button
-                size="sm"
-                variant={r.status === 'failed' ? 'primary' : 'secondary'}
-                loading={complete.isPending && complete.variables?.refundId === r.refund_id}
-                onClick={() => complete.mutate({ orderId: order.id, refundId: r.refund_id })}
-              >
-                {r.status === 'failed' ? 'Retry refund' : 'Mark refunded'}
-              </Button>
-            )}
-          </span>
-          {(r.error || r.note) && <p className="w-full text-xs text-text-subtle">{r.error || r.note}</p>}
-        </li>
-      ))}
-    </ul>
-    )}
+      {order.paid_after_close && (
+        <p
+          role={quiet ? undefined : 'alert'}
+          className={cn(
+            'mt-2 rounded-lg px-3 py-2 text-xs font-medium',
+            quiet ? 'bg-tone-gray-soft text-text-muted' : lateState === 'held' ? 'bg-tone-amber-soft text-tone-amber-fg' : 'bg-tone-red-soft text-tone-red-fg',
+          )}
+        >
+          The guest paid online after this order was {order.order_status}. {lateText}
+        </p>
+      )}
+      {refunds.length > 0 && (
+        <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
+          {refunds.map((r) => {
+            const busy = (m) => m.isPending && m.variables?.refundId === r.refund_id;
+            const canKeep = isOwner && r.reason === 'paid_after_close' && (r.status === 'held' || r.status === 'failed');
+            return (
+              <li key={r.refund_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-[13px]">
+                <span className="flex min-w-0 items-center gap-2 text-text">
+                  <Undo2 className="size-3.5 shrink-0 text-text-muted" />
+                  Refund {formatCurrency(r.amount_paise)} · {REFUND_HOW[r.method] ?? r.method}
+                </span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={cn(
+                      'text-xs',
+                      r.status === 'failed' ? 'text-tone-red-fg' : r.status === 'due' || r.status === 'held' ? 'text-tone-amber-fg' : 'text-text-muted',
+                    )}
+                  >
+                    {label[r.status] ?? r.status}
+                  </span>
+                  {canKeep && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy(complete)}
+                      loading={busy(keep)}
+                      onClick={() => {
+                        if (window.confirm(`Keep the ${formatCurrency(r.amount_paise)} and send no refund? Only do this if you are serving the guest.`)) {
+                          keep.mutate({ orderId: order.id, refundId: r.refund_id });
+                        }
+                      }}
+                    >
+                      Keep payment
+                    </Button>
+                  )}
+                  {(r.status === 'due' || r.status === 'failed' || r.status === 'held') && (
+                    <Button
+                      size="sm"
+                      variant={r.status === 'due' ? 'secondary' : 'primary'}
+                      disabled={busy(keep)}
+                      loading={busy(complete)}
+                      onClick={() => complete.mutate({ orderId: order.id, refundId: r.refund_id })}
+                    >
+                      {r.status === 'failed' ? 'Retry refund' : r.status === 'held' ? 'Refund now' : 'Mark refunded'}
+                    </Button>
+                  )}
+                </span>
+                {(r.error || r.note) && <p className="w-full text-xs text-text-subtle">{r.error || r.note}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }

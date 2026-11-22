@@ -121,10 +121,12 @@ def message_for(event_type: str, data: Dict[str, Any]) -> Optional[Tuple[str, Di
         }
     if event_type == "payment.after_close":
         refunding = data.get("refund_status") in ("processed", "pending")
+        next_step = ("refunded to the guest automatically" if refunding
+                     else "refund it or keep it: open the order" if data.get("refund_status") == "held"
+                     else "refund failed: open the order to retry it")
         return "payments", {
             "title": f"Paid after the order was {data.get('order_status') or 'closed'} · {place}",
-            "body": f"{_money(data.get('amount_paise'))} · order {data.get('order_no') or ''} · "
-                    + ("refunded to the guest automatically" if refunding else "refund failed: open the order to retry it"),
+            "body": f"{_money(data.get('amount_paise'))} · order {data.get('order_no') or ''} · {next_step}",
             "url": "/restaurant/history", "tag": f"late-pay-{data.get('order_id')}", "urgent": not refunding,
         }
     if event_type == "staff.called":
