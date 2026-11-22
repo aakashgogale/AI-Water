@@ -1,7 +1,9 @@
 "use client";
 import * as React from "react";
-import { AlertTriangle, Bluetooth, Cable, Cloud, Copy, Laptop, Monitor, Plus, Printer, RefreshCw, Smartphone, Trash2, Wifi } from "lucide-react";
+import { AlertTriangle, Bluetooth, Cable, Cloud, Copy, Download, Laptop, Monitor, Plus, Printer, RefreshCw, Smartphone, Trash2, Wifi } from "lucide-react";
+import QRCode from "qrcode";
 import { cn } from "@/shared/lib/cn";
+import { buttonVariants } from "@/shared/ui/button";
 import { formatDateTimeIST, formatTimeIST } from "@/shared/lib/formatTime";
 import { env } from "@/shared/config/env";
 import { usePanelAuth } from "../api/client";
@@ -53,10 +55,35 @@ const CONNECTION = {
   usb: { label: "USB", icon: Cable },
 };
 
-const STATUS_TONE = { online: "green", error: "red", offline: "amber", unknown: "gray" };
-const STATUS_LABEL = { online: "Working", error: "Error", offline: "Offline", unknown: "Not used yet" };
+const STATUS_TONE = { online: "green", retrying: "amber", error: "red", offline: "amber", unknown: "gray" };
+const STATUS_LABEL = { online: "Working", retrying: "Retrying", error: "Error", offline: "Offline", unknown: "Not used yet" };
 const JOB_TONE = { printed: "green", queued: "blue", sent: "blue", failed: "red", cancelled: "gray" };
 const JOB_LABEL = { printed: "Printed", queued: "Waiting", sent: "Printing", failed: "Failed", cancelled: "Cancelled" };
+
+/** A job that already had a try and is waiting for the next one. */
+const isRetrying = (j) => j.status === "queued" && j.attempts > 0;
+
+function seconds(from, to) {
+  if (!from || !to) return null;
+  const s = (new Date(to) - new Date(from)) / 1000;
+  return Number.isFinite(s) && s >= 0 ? (s < 10 ? s.toFixed(1) : Math.round(s)) : null;
+}
+
+/** Where a KOT's time went: getting to the print device, then the printer itself. */
+function jobTimings(j) {
+  if (j.status !== "printed") return null;
+  const reach = seconds(j.created_at, j.first_sent_at);
+  const print = seconds(j.sent_at, j.printed_at);
+  const total = seconds(j.created_at, j.printed_at);
+  const retries = Math.max((j.attempts || 1) - 1, 0);
+  const parts = [
+    total != null && `${total}s total`,
+    reach != null && `device got it in ${reach}s`,
+    print != null && `printer took ${print}s`,
+    retries > 0 && `${retries} ${retries === 1 ? "retry" : "retries"}`,
+  ].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
 const KIND_LABEL = { kot: "KOT", kot_void: "Cancelled KOT", test: "Test print", bill: "Bill" };
 
 export function PrintersView() {
@@ -263,6 +290,10 @@ function PairingDrawer({ onClose }) {
           </ol>
         ) : (
           <ol className="list-decimal space-y-3 pl-5 text-[13px] leading-5 text-text">
+            <li>
+              Install the <b>HelloTable Print</b> app on the tablet.
+              <AndroidAppDownload />
+            </li>
             <li>Pair the Bluetooth printer in the tablet's Bluetooth settings (PIN is usually 0000 or 1234).</li>
             <li>Open the <b>HelloTable Print</b> app, tap <b>Connect</b>, and enter the server address and the code above.</li>
             <li>Keep the app's "Printing" notification on: it lets KOTs print with the screen off.</li>
@@ -270,6 +301,42 @@ function PairingDrawer({ onClose }) {
         )}
       </div>
     </Drawer>
+  );
+}
+
+/**
+ * Download for the Android print app, hosted in R2. The QR code lets a tablet grab it straight from the
+ * PC screen; on the tablet itself, the button downloads it.
+ */
+function AndroidAppDownload() {
+  const { data, isLoading } = usePrinting({ poll: false });
+  const app = data?.apps?.android;
+  const [qr, setQr] = React.useState(null);
+  React.useEffect(() => {
+    if (!app?.url) return undefined;
+    let live = true;
+    QRCode.toDataURL(app.url, { width: 240, margin: 1, errorCorrectionLevel: "M" })
+      .then((d) => live && setQr(d))
+      .catch(() => live && setQr(null));
+    return () => {
+      live = false;
+    };
+  }, [app?.url]);
+
+  if (isLoading) return <Skeleton className="mt-2 h-24 w-full" />;
+  if (!app) return <p className="mt-1 text-xs text-text-muted">The download isn't available yet. Ask HelloTable support for the app.</p>;
+  const size = app.size_bytes ? ` · ${(app.size_bytes / 1e6).toFixed(1)} MB` : "";
+  return (
+    <div className="mt-2 flex flex-col gap-3 rounded-md border border-border bg-surface-alt/50 p-3 sm:flex-row sm:items-center">
+      {qr && <img src={qr} alt="QR code to download the HelloTable Print app" className="size-28 shrink-0 self-center rounded bg-white p-1" />}
+      <div className="min-w-0 space-y-2">
+        <a href={app.url} download className={buttonVariants({ size: "sm" })}>
+          <Download /> Download app
+        </a>
+        <p className="text-xs text-text-muted">Version {app.version}{size}. Scan the code with the tablet's camera, or open this page on the tablet and tap Download.</p>
+        <p className="text-xs text-text-muted">When Android asks, allow installing apps from this source (Chrome or Files).</p>
+      </div>
+    </div>
   );
 }
 
@@ -323,7 +390,11 @@ function PrintersCard({ printers, isOwner, onEdit, billPrinterId }) {
                     <Badge tone={p.agent_online === false ? "amber" : STATUS_TONE[p.status] ?? "gray"} dot>
                       {p.agent_online === false ? "Device offline" : STATUS_LABEL[p.status] ?? p.status}
                     </Badge>
-                    {p.last_error && p.status === "error" && <p className="mt-1 max-w-[260px] truncate text-xs text-tone-red-fg" title={p.last_error}>{p.last_error}</p>}
+                    {p.last_error && (p.status === "error" || p.status === "retrying") && (
+                      <p className={cn("mt-1 max-w-[260px] truncate text-xs", p.status === "error" ? "text-tone-red-fg" : "text-text-muted")} title={p.last_error}>
+                        {p.status === "retrying" ? `Trying again by itself. Last try: ${p.last_error}` : p.last_error}
+                      </p>
+                    )}
                   </TD>
                   <TD align="right">
                     <div className="flex justify-end gap-1.5">
@@ -778,8 +849,9 @@ function JobsCard() {
                 </TD>
                 <TD className="text-[13px]">{j.printer_name}</TD>
                 <TD>
-                  <Badge tone={JOB_TONE[j.status] ?? "gray"} dot>{JOB_LABEL[j.status] ?? j.status}</Badge>
+                  <Badge tone={isRetrying(j) ? "amber" : JOB_TONE[j.status] ?? "gray"} dot>{isRetrying(j) ? "Retrying" : JOB_LABEL[j.status] ?? j.status}</Badge>
                   {j.last_error && j.status !== "printed" && <p className="mt-1 max-w-[240px] truncate text-xs text-text-muted" title={j.last_error}>{j.last_error}</p>}
+                  {jobTimings(j) && <p className="mt-1 text-xs text-text-muted">{jobTimings(j)}</p>}
                 </TD>
                 <TD align="right">
                   <div className="flex justify-end gap-1.5">

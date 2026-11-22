@@ -29,7 +29,9 @@ AGENT_ONLINE_SECONDS = 90
 STUCK_QUEUED_SECONDS = 60   # nobody picked the job up (agent offline)
 STUCK_SENT_SECONDS = 45     # picked up but never confirmed
 MAX_ATTEMPTS = 3
-RETRY_DELAY_SECONDS = 10    # 10s, then 20s, between attempts on the same printer
+# Pause before each retry on the same printer. The first is short: the device already tried twice itself, and a
+# printer that was waking up is ready by now. The second gives a printer being restarted or refilled with paper time.
+RETRY_DELAYS_SECONDS = (3, 15)
 PAIRING_MINUTES = 10
 
 
@@ -147,6 +149,9 @@ def public_job(job: Dict[str, Any]) -> Dict[str, Any]:
         "last_error": job.get("last_error"),
         "reprint": job.get("reprint", False),
         "created_at": job.get("created_at"),
+        # Where the time went: reaching the device (first_sent_at), then the last try on the printer (sent_at).
+        "first_sent_at": job.get("first_sent_at") or job.get("sent_at"),
+        "sent_at": job.get("sent_at"),
         "printed_at": job.get("printed_at"),
     }
 
@@ -244,6 +249,10 @@ async def _fail(db, job: Dict[str, Any], error: str) -> None:
         return_document=ReturnDocument.AFTER,
     )
     if updated:
+        if updated.get("printer_id"):
+            await db.printers.update_one(
+                {"_id": _oid(updated["printer_id"]), "status": "retrying"}, {"$set": {"status": "error", "last_status_at": utcnow()}}
+            )
         await EventBus(db).publish(cafe_id=job["cafe_id"], event_type="print.failed", data={
             "job_id": _id(updated), "order_id": updated.get("order_id"), "kot_no": updated.get("kot_no"),
             "station": updated.get("station_name"), "printer": updated.get("printer_name"),
@@ -465,9 +474,15 @@ async def heartbeat(db, agent: Dict[str, Any], body: Dict[str, Any]) -> Dict[str
     await db.print_agents.update_one({"_id": agent["_id"]}, {"$set": update})
     for st in body.get("statuses") or []:
         if st.get("printer_id"):
+            status = st.get("status") or "unknown"
+            if status == "error" and await db.print_jobs.find_one(
+                {"cafe_id": agent["cafe_id"], "printer_id": st["printer_id"], "status": {"$in": ["queued", "sent"]}, "attempts": {"$gte": 1}},
+                {"_id": 1},
+            ):
+                status = "retrying"  # the server tries this KOT again by itself
             await db.printers.update_one(
                 {"_id": _oid(st["printer_id"]), "cafe_id": agent["cafe_id"], "agent_id": _id(agent)},
-                {"$set": {"status": st.get("status") or "unknown", "last_error": st.get("error"), "last_status_at": now}},
+                {"$set": {"status": status, "last_error": st.get("error"), "last_status_at": now}},
             )
     printers = await db.printers.find({"cafe_id": agent["cafe_id"], "agent_id": _id(agent), "delivery": {"$ne": "printnode"}}).to_list(100)
     return {"agent_id": _id(agent), "printers": [agent_printer_config(p) for p in printers], "poll_seconds": 20}
@@ -481,7 +496,8 @@ async def take_jobs(db, agent: Dict[str, Any], limit: int = 20) -> List[Dict[str
         job = await db.print_jobs.find_one_and_update(
             {"cafe_id": agent["cafe_id"], "agent_id": _id(agent), "status": "queued",
              "$or": [{"not_before": None}, {"not_before": {"$lte": utcnow()}}]},
-            {"$set": {"status": "sent", "sent_at": utcnow(), "updated_at": utcnow()}, "$inc": {"attempts": 1}},
+            {"$set": {"status": "sent", "sent_at": utcnow(), "updated_at": utcnow()}, "$inc": {"attempts": 1},
+             "$min": {"first_sent_at": utcnow()}},
             sort=[("created_at", 1)],
             return_document=ReturnDocument.AFTER,
         )
@@ -508,9 +524,15 @@ async def ack_job(db, agent: Dict[str, Any], job_id: str, ok: bool, error: Optio
             await db.printers.update_one({"_id": _oid(job["printer_id"])}, {"$set": {"status": "online", "last_error": None, "last_status_at": utcnow()}})
         return True
     await db.print_jobs.update_one({"_id": job["_id"]}, {"$set": {"last_error": (error or "Printer error")[:300], "updated_at": utcnow()}})
-    if job.get("printer_id"):
-        await db.printers.update_one({"_id": _oid(job["printer_id"])}, {"$set": {"status": "error", "last_error": (error or "")[:200], "last_status_at": utcnow()}})
     await _retry_or_give_up(db, job, error or "Printer error")
+    if job.get("printer_id"):
+        # A retry on this same printer is still coming: say "retrying", not "error", so nobody reprints by hand.
+        after = await db.print_jobs.find_one({"_id": job["_id"]}, {"status": 1, "printer_id": 1})
+        retrying = bool(after) and after.get("status") in ("queued", "sent") and after.get("printer_id") == job["printer_id"]
+        await db.printers.update_one(
+            {"_id": _oid(job["printer_id"])},
+            {"$set": {"status": "retrying" if retrying else "error", "last_error": (error or "")[:200], "last_status_at": utcnow()}},
+        )
     return True
 
 
@@ -541,7 +563,7 @@ async def _retry_or_give_up(db, job: Dict[str, Any], reason: str) -> None:
             return
     if attempts < MAX_ATTEMPTS and job.get("status") == "sent":
         # Wait a little before trying again: a printer being restarted or refilled with paper gets time to come back.
-        delay = RETRY_DELAY_SECONDS * max(attempts, 1)
+        delay = RETRY_DELAYS_SECONDS[min(max(attempts, 1), len(RETRY_DELAYS_SECONDS)) - 1]
         later = utcnow() + timedelta(seconds=delay)
         res = await db.print_jobs.update_one(
             {"_id": job["_id"], "status": "sent"},

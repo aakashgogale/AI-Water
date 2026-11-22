@@ -11,6 +11,12 @@ import (
 	"go.bug.st/serial"
 )
 
+// unreachable marks a printer that couldn't be reached at all: nothing was sent, so trying again can't
+// print a ticket twice.
+type unreachable struct{ error }
+
+func (u unreachable) Unwrap() error { return u.error }
+
 // Target is one printer connection: a LAN socket, a Windows print queue, or a COM port
 // (USB-serial printers and Bluetooth printers paired with Windows both appear as COM ports).
 type Target struct {
@@ -81,7 +87,7 @@ func sendTCP(t Target, data []byte) error {
 	addr := net.JoinHostPort(t.Address, strconv.Itoa(port))
 	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
-		return fmt.Errorf("printer at %s is not reachable: %w", addr, err)
+		return unreachable{fmt.Errorf("printer at %s is not reachable: %w", addr, err)}
 	}
 	defer conn.Close()
 	_ = conn.SetWriteDeadline(time.Now().Add(20 * time.Second))
@@ -100,7 +106,7 @@ func sendSerial(t Target, data []byte) error {
 	}
 	port, err := serial.Open(t.Address, &serial.Mode{BaudRate: baud})
 	if err != nil {
-		return fmt.Errorf("could not open %s: %w (is the printer on and paired?)", t.Address, err)
+		return unreachable{fmt.Errorf("could not open %s: %w (is the printer on and paired?)", t.Address, err)}
 	}
 	defer port.Close()
 	for off := 0; off < len(data); off += 4096 { // chunks, so Bluetooth links keep up

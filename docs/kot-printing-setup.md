@@ -71,8 +71,9 @@ cd backend
 
 **Android app.**
 1. Test build: run `gradlew.bat assembleDebug` in `print-app/`, or open the folder in Android Studio.
-2. Release: use **Build › Generate Signed APK**, and share the APK or publish it on the Play Store. Keep the keystore safe: updates must be signed with the same key.
-3. The app compiles, but it hasn't been run on a device yet. Test it on a real tablet with a Bluetooth printer before rollout.
+2. Release: from `backend/`, run `venv\Scripts\python -m scripts.publish_print_app`. It builds the signed APK and uploads it to the public R2 bucket. Restaurants download it from **Printers › Connect a device › Android tablet** (a button, plus a QR code for scanning from the PC screen). Raise the version first: see `print-app/README.md`.
+3. Keep the signing key (`print-app/keystore.properties` and `.jks`, not in git) backed up: updates must be signed with the same key.
+4. The app compiles, but it hasn't been run on a device yet. Test it on a real tablet with a Bluetooth printer before rollout.
 
 ---
 
