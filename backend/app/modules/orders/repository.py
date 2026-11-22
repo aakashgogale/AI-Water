@@ -184,9 +184,7 @@ class OrderRepository(TenantRepository):
             "payments.$.verified_by": verified_by,
             "payments.$.verified_at": datetime.now(timezone.utc),
         }
-        if is_approved:
-            set_fields["order_status"] = new_order_status
-        else:
+        if not is_approved:
             set_fields["payments.$.rejection_reason"] = rejection_reason
 
         update_doc = {
@@ -194,8 +192,18 @@ class OrderRepository(TenantRepository):
             "$push": {"status_history": history_entry},
         }
 
-        return await self.collection.find_one_and_update(
+        updated = await self.collection.find_one_and_update(
             filter_query,
             update_doc,
             return_document=ReturnDocument.AFTER,
         )
+        # Approval releases an order that was waiting for this payment to the kitchen. An order already being
+        # prepared or served (paid after the meal) keeps its place instead of jumping back to "new".
+        if updated and is_approved and updated.get("order_status") == OrderStatus.AWAITING_PAYMENT.value:
+            released = await self.collection.update_one(
+                {"_id": updated["_id"], "order_status": OrderStatus.AWAITING_PAYMENT.value},
+                {"$set": {"order_status": new_order_status}},
+            )
+            if released.modified_count:
+                updated["order_status"] = new_order_status
+        return updated

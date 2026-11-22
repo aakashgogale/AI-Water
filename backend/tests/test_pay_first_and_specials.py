@@ -78,6 +78,57 @@ async def test_pay_after_is_unchanged(client, world):
 
 
 @pytest.mark.asyncio
+async def test_pay_after_holds_an_order_the_diner_chose_to_pay_by_upi(client, world):
+    db = world["db"]
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])  # cafe A is pay after, with a UPI ID
+
+    # Cash and card still go straight to the kitchen.
+    for method in ("counter", "cash", "card"):
+        res = await client.post("/v1/public/orders", json=order_payload(item, payment_method=method))
+        assert res.status_code == 200, res.text
+        assert res.json()["orderStatus"] == "new", method
+
+    # UPI chosen: the kitchen waits for the payment, and staff approval releases it.
+    res = await client.post("/v1/public/orders", json=order_payload(item, payment_method="upi"))
+    assert res.status_code == 200, res.text
+    order = res.json()
+    assert order["orderStatus"] == "awaiting_payment"
+    sub = await client.post(f"/v1/public/orders/{order['id']}/payment-submission",
+                            json={"token": order["trackingToken"], "utr": "UTR555566667777"})
+    assert sub.status_code == 200 and sub.json()["orderStatus"] == "awaiting_payment"
+    ok = await client.post(f"/v1/orders/{order['id']}/verify-payment", json={"action": "approve"}, headers=bearer(world["owner_a"]))
+    assert ok.status_code == 200, ok.text
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["order_status"] == "new"
+
+
+@pytest.mark.asyncio
+async def test_pay_after_upi_without_a_upi_id_is_not_held(client, world):
+    db = world["db"]
+    await set_cafe(db, world["cafe_a"], upi_id="")
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])
+    res = await client.post("/v1/public/orders", json=order_payload(item, payment_method="upi"))
+    assert res.status_code == 200, res.text
+    assert res.json()["orderStatus"] == "new"  # nothing to pay to, so it must not wait
+
+
+@pytest.mark.asyncio
+async def test_approving_a_late_upi_payment_keeps_the_order_where_it_is(client, world):
+    db = world["db"]
+    item = str((await menu_item(db, world["cafe_a"]))["_id"])
+    res = await client.post("/v1/public/orders", json=order_payload(item))  # pays at the counter, goes to the kitchen
+    order = res.json()
+    await db.orders.update_one({"_id": ObjectId(order["id"])}, {"$set": {"order_status": "served"}})
+    sub = await client.post(f"/v1/public/orders/{order['id']}/payment-submission",
+                            json={"token": order["trackingToken"], "utr": "UTR111122223333"})
+    assert sub.status_code == 200, sub.text
+    ok = await client.post(f"/v1/orders/{order['id']}/verify-payment", json={"action": "approve"}, headers=bearer(world["owner_a"]))
+    assert ok.status_code == 200, ok.text
+    saved = await db.orders.find_one({"_id": ObjectId(order["id"])})
+    assert saved["payment_status"] == "verified"
+    assert saved["order_status"] == "served"  # not sent back to "new"
+
+
+@pytest.mark.asyncio
 async def test_todays_special_is_set_from_the_panel_and_lapses_at_midnight(client, world):
     db = world["db"]
     item = await menu_item(db, world["cafe_a"])

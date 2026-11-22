@@ -306,4 +306,97 @@ export function FoodCard({ item }) {
   );
 }
 
+/**
+ * A big card for the swipeable rows on the home page (Today's special, Combos): large photo with its badges,
+ * the full name on two lines, what a combo has, and price with ADD. Several fit on one screen side by side,
+ * and the next one peeks in so guests know to swipe.
+ */
+export function FeatureCard({ item, hideSpecialBadge = false }) {
+  const seenRef = useDishSeen(item.id);
+  const [open, setOpen] = useState(false);
+  const saving = item.isCombo ? item.combo?.savings || 0 : 0;
+  const strike = item.originalPrice && item.originalPrice > item.price ? item.originalPrice : null;
+  const note = item.isSpecialToday && item.specialNote ? item.specialNote : '';
+  return (
+    <>
+      <div
+        ref={seenRef}
+        role="button"
+        tabIndex={0}
+        aria-label={`${item.name}: see details`}
+        onClick={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+        className="snap-start shrink-0 w-[68%] max-w-[250px] sm:w-[230px] flex flex-col overflow-hidden rounded-2xl border border-zinc-200/70 bg-white shadow-2xs hover:border-zinc-300 transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900"
+      >
+        <div className="relative">
+          <FoodImage src={item.imageUrl} alt={item.name} className="aspect-[4/3] w-full bg-zinc-100 object-cover" iconClassName="w-8 h-8" />
+          <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
+            {item.isCombo && (
+              <span className="rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white shadow-sm">Combo</span>
+            )}
+            {item.isSpecialToday && !hideSpecialBadge && (
+              <span className="rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 shadow-sm">★ Today&apos;s special</span>
+            )}
+            {item.isChefsSpecial && (
+              <span className="rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 shadow-sm">★ Chef&apos;s special</span>
+            )}
+            {item.isNew && <span className="rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm">New</span>}
+          </div>
+          <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 shadow-sm">
+            <HeartButton itemId={item.id} name={item.name} />
+          </span>
+          {saving > 0 && (
+            <span className="absolute bottom-2 left-2 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+              Save {formatCurrency(saving)}
+            </span>
+          )}
+          {item.stockLeft > 0 && (
+            <span className="absolute bottom-2 right-2 rounded-md bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm">Only {item.stockLeft} left</span>
+          )}
+        </div>
+
+        <div className="flex flex-1 flex-col p-3">
+          <div className="flex items-start gap-1.5">
+            <span className="mt-[3px]">
+              <FoodMark item={item} />
+            </span>
+            <h4 className="text-[14px] font-bold leading-snug tracking-tight text-zinc-900 line-clamp-2">{item.name}</h4>
+          </div>
+          {note && <p className="mt-1 text-[11px] font-semibold text-amber-700 line-clamp-1">{note}</p>}
+          <p className="mt-1 text-[11px] leading-snug text-zinc-500 line-clamp-2">
+            {item.isCombo ? comboSummary(item.combo) : item.description}
+          </p>
+          <div className="mt-auto flex items-end justify-between gap-2 pt-2.5">
+            <div className="min-w-0 leading-tight">
+              <span className="block text-[15px] font-extrabold text-zinc-950">{formatCurrency(item.price)}</span>
+              {strike && <span className="block text-[11px] text-zinc-400 line-through">{formatCurrency(strike)}</span>}
+            </div>
+            <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+              <DishAddButton item={item} compact />
+            </div>
+          </div>
+        </div>
+      </div>
+      {open && <DishSheet item={item} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** A row of FeatureCards that swipes sideways, edge to edge on a phone (cards snap into place). */
+export function FeatureRail({ children, label }) {
+  return (
+    <div
+      aria-label={label}
+      className="no-scrollbar -mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-5 px-5 pb-1 sm:-mx-7 sm:scroll-px-7 sm:px-7"
+    >
+      {children}
+    </div>
+  );
+}
+
 export default FoodCard;
