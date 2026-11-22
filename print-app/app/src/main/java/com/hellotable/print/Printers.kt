@@ -18,35 +18,72 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Serial Port Profile: what almost every Bluetooth receipt printer speaks. */
 private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
-/** Give up on a Bluetooth connect after this long. Android's own limit is 12-15 s per try, which made KOTs wait. */
-private const val BT_CONNECT_TIMEOUT_MS = 6_000L
+/**
+ * Give up on one Bluetooth connect after this long. A printer waking from sleep can take 6-10 s to answer
+ * the first connect, so a shorter cap failed KOTs that would have printed.
+ */
+private const val BT_CONNECT_TIMEOUT_MS = 10_000L
 
-/** An open Bluetooth link is kept this long after a print, so the next KOT skips the 1-3 s connect. */
-private const val BT_IDLE_MS = 30_000L
+/**
+ * An open Bluetooth link is kept this long after a print, so the next KOT skips the connect: 1-3 s normally,
+ * and up to 20 s when the printer has dozed off. 30 s (1.0.2) dropped the link between almost every pair of
+ * KOTs in a normal service; 5 minutes keeps it through a busy period and still frees the printer in a lull.
+ */
+private const val BT_IDLE_MS = 5 * 60_000L
+
+/**
+ * All tries for one KOT finish within this time, so the failure reaches the server well before it
+ * gives up waiting for the device (45 s).
+ */
+private const val SEND_BUDGET_MS = 25_000L
+
+/** Pause before connecting again: a printer that just woke up, or is still freeing the old link, is ready by then. */
+private const val RETRY_PAUSE_MS = 1_500L
+
+/** The printer couldn't be reached at all (nothing was sent), so trying again can't print a ticket twice. */
+class PrinterUnreachable(message: String) : IllegalStateException(message)
 
 object Printers {
     private const val TAG = "HelloTablePrint"
-    private val locks = mutableMapOf<String, Any>()
+    private val locks = mutableMapOf<String, ReentrantLock>()
 
-    private fun lockFor(key: String) = synchronized(locks) { locks.getOrPut(key) { Any() } }
+    private fun lockFor(key: String) = synchronized(locks) { locks.getOrPut(key) { ReentrantLock() } }
 
     /** Sends raw ESC/POS bytes to the printer described by the backend's transport object. */
     fun send(context: Context, transport: JSONObject, data: ByteArray) {
+        val deadline = System.currentTimeMillis() + SEND_BUDGET_MS
         when (val type = transport.optString("type")) {
             "tcp" -> {
                 val host = transport.optString("address")
                 val port = transport.optInt("port", 9100).takeIf { it > 0 } ?: 9100
-                synchronized(lockFor("tcp:$host:$port")) { sendTcp(host, port, data) }
+                lockFor("tcp:$host:$port").withLock { retryOnce(deadline) { sendTcp(host, port, data) } }
             }
             "bluetooth", "com" -> {
                 val mac = transport.optString("address").uppercase()
-                synchronized(lockFor("bt:$mac")) { sendBluetooth(context, mac, data) }
+                lockFor("bt:$mac").withLock { retryOnce(deadline) { sendBluetooth(context, mac, data, deadline) } }
             }
             else -> throw IllegalStateException("A tablet can't print over \"$type\". Use Wi-Fi/LAN or Bluetooth.")
+        }
+    }
+
+    /**
+     * A printer that didn't answer gets a second try right here, after a short pause. The first connect
+     * often wakes a sleeping printer, and the second one works. Without this the KOT waits for the server's retry.
+     */
+    private fun retryOnce(deadline: Long, attempt: () -> Unit) {
+        try {
+            attempt()
+        } catch (e: PrinterUnreachable) {
+            if (deadline - System.currentTimeMillis() < RETRY_PAUSE_MS + 3_000) throw e
+            Log.i(TAG, "${e.message} Trying once more.")
+            Thread.sleep(RETRY_PAUSE_MS)
+            attempt()
         }
     }
 
@@ -55,7 +92,7 @@ object Printers {
             try {
                 s.connect(InetSocketAddress(host, port), 5000)
             } catch (e: Exception) {
-                throw IllegalStateException("Printer at $host:$port is not reachable (${e.message})")
+                throw PrinterUnreachable("Printer at $host:$port is not reachable (${e.message}).")
             }
             s.soTimeout = 20000
             s.getOutputStream().apply { write(data); flush() }
@@ -76,7 +113,7 @@ object Printers {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
     @SuppressLint("MissingPermission")
-    private fun sendBluetooth(context: Context, mac: String, data: ByteArray) {
+    private fun sendBluetooth(context: Context, mac: String, data: ByteArray, deadline: Long) {
         val bt = adapter(context) ?: throw IllegalStateException("This tablet has no Bluetooth")
         if (!bt.isEnabled) {
             synchronized(links) { links.remove(mac) }?.let { runCatching { it.socket.close() } }
@@ -96,14 +133,16 @@ object Printers {
                     Log.i(TAG, "kept link to $mac dropped (${e.message}); connecting again")
                 }
             }
-            // Close it right away: many printers take only one link, so the new connect would be refused.
+            // Close it first: many printers take only one link, so the new connect would be refused. Then give
+            // the printer a moment to free that link, or it turns the new connect away.
             synchronized(links) { links.remove(mac) }
             runCatching { cached.socket.close() }
+            Thread.sleep(800)
         }
 
         // 2. Connect, print, and keep the link open for the next KOT.
         val socket = try {
-            connect(context, bt, mac)
+            connect(context, bt, mac, deadline)
         } catch (e: SecurityException) {
             throw IllegalStateException("Allow the Nearby devices permission for HelloTable Print")
         }
@@ -119,43 +158,51 @@ object Printers {
     /**
      * Opens an RFCOMM link. Most cheap thermal printers only accept an *insecure* link, and the secure attempt
      * hangs until Android gives up (12-15 s). So: try the mode that worked last time for this printer first
-     * (insecure for a new one), cap each try at [BT_CONNECT_TIMEOUT_MS], and skip the second mode when the
-     * printer didn't answer at all (it's off or out of range, so the other mode won't help either).
+     * (insecure for a new one) and cap each try at [BT_CONNECT_TIMEOUT_MS]. When a printer whose mode we
+     * already know doesn't answer, it's off or out of range, and the other mode won't help: skip it.
      */
     @SuppressLint("MissingPermission")
-    private fun connect(context: Context, bt: BluetoothAdapter, mac: String): BluetoothSocket {
+    private fun connect(context: Context, bt: BluetoothAdapter, mac: String, deadline: Long): BluetoothSocket {
         val device = bt.getRemoteDevice(mac)
         runCatching { bt.cancelDiscovery() } // a running scan slows connects down
         val prefs = context.getSharedPreferences("hellotable_bt", Context.MODE_PRIVATE)
-        val secureFirst = prefs.getString(mac, "insecure") == "secure"
+        val known = prefs.getString(mac, null)
+        val secureFirst = known == "secure"
         var lastError: Exception? = null
         for (secure in listOf(secureFirst, !secureFirst)) {
+            val budget = minOf(BT_CONNECT_TIMEOUT_MS, deadline - System.currentTimeMillis())
+            if (budget < 2_000) break
             val socket = if (secure) device.createRfcommSocketToServiceRecord(SPP_UUID)
                          else device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
             val started = System.currentTimeMillis()
             try {
-                connectWithTimeout(socket)
+                connectWithTimeout(socket, budget)
                 Log.i(TAG, "connected to $mac (${if (secure) "secure" else "insecure"}) in ${System.currentTimeMillis() - started} ms")
                 prefs.edit().putString(mac, if (secure) "secure" else "insecure").apply()
                 return socket
             } catch (e: ConnectTimeout) {
                 runCatching { socket.close() }
-                throw IllegalStateException("Bluetooth printer $mac didn't answer in ${BT_CONNECT_TIMEOUT_MS / 1000} s. Is it on, in range, and paired?")
+                lastError = e
+                Log.i(TAG, "${if (secure) "secure" else "insecure"} connect to $mac got no answer in $budget ms")
+                if (known != null) break
             } catch (e: IOException) {
                 runCatching { socket.close() }
                 lastError = e
                 Log.i(TAG, "${if (secure) "secure" else "insecure"} connect to $mac failed after ${System.currentTimeMillis() - started} ms: ${e.message}")
             }
         }
-        throw IllegalStateException("Bluetooth printer $mac didn't connect: ${lastError?.message}. Is it on and paired?")
+        if (lastError is ConnectTimeout || lastError == null) {
+            throw PrinterUnreachable("Bluetooth printer $mac didn't answer. Is it on, in range, and paired?")
+        }
+        throw PrinterUnreachable("Bluetooth printer $mac didn't connect: ${lastError.message}. Is it on and paired?")
     }
 
     private class ConnectTimeout : IOException("timed out")
 
     /** BluetoothSocket.connect() has no timeout of its own: closing the socket from another thread ends it. */
-    private fun connectWithTimeout(socket: BluetoothSocket) {
+    private fun connectWithTimeout(socket: BluetoothSocket, timeoutMs: Long) {
         val timedOut = AtomicBoolean(false)
-        val timer = watchdog.schedule({ timedOut.set(true); runCatching { socket.close() } }, BT_CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        val timer = watchdog.schedule({ timedOut.set(true); runCatching { socket.close() } }, timeoutMs, TimeUnit.MILLISECONDS)
         try {
             socket.connect()
         } catch (e: IOException) {
@@ -186,11 +233,23 @@ object Printers {
         Thread { runCatching { Thread.sleep(500); link.socket.close() } }.start()
     }
 
-    /** Closes links nobody has printed on for a while, so the printer stays free for other devices. */
+    /**
+     * Closes links nobody has printed on for a while, so the printer stays free for other devices.
+     * Runs on the main loop: a printer busy printing (or retrying, up to 25 s) is skipped, never waited for,
+     * so it can't hold up fetching KOTs for the other printers.
+     */
     fun closeIdle() {
         val now = System.currentTimeMillis()
         val idle = synchronized(links) { links.filterValues { now - it.lastUsed >= BT_IDLE_MS }.keys.toList() }
-        idle.forEach { mac -> synchronized(lockFor("bt:$mac")) { if (synchronized(links) { links[mac] }?.let { now - it.lastUsed >= BT_IDLE_MS } == true) drop(mac) } }
+        idle.forEach { mac ->
+            val lock = lockFor("bt:$mac")
+            if (!lock.tryLock()) return@forEach // printing right now: the link is in use, not idle
+            try {
+                if (synchronized(links) { links[mac] }?.let { now - it.lastUsed >= BT_IDLE_MS } == true) drop(mac)
+            } finally {
+                lock.unlock()
+            }
+        }
     }
 
     fun dropAll() = synchronized(links) { links.keys.toList() }.forEach { drop(it) }

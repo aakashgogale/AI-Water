@@ -24,22 +24,47 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+/** Poll this often while the live connection is up (it wakes us instantly; the poll is only a safety net). */
+private const val POLL_CONNECTED_MS = 20_000L
+
+/** Poll this often while the live connection is down, so a KOT never waits long for the next look. */
+private const val POLL_DISCONNECTED_MS = 5_000L
+
+/** Reconnect the live connection after this long, doubling on each failure up to [SOCKET_RETRY_MAX_MS]. */
+private const val SOCKET_RETRY_MIN_MS = 2_000L
+private const val SOCKET_RETRY_MAX_MS = 30_000L
+
 /**
  * Keeps running in the background (with a notification, so Android doesn't stop it):
- * a live connection for instant wake-ups, a 20-second poll as a safety net, and a heartbeat
+ * a live connection for instant wake-ups, a poll as a safety net, and a heartbeat
  * that reports the printers this tablet can see.
+ *
+ * Each printer has its own queue and thread: a printer that is off or slow only holds up its own KOTs.
  */
 class PrintService : Service() {
     private val tag = "HelloTablePrint"
     private val wake = LinkedBlockingQueue<Unit>()
     @Volatile private var running = false
     private var worker: Thread? = null
-    private var socket: WebSocket? = null
+    @Volatile private var socket: WebSocket? = null
+    @Volatile private var socketFailures = 0
     private var wakeLock: PowerManager.WakeLock? = null
     private val statuses = mutableMapOf<String, JSONObject>()
+
+    /** One single-thread queue per physical printer (by transport), so its KOTs still print in order. */
+    private val printerQueues = ConcurrentHashMap<String, ExecutorService>()
+
+    /**
+     * Jobs handed to a printer queue and not finished yet. The server hands a job out again when it isn't
+     * confirmed within 45 s; while it is still waiting here it must not be queued (and printed) a second time.
+     */
+    private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -72,6 +97,8 @@ class PrintService : Service() {
         running = false
         socket?.close(1000, "stopping")
         worker?.interrupt()
+        printerQueues.values.forEach { it.shutdownNow() }
+        printerQueues.clear()
         runCatching { unregisterReceiver(btReceiver) }
         Printers.dropAll()
         runCatching { wakeLock?.release() }
@@ -119,9 +146,17 @@ class PrintService : Service() {
         while (running) {
             try {
                 val now = System.currentTimeMillis()
-                if (socket == null && now - lastSocketTry > 15_000) {
+                val socketRetryMs = minOf(SOCKET_RETRY_MAX_MS, SOCKET_RETRY_MIN_MS shl minOf(socketFailures, 4))
+                if (socket == null && now - lastSocketTry >= socketRetryMs) {
                     lastSocketTry = now
-                    openSocket(api)
+                    try {
+                        openSocket(api)
+                    } catch (e: UnpairedException) {
+                        throw e
+                    } catch (e: Exception) { // no ticket (server unreachable): poll meanwhile, try again soon
+                        socketFailures++
+                        Log.w(tag, "live connection failed: ${e.message}")
+                    }
                 }
                 if (now - lastDiscover > 5 * 60_000 && !discovering) {
                     lastDiscover = now
@@ -135,7 +170,8 @@ class PrintService : Service() {
                 }
                 processJobs(api, prefs)
                 Printers.closeIdle()
-                wake.poll(20, TimeUnit.SECONDS) // a print.job event wakes us early
+                // A print.job event wakes us early. Without the live connection, look more often.
+                wake.poll(if (socket != null) POLL_CONNECTED_MS else POLL_DISCONNECTED_MS, TimeUnit.MILLISECONDS)
             } catch (e: UnpairedException) {
                 prefs.clear()
                 updateNotification("Removed in the panel. Open the app to connect again.")
@@ -151,12 +187,37 @@ class PrintService : Service() {
         }
     }
 
+    /** Fetches queued jobs and hands each to its printer's queue; it doesn't wait for them to print. */
     private fun processJobs(api: Api, prefs: Prefs) {
         repeat(10) {
             val jobs = api.jobs()
             if (jobs.length() == 0) return
-            for (i in 0 until jobs.length()) printJob(api, prefs, jobs.getJSONObject(i))
+            for (i in 0 until jobs.length()) enqueue(api, prefs, jobs.getJSONObject(i))
         }
+    }
+
+    private fun enqueue(api: Api, prefs: Prefs, job: JSONObject) {
+        val id = job.getString("id")
+        if (!inFlight.add(id)) return // still waiting in its printer's queue: that run will print and confirm it
+        val key = queueKey(job.optJSONObject("printer"))
+        val queue = printerQueues.getOrPut(key) { Executors.newSingleThreadExecutor { r -> Thread(r, "printer-$key") } }
+        try {
+            queue.execute {
+                try {
+                    printJob(api, prefs, job)
+                } finally {
+                    inFlight.remove(id)
+                }
+            }
+        } catch (e: Exception) { // queue shut down (service stopping): the server hands the job out again
+            inFlight.remove(id)
+        }
+    }
+
+    /** Jobs for the same physical printer share a queue, even when two printer entries point at it. */
+    private fun queueKey(printer: JSONObject?): String {
+        val transport = printer?.optJSONObject("transport") ?: return "none"
+        return "${transport.optString("type")}:${transport.optString("address").uppercase()}:${transport.optInt("port", 0)}"
     }
 
     private fun printJob(api: Api, prefs: Prefs, job: JSONObject) {
@@ -186,8 +247,10 @@ class PrintService : Service() {
     private fun openSocket(api: Api) {
         val ticket = api.wsTicket()
         val request = Request.Builder().url(api.wsUrl(ticket)).build()
-        socket = api.http.newWebSocket(request, object : WebSocketListener() {
+        // Held while the socket is stored: a connection that fails at once must not be stored after lost() ran.
+        synchronized(socketLock) { socket = api.http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                socketFailures = 0
                 updateNotification("Connected · ready to print KOTs")
                 wake.offer(Unit)
             }
@@ -195,12 +258,24 @@ class PrintService : Service() {
                 if (runCatching { JSONObject(text).optString("type") }.getOrNull() == "print.job") wake.offer(Unit)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                socket = null
+                lost(webSocket)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                socket = null
+                lost(webSocket)
             }
-        })
+        }) }
+    }
+
+    private val socketLock = Any()
+
+    /** The live connection dropped: forget it (unless a newer one already replaced it) and reconnect soon. */
+    private fun lost(webSocket: WebSocket) {
+        synchronized(socketLock) {
+            if (socket !== webSocket) return
+            socket = null
+        }
+        socketFailures++
+        wake.offer(Unit) // look for jobs now, and reconnect after a short pause, instead of waiting out the poll
     }
 
     @Synchronized private fun setStatus(printerId: String, status: String, error: String?) {
