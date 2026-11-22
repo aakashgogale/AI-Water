@@ -46,7 +46,7 @@ from app.modules.orders.service import (
     normalize_utr,
 )
 from app.modules.realtime.event_bus import EventBus
-from app.modules.cafes.upi import cafe_upi_id
+from app.modules.cafes.upi import cafe_upi_id, upi_details
 from app.ratelimit import public_write_rate_limit
 from app.modules.menu.stock import StockError, give_back, reserve_stock
 from app.modules.admin.analytics import prep_minutes
@@ -242,7 +242,7 @@ def public_order_payload(
         cafe and cafe_upi_id(cafe) and order.get("payment_method") == "manual_upi"
         and order.get("payment_status") in ("unpaid", "rejected")
     ):
-        payload["upi"] = {"payee": cafe_upi_id(cafe), "name": cafe_name or "Restaurant"}
+        payload["upi"] = upi_details(cafe, cafe_name)
     if order.get("payment_method") == "online" and order.get("payment_status") not in ("paid", "verified") \
             and order_status not in ("cancelled", "expired"):
         payload["payOnline"] = True
