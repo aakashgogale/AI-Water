@@ -473,3 +473,29 @@ async def test_printers_page_offers_the_published_android_app(client, world, fak
         bad = tmp_path / "notes.txt"
         bad.write_text("hello")
         apps.publish_android_app(bad, "1.0.3", 4)
+
+
+@pytest.mark.asyncio
+async def test_a_bluetooth_printer_shared_with_another_pos_tells_the_device(client, world):
+    """Shared with e.g. Petpooja: the device must let go of the Bluetooth link after each ticket (app 1.0.4+)."""
+    owner = world["owner_a"]
+    agent_id, agent = await _pair(client, owner, name="Kitchen tablet")
+    body = {
+        "name": "Kitchen BT", "delivery": "agent", "agent_id": agent_id,
+        "transport": {"type": "bluetooth", "address": "66:22:33:44:55:66"}, "profile": {"model": "generic_58"},
+    }
+    res = await client.post("/v1/printing/printers", json=body, headers=bearer(owner))
+    assert res.status_code == 200, res.text
+    printer = res.json()
+    assert printer["shared"] is False  # off unless the owner says so
+
+    res = await client.put(f"/v1/printing/printers/{printer['id']}", json={**body, "shared": True}, headers=bearer(owner))
+    assert res.status_code == 200, res.text
+    assert res.json()["shared"] is True
+
+    hb = await client.post("/v1/print-agent/heartbeat", json={"version": "1.0.4"}, headers=agent)
+    assert hb.json()["printers"][0]["shared"] is True
+
+    await client.post(f"/v1/printing/printers/{printer['id']}/test", headers=bearer(owner))
+    jobs = (await client.get("/v1/print-agent/jobs", headers=agent)).json()
+    assert jobs and jobs[0]["printer"]["shared"] is True

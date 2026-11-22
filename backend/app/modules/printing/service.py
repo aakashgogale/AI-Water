@@ -462,6 +462,8 @@ def agent_printer_config(printer: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "id": _id(printer), "name": printer.get("name"), "enabled": printer.get("enabled", True),
         "transport": printer.get("transport") or {},
+        # Android app 1.0.4+: release the Bluetooth link after each ticket (older versions ignore it).
+        "shared": bool(printer.get("shared")),
     }
 
 
