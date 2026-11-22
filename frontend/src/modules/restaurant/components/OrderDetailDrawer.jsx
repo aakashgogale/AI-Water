@@ -17,7 +17,8 @@ import {
   useTransitionOrder,
   useVerifyPayment,
 } from '../api/hooks';
-import { usePanelAuth } from '../api/client';
+import { panelFetch, usePanelAuth } from '../api/client';
+import { env } from '@/shared/config/env';
 import { WhatsAppBillButton } from './WhatsAppBillButton';
 import { OrderNote, usePrintKot } from './OrderCard';
 import {
@@ -97,6 +98,63 @@ function CopyButton({ value }) {
   );
 }
 
+/**
+ * The diner's UPI payment screenshot, shown where staff verify the payment. It is stored privately: the server
+ * hands out a link that works for 5 minutes, fetched when the drawer opens (and again on "Reload").
+ */
+function PaymentScreenshot({ orderId, attemptId }) {
+  const [state, setState] = React.useState({ url: null, loading: true, error: '' });
+
+  const load = React.useCallback(async () => {
+    setState({ url: null, loading: true, error: '' });
+    try {
+      const res = await panelFetch(`/v1/orders/${orderId}/payments/${attemptId}/screenshot`, { noMock: true });
+      // Local development stores files on the API server (/uploads/...); R2 gives a full signed link.
+      const url = res.url?.startsWith('/') ? `${env.NEXT_PUBLIC_API_BASE_URL || ''}${res.url}` : res.url;
+      setState({ url, loading: false, error: '' });
+    } catch (err) {
+      setState({ url: null, loading: false, error: err?.message || "Couldn't load the screenshot." });
+    }
+  }, [orderId, attemptId]);
+
+  React.useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <div className="mt-3 rounded-md border border-border bg-surface p-2">
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <span className="text-xs font-medium text-text">Payment screenshot</span>
+        <div className="flex items-center gap-3">
+          {state.url && (
+            <a href={state.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-text-muted hover:text-text">
+              Full size <ExternalLink className="size-3" />
+            </a>
+          )}
+          {!state.loading && (
+            <button type="button" onClick={load} className="text-xs font-medium text-text-muted hover:text-text">
+              Reload
+            </button>
+          )}
+        </div>
+      </div>
+      {state.loading && <div className="h-48 animate-pulse rounded bg-surface-alt" />}
+      {state.error && <p className="px-1 pb-1 text-xs text-tone-red-fg">{state.error}</p>}
+      {state.url && (
+        <img
+          src={state.url}
+          alt="Diner's UPI payment screenshot"
+          onError={() => setState((s) => ({ ...s, url: null, error: 'The link expired. Tap Reload.' }))}
+          className="max-h-96 w-full rounded bg-surface-alt object-contain"
+        />
+      )}
+      <p className="mt-2 px-1 text-[11px] leading-4 text-text-muted">
+        A screenshot can be edited: confirm the amount has actually reached your bank or UPI app before approving.
+      </p>
+    </div>
+  );
+}
+
 function OrderBody({ order }) {
   const verify = useVerifyPayment();
   const [rejectReason, setRejectReason] = React.useState('');
@@ -113,21 +171,16 @@ function OrderBody({ order }) {
             Check your bank app for a credit of {formatCurrency(payment.amount_paise)} with this reference.
           </p>
           <div className="mt-3 flex items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2">
-            <span className="font-mono text-sm tracking-wide text-text">{payment.utr || 'No UTR entered'}</span>
+            <span className="font-mono text-sm tracking-wide text-text">
+              {payment.utr || (payment.screenshot_key ? 'No UTR · screenshot sent' : 'No UTR entered')}
+            </span>
             <div className="flex items-center gap-1">
-              {payment.screenshot_url && (
-                <a
-                  href={payment.screenshot_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-text-muted hover:text-text"
-                >
-                  Screenshot <ExternalLink className="size-3" />
-                </a>
-              )}
               {payment.utr && <CopyButton value={payment.utr} />}
             </div>
           </div>
+          {payment.screenshot_key && payment.attempt_id && (
+            <PaymentScreenshot orderId={order.id} attemptId={payment.attempt_id} />
+          )}
 
           {showReject ? (
             <div className="mt-3 space-y-3">
