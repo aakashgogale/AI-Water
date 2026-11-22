@@ -109,12 +109,14 @@ async def _plan_refund(db, order: Dict[str, Any], amount: int) -> Optional[Dict[
     return refund
 
 
-async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: Dict[str, Any]) -> Dict[str, Any]:
+async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: Dict[str, Any],
+                      reason: str = "dish not available") -> Dict[str, Any]:
     """Asks Razorpay for an online refund and records what it said. Never raises: a refusal is kept as failed."""
     from app.modules.billing.razorpay import BillingProviderError
-    from app.modules.money.cafe_gateway import cafe_provider
+    from app.modules.money.cafe_gateway import saved_provider
 
-    provider = cafe_provider(cafe)
+    # The saved keys, even with online payments switched off: money already taken must still be able to go back.
+    provider = saved_provider(cafe)
     update: Dict[str, Any]
     if provider is None:
         update = {"status": "failed", "error": "The restaurant's Razorpay account is not connected any more."}
@@ -122,7 +124,7 @@ async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: D
         try:
             result = await provider.refund_payment(
                 refund["gateway_payment_id"], int(refund["amount_paise"]),
-                notes={"order_id": str(order["_id"]), "order_no": order.get("order_no") or "", "reason": "dish not available"},
+                notes={"order_id": str(order["_id"]), "order_no": order.get("order_no") or "", "reason": reason},
                 receipt=f"{order.get('order_no') or order['_id']}-{refund['refund_id']}",
             )
             update = {"status": "processed" if result.get("status") == "processed" else "pending",
@@ -140,6 +142,30 @@ async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: D
         {"$set": {f"refunds.$.{k}": v for k, v in update.items()}},
     )
     return {**refund, **update}
+
+
+async def refund_late_payment(db, cafe: Dict[str, Any], order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    An online payment landed after the order was expired or cancelled (the guest was still in their UPI app):
+    nothing will be made, so all of it goes back to the guest through Razorpay, without anyone having to act.
+    If Razorpay refuses, the refund stays "failed" and staff retry it from the order (Mark refunded / Retry).
+    """
+    if any(r.get("reason") == "paid_after_close" for r in order.get("refunds") or []):
+        return None  # already refunding this one
+    paid = sum(int(p.get("amount_paise") or 0) for p in order.get("payments") or [] if p.get("gateway_payment_id"))
+    refund = await _plan_refund(db, order, paid or int(order.get("total_paise") or 0))
+    if not refund:
+        return None
+    refund["reason"] = "paid_after_close"
+    claimed = await db.orders.update_one(
+        {"_id": order["_id"], "refunds.reason": {"$ne": "paid_after_close"}},
+        {"$push": {"refunds": refund}},
+    )
+    if not claimed.modified_count:
+        return None
+    if refund.get("gateway_payment_id"):
+        refund = await send_refund(db, cafe, order, refund, reason=f"paid after order was {order.get('order_status')}")
+    return refund
 
 
 async def _switch_off(db, cafe_id: str, item_ids: List[str], until: str) -> int:

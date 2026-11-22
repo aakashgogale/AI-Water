@@ -6,7 +6,7 @@ from pymongo import ReturnDocument
 from app.logging import logger
 
 _PENDING_TASKS: set = set()
-PUSH_EVENTS = {"order.created", "payment.submitted", "staff.called", "feedback.created", "menu.stock"}
+PUSH_EVENTS = {"order.created", "payment.submitted", "payment.after_close", "staff.called", "feedback.created", "menu.stock"}
 
 
 class DomainEvent:

@@ -9,6 +9,9 @@ from app.modules.realtime.event_bus import EventBus
 from app.timeutil import as_utc, utcnow
 
 SWEEP_INTERVAL_SECONDS = 60
+# An order whose online checkout was opened this recently is not expired yet: the guest may be paying in their
+# UPI app right now, and expiring it would leave the money taken with the order closed.
+CHECKOUT_GRACE = timedelta(minutes=10)
 
 
 async def expire_unpaid_orders(db) -> int:
@@ -39,6 +42,12 @@ async def expire_unpaid_orders(db) -> int:
         limit = limits.get(order["cafe_id"], platform_default)
         created = as_utc(order["created_at"])
         if created is None or created > now - timedelta(minutes=limit):
+            continue
+        paying = await db.gateway_payments.find_one(
+            {"order_id": str(order["_id"]), "status": "created", "$or": [
+                {"opened_at": {"$gte": now - CHECKOUT_GRACE}}, {"created_at": {"$gte": now - CHECKOUT_GRACE}}]},
+            {"_id": 1})
+        if paying:
             continue
         updated = await repo.atomic_transition_order(
             cafe_id=order["cafe_id"],

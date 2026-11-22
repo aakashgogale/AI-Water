@@ -515,7 +515,9 @@ function UnavailableForm({ order, onClose }) {
 function Refunds({ order }) {
   const complete = useCompleteRefund();
   const refunds = order.refunds ?? [];
-  if (!refunds.length) return null;
+  if (!refunds.length && !order.paid_after_close) return null;
+  const lateRefund = refunds.find((r) => r.reason === 'paid_after_close');
+  const lateOk = ['processed', 'pending', 'done'].includes(lateRefund?.status);
   const label = {
     due: 'To hand back',
     processing: 'Sending',
@@ -525,6 +527,20 @@ function Refunds({ order }) {
     failed: 'Refund failed',
   };
   return (
+    <>
+    {order.paid_after_close && (
+      <p
+        role={lateOk ? undefined : 'alert'}
+        className={cn(
+          'mt-2 rounded-lg px-3 py-2 text-xs font-medium',
+          lateOk ? 'bg-tone-gray-soft text-text-muted' : 'bg-tone-red-soft text-tone-red-fg',
+        )}
+      >
+        The guest paid online after this order was {order.order_status}.{' '}
+        {lateOk ? 'The money was refunded to them automatically.' : 'The automatic refund did not go through: retry it below.'}
+      </p>
+    )}
+    {refunds.length > 0 && (
     <ul className="mt-2 divide-y divide-border rounded-lg border border-border">
       {refunds.map((r) => (
         <li key={r.refund_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-[13px]">
@@ -551,6 +567,8 @@ function Refunds({ order }) {
         </li>
       ))}
     </ul>
+    )}
+    </>
   );
 }
 

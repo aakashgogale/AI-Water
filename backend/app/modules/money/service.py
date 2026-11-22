@@ -142,8 +142,12 @@ async def gateway_checkout(db, order: Dict[str, Any], cafe: Dict[str, Any]) -> D
             "transfer_paise": total,
             "status": "created",
             "created_at": utcnow(),
+            "opened_at": utcnow(),
         }
         await db.gateway_payments.insert_one(dict(existing))
+    else:
+        # Opened again (retry): the order isn't expired while the guest is paying (see orders/sweeper.py).
+        await db.gateway_payments.update_one({"_id": existing["_id"]}, {"$set": {"opened_at": utcnow()}})
     return {
         "key_id": key_id,
         "razorpay_order_id": existing["_id"],
@@ -164,7 +168,7 @@ async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = N
     ledger = await db.gateway_payments.find_one({"_id": rp_order_id}) if rp_order_id else None
     if not ledger or (cafe_id and ledger.get("cafe_id") != cafe_id):
         return None
-    if int(payment.get("amount") or 0) and int(payment["amount"]) < int(ledger["amount_paise"]):
+    if int(payment.get("amount") or 0) < int(ledger["amount_paise"]):
         logger.warning(f"Payment {payment.get('id')} is less than order {ledger.get('order_no')}; not marked paid")
         return None
     if payment.get("status") != "captured":
@@ -206,7 +210,42 @@ async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = N
          "$push": {"payments": attempt, "status_history": history}},
         return_document=True,
     )
-    if updated:
+    if not updated:
+        # Already recorded. If an earlier delivery stopped before the late-payment refund went out, finish it.
+        current = await db.orders.find_one({"_id": order_oid})
+        if current and current.get("paid_after_close") and not any(
+                r.get("reason") == "paid_after_close" for r in current.get("refunds") or []):
+            from app.modules.orders.unavailable import refund_late_payment
+
+            cafe = await db.cafes.find_one({"_id": oid(current["cafe_id"])}) or {"_id": current["cafe_id"]}
+            await refund_late_payment(db, cafe, current)
+    elif updated.get("order_status") in ("cancelled", "expired"):
+        # The guest paid, but the order had already been closed (expired while their UPI app was open, or
+        # cancelled). Nothing will be made, so the money goes straight back to them through Razorpay.
+        from app.modules.orders.unavailable import refund_late_payment
+
+        await db.orders.update_one({"_id": order_oid}, {
+            "$set": {"paid_after_close": True},
+            "$push": {"status_history": {
+                "status": "payment:paid_after_close", "actor_type": "system", "actor_id": "razorpay", "timestamp": now,
+                "notes": f"Paid after the order was {updated['order_status']}: refunding it to the guest",
+            }},
+        })
+        cafe = await db.cafes.find_one({"_id": oid(updated["cafe_id"])}) or {"_id": updated["cafe_id"]}
+        refund = await refund_late_payment(db, cafe, await db.orders.find_one({"_id": order_oid}))
+        refund_status = (refund or {}).get("status")
+        logger.warning(f"Order {ledger.get('order_no')} was paid online after it was {updated['order_status']}; refund {refund_status}")
+        from app.modules.realtime.event_bus import EventBus
+
+        await EventBus(db).publish(
+            cafe_id=updated["cafe_id"],
+            event_type="payment.after_close",
+            data={"order_id": ledger["order_id"], "order_no": ledger.get("order_no"), "session_id": updated.get("session_id"),
+                  "table_number": updated.get("table_number"), "amount_paise": int(payment.get("amount") or ledger["amount_paise"]),
+                  "order_status": updated.get("order_status"), "payment_status": "paid", "method": "online",
+                  "refund_status": refund_status},
+        )
+    elif updated:
         if updated.get("order_status") == "awaiting_payment":
             await db.orders.update_one({"_id": order_oid, "order_status": "awaiting_payment"}, {"$set": {"order_status": "new"}})
         from app.modules.realtime.event_bus import EventBus

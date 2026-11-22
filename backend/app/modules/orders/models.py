@@ -111,6 +111,8 @@ class OrderResponse(OrderBase):
     # Portions taken off because the kitchen couldn't make them, and the money returned for them.
     unavailable_items: List[Dict[str, Any]] = Field(default_factory=list)
     refunds: List[Dict[str, Any]] = Field(default_factory=list)
+    # Paid online after the order had expired or been cancelled; the money is refunded automatically.
+    paid_after_close: bool = False
     created_at: datetime
     updated_at: datetime
 
