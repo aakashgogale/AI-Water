@@ -244,7 +244,7 @@ export function TablesView() {
                       {t.capacity}
                     </span>
                   </div>
-                  <TableQrThumb table={t} className="size-16" />
+                  <TableQrThumb table={t} className="size-12 xs:size-14 sm:size-16" />
                 </div>
 
                 <div className="mt-2 space-y-0.5 text-xs">

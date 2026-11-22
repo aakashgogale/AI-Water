@@ -49,7 +49,7 @@ export function BottomNav() {
                       isActive ? 'stroke-[2.5] scale-105' : 'stroke-[1.8]'
                     )}
                   />
-                  <span className="text-[10px] tracking-tight">{tab.label}</span>
+                  <span className="text-[10px] tracking-tight truncate max-w-full">{tab.label}</span>
                 </>
               )}
             </NavLink>

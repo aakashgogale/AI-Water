@@ -149,7 +149,7 @@ export function DishSheet({ item, onClose, source }) {
             </button>
           </div>
 
-          <div className="space-y-5 p-5">
+          <div className="space-y-5 p-4 sm:p-5">
             <div>
               <div className="flex items-start gap-2">
                 <span className="mt-1">
@@ -285,7 +285,7 @@ export function DishSheet({ item, onClose, source }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 border-t border-zinc-100 bg-white p-4">
+        <div className="flex items-center gap-2.5 sm:gap-3 border-t border-zinc-100 bg-white p-3.5 sm:p-4">
           <div className="flex h-11 items-center rounded-xl border border-zinc-200">
             <button
               type="button"
@@ -310,7 +310,7 @@ export function DishSheet({ item, onClose, source }) {
             type="button"
             onClick={add}
             disabled={!available}
-            className="flex h-11 flex-1 cursor-pointer items-center justify-between rounded-xl bg-emerald-600 px-4 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300"
+            className="flex h-11 flex-1 cursor-pointer items-center justify-between rounded-xl bg-emerald-600 px-3 sm:px-4 text-xs sm:text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-zinc-300"
           >
             <span>{available ? 'Add to cart' : 'Sold out'}</span>
             {available && <span className="tabular-nums">{formatCurrency(unit * quantity)}</span>}

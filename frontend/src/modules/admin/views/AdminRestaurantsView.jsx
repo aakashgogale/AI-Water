@@ -539,7 +539,7 @@ export function AdminRestaurantsView() {
       {/* MODAL 1: Register New Restaurant (Complete Real Form) */}
       {showRegisterModal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-2xl shadow-2xl animate-in zoom-in-95 duration-150 my-8">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-6 w-full max-w-2xl shadow-2xl animate-in zoom-in-95 duration-150 my-auto max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
               <div>
                 <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">
@@ -788,10 +788,15 @@ export function AdminRestaurantsView() {
 
       {/* MODAL 2: Cafe Details & Tables Drawer */}
       {selectedCafe && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-end">
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-end"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedCafe(null);
+          }}
+        >
           <div className="bg-white dark:bg-zinc-900 border-l border-zinc-200 dark:border-zinc-800 w-full max-w-xl h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             {/* Drawer Header */}
-            <div className="p-6 border-b border-zinc-100 dark:border-zinc-800 flex items-start justify-between">
+            <div className="p-4 sm:p-6 border-b border-zinc-100 dark:border-zinc-800 flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <CafeAvatar cafe={selectedCafe} className="w-12 h-12 rounded-2xl text-base" />
                 <div>
@@ -815,7 +820,7 @@ export function AdminRestaurantsView() {
             </div>
 
             {/* Tabs */}
-            <div className="flex border-b border-zinc-100 dark:border-zinc-800 px-6 text-xs font-semibold gap-6">
+            <div className="flex overflow-x-auto no-scrollbar border-b border-zinc-100 dark:border-zinc-800 px-4 sm:px-6 text-xs font-semibold gap-6">
               <button
                 onClick={() => setActiveTab('tables')}
                 className={`py-3 border-b-2 transition-colors cursor-pointer ${
@@ -1028,8 +1033,8 @@ export function AdminRestaurantsView() {
       )}
 
       {createdCredentials && (
-        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-6 w-full max-w-md shadow-2xl my-auto max-h-[90vh] overflow-y-auto space-y-4">
             <div>
               <h3 className="text-base font-bold text-zinc-800 dark:text-zinc-100">Owner login created</h3>
               <p className="text-xs text-zinc-500 mt-1">

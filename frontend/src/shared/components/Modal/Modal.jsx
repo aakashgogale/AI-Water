@@ -27,7 +27,7 @@ export function Modal({ isOpen, onClose, title, children, className }) {
       />
       <div
         className={cn(
-          'relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-6 shadow-2xl z-10 max-h-[90vh] overflow-y-auto animate-in slide-in-from-bottom-5 duration-200',
+          'relative w-full max-w-md bg-white rounded-t-3xl sm:rounded-2xl p-4 sm:p-6 shadow-2xl z-10 max-h-[90vh] overflow-y-auto animate-in slide-in-from-bottom-5 duration-200',
           className
         )}
       >

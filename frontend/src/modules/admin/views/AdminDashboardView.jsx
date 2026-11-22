@@ -334,11 +334,11 @@ export function AdminDashboardView() {
                         style={{ height: `${heightPct}%` }}
                       />
                     </div>
-                    <div className="text-center">
-                      <span className="text-xs font-bold text-zinc-700 dark:text-zinc-300 block">
+                    <div className="text-center w-full min-w-0">
+                      <span className="text-[10px] sm:text-xs font-bold text-zinc-700 dark:text-zinc-300 block truncate">
                         {point.month}
                       </span>
-                      <span className="text-[10px] text-zinc-400 font-medium">
+                      <span className="text-[9px] sm:text-[10px] text-zinc-400 font-medium block truncate">
                         {point.orders} ord
                       </span>
                     </div>

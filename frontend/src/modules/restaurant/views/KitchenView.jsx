@@ -117,7 +117,7 @@ export function KitchenView() {
       />
 
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {KDS_COLUMNS.map((c) => (
             <Skeleton key={c.status} className="h-80 rounded-card" />
           ))}
@@ -129,7 +129,7 @@ export function KitchenView() {
           description="Accepted orders appear here instantly, with a sound alert if it's turned on."
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {KDS_COLUMNS.map((col) => {
             const columnOrders = orders.filter((o) => o.order_status === col.status);
             return (
@@ -139,7 +139,7 @@ export function KitchenView() {
                   <h2 className="text-base font-semibold text-text">{col.title}</h2>
                   <span className="text-base tabular-nums text-text-subtle">{columnOrders.length}</span>
                 </header>
-                <div className={cn('space-y-2 lg:overflow-y-auto', isFullscreen ? 'lg:max-h-[calc(100dvh-10rem)]' : 'lg:max-h-[calc(100dvh-16rem)]')}>
+                <div className={cn('space-y-2 md:overflow-y-auto', isFullscreen ? 'md:max-h-[calc(100dvh-10rem)]' : 'md:max-h-[calc(100dvh-16rem)]')}>
                   {columnOrders.map((o) => (
                     <OrderCard key={o.id} order={o} now={now} onOpen={setOpenId} kitchen />
                   ))}

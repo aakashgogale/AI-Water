@@ -326,7 +326,7 @@ export function NewOrderView() {
           </div>
 
           {menuLoading ? (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2.5 xs:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
               {Array.from({ length: 8 }).map((_, i) => (
                 <Skeleton key={i} className="h-[76px] rounded-[14px]" />
               ))}
@@ -334,7 +334,7 @@ export function NewOrderView() {
           ) : shown.length === 0 ? (
             <EmptyState icon={<Search />} title={items.length ? 'No dishes match' : 'Your menu is empty'} description={items.length ? 'Try another word or section.' : 'Add dishes in Menu first.'} />
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2.5 xs:grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
               {shown.map((item) => {
                 const blockedWhy = blockedSections.get(item.category);
                 const soldOut = item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy);

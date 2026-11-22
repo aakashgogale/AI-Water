@@ -365,7 +365,7 @@ function OrderActions({ order, onDone }) {
             <PackageX /> Item not available
           </Button>
         )}
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto">
           <KotButton order={order} inKitchen={inKitchen} onBrowserPrint={() => kot(order)} />
           {canPrint && <WhatsAppBillButton orderId={order.id} size="md" />}
           {canPrint && <PrintBillButton orderId={order.id} />}

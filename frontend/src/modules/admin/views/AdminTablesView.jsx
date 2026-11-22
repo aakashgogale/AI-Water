@@ -289,8 +289,8 @@ export function AdminTablesView() {
 
       {/* QR Standee Print Preview Modal */}
       {previewTable && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 w-full max-w-sm shadow-2xl text-center space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-6 w-full max-w-sm shadow-2xl text-center my-auto max-h-[90vh] overflow-y-auto space-y-4">
             <div className="flex justify-between items-center">
               <span className="text-[10px] font-bold uppercase text-zinc-400">QR Standee Preview</span>
               <button onClick={() => setPreviewTable(null)} className="p-1 rounded-lg text-zinc-400">

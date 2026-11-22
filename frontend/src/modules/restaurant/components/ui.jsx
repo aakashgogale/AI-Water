@@ -311,12 +311,12 @@ export function StatGroup({ className, children }) {
 
 export function Stat({ label, value, sub, tone, className }) {
   return (
-    <div className={cn('min-w-0 bg-surface px-5 py-4', className)}>
+    <div className={cn('min-w-0 bg-surface px-3.5 py-3 sm:px-5 sm:py-4', className)}>
       <p className="flex items-center gap-1.5 text-[13px] font-medium text-text-muted">
         {tone && <Dot tone={tone} className="size-2" />}
         <span className="truncate">{label}</span>
       </p>
-      <p className="mt-1.5 truncate text-[28px] font-semibold leading-8 tracking-[-0.03em] text-text tabular-nums">{value}</p>
+      <p className="mt-1.5 truncate text-xl font-semibold leading-7 sm:text-[28px] sm:leading-8 tracking-[-0.03em] text-text tabular-nums">{value}</p>
       {sub && <p className="mt-1 truncate text-xs text-text-subtle">{sub}</p>}
     </div>
   );
@@ -337,7 +337,7 @@ export function Segmented({ value, onChange, options, size = 'md', className, la
     <div
       role="tablist"
       aria-label={label}
-      className={cn('inline-flex items-center gap-0.5 rounded-[10px] bg-text/[0.06] p-[3px] dark:bg-surface-alt', className)}
+      className={cn('inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] bg-text/[0.06] p-[3px] dark:bg-surface-alt', className)}
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -631,7 +631,7 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
           wide ? 'sm:max-w-[720px]' : 'sm:max-w-[480px]'
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border/80 px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-border/80 px-4 py-3.5 sm:px-6 sm:py-4">
           <div className="min-w-0">
             <h2 className="text-[17px] font-semibold leading-6 tracking-[-0.015em] text-text">{title}</h2>
             {description && <div className="mt-0.5 text-[13px] text-text-muted">{description}</div>}
@@ -645,8 +645,8 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
             <X />
           </IconButton>
         </div>
-        <div className="flex-1 overflow-y-auto overscroll-contain px-6 py-5">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-border/80 bg-surface-alt/40 px-6 py-3">{footer}</div>}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border/80 bg-surface-alt/40 px-4 py-3 sm:px-6">{footer}</div>}
       </div>
     </div>
   );

@@ -371,7 +371,7 @@ export function UniversalQrStandeeModal({
         </div>
       )}
 
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-5 sm:p-6 w-full max-w-4xl shadow-2xl animate-in zoom-in-95 duration-150 my-6 space-y-5">
+      <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-6 w-full max-w-4xl shadow-2xl animate-in zoom-in-95 duration-150 my-auto max-h-[92vh] overflow-y-auto space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
           <div className="flex items-center gap-3">
@@ -411,7 +411,7 @@ export function UniversalQrStandeeModal({
                 Standee QR Architecture
               </label>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setStandeeMode('universal')}
@@ -692,7 +692,7 @@ export function UniversalQrStandeeModal({
         </div>
 
         {/* Modal Bottom Close / Done bar */}
-        <div className="flex items-center justify-between pt-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-zinc-100 dark:border-zinc-800 text-xs">
           <span className="text-zinc-400">
             Print once on acrylic stands or laminate for all restaurant tables.
           </span>

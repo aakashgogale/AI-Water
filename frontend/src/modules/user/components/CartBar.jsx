@@ -66,12 +66,12 @@ export function CartBar() {
         aria-label={`${label} in cart, ${formatCurrency(cartTotal)}. View cart`}
         className="pointer-events-auto w-full flex items-center justify-between gap-3 rounded-2xl bg-white text-zinc-900 border border-zinc-200/80 pl-2.5 pr-2 py-2 shadow-[0_10px_30px_-6px_rgba(0,0,0,0.22)] active:scale-[0.99] transition-transform cursor-pointer motion-safe:animate-cart-bump"
       >
-        <span className="flex items-center gap-3 min-w-0">
-          <span className="w-10 h-10 shrink-0 rounded-xl bg-diner/15 flex items-center justify-center">
-            {isInGroup ? <Users className="w-5 h-5 text-zinc-900" /> : <ShoppingBag className="w-5 h-5 text-zinc-900" />}
+        <span className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <span className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-diner/15 flex items-center justify-center">
+            {isInGroup ? <Users className="w-4 h-4 sm:w-5 sm:h-5 text-zinc-900" /> : <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 text-zinc-900" />}
           </span>
           <span className="min-w-0 text-left leading-tight">
-            <span className="flex items-center gap-1.5 text-[15px] font-extrabold">
+            <span className="flex items-center gap-1.5 text-sm sm:text-[15px] font-extrabold">
               <span key={cartCount} className="inline-block motion-safe:animate-badge-pop">
                 {label}
               </span>{' '}
@@ -86,7 +86,7 @@ export function CartBar() {
           </span>
         </span>
 
-        <span className="shrink-0 flex items-center gap-1.5 rounded-xl bg-diner text-diner-fg ring-1 ring-black/5 px-4 py-2.5 text-sm font-extrabold">
+        <span className="shrink-0 flex items-center gap-1.5 rounded-xl bg-diner text-diner-fg ring-1 ring-black/5 px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-extrabold">
           View cart
           <Play className="w-3 h-3 fill-current" />
         </span>
