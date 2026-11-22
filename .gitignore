@@ -12,7 +12,8 @@ venv/
 backend/uploads/
 
 
-config.bat
+.env
+.env.local
 tools/out/*
 !tools/out/.gitkeep
 
