@@ -378,7 +378,7 @@ function PrintersCard({ printers, isOwner, onEdit, billPrinterId }) {
                   <TD>
                     <p className="font-medium">{p.name}</p>
                     <p className="text-xs text-text-muted">
-                      {p.profile.paper_mm}mm{p.enabled ? "" : " · switched off"}
+                      {p.profile.paper_mm}mm{p.shared ? " · shared with another POS" : ""}{p.enabled ? "" : " · switched off"}
                       {(billPrinterId === p.id || (!billPrinterId && printers.length === 1)) && " · prints bills"}
                     </p>
                   </TD>
@@ -451,6 +451,7 @@ const EMPTY_PRINTER = {
   printnode_printer_id: null,
   profile: { model: "generic_80", text_mode: "auto", cutter: true, beeper: true },
   enabled: true,
+  shared: false,
 };
 
 function PrinterDrawer({ printer, data, onClose }) {
@@ -500,6 +501,8 @@ function PrinterDrawer({ printer, data, onClose }) {
       printnode_printer_id: form.delivery === "printnode" ? Number(form.printnode_printer_id) : null,
       profile: form.profile,
       enabled: form.enabled,
+      // Only a Bluetooth link is held open between tickets, so only there does sharing change anything.
+      shared: form.delivery === "agent" && t.type === "bluetooth" ? Boolean(form.shared) : false,
     };
     save.mutate(body, { onSuccess: onClose });
   };
@@ -603,6 +606,23 @@ function PrinterDrawer({ printer, data, onClose }) {
             </Select>
           )}
         </FormSection>
+
+        {form.delivery === "agent" && t.type === "bluetooth" && (
+          <FormSection
+            title="Shared with another POS"
+            description="Turn on if another billing app (for example Petpooja) also prints to this Bluetooth printer."
+          >
+            <label className="flex items-center justify-between gap-4 text-[13px]">
+              Also used by another app
+              <Toggle label="Also used by another app" checked={Boolean(form.shared)} onChange={(v) => set({ shared: v })} />
+            </label>
+            <p className="mt-2 text-xs leading-5 text-text-muted">
+              A Bluetooth printer talks to one device at a time. When this is on, the tablet lets go of the printer right after
+              each KOT, so the other app can print too. Each KOT then takes 1-3 seconds longer to start. Needs HelloTable Print
+              1.0.4 or newer on the tablet{agent?.version ? ` (this one has ${agent.version})` : ""}.
+            </p>
+          </FormSection>
+        )}
 
         <FormSection title="Printer model" description="Sets the paper width. Pick Generic 80mm or 58mm if yours isn't listed.">
           <Select label="Model" value={form.profile.model} onChange={(e) => setP({ model: e.target.value })}>
