@@ -41,6 +41,7 @@ import {
   Wallet,
   X,
   ExternalLink,
+  FlaskConical,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { ThemeToggle } from '@/shared/ui/theme-toggle';
@@ -93,6 +94,7 @@ const ADMIN_NAV = [
     items: [
       { href: '/admin/settings', label: 'Platform Global Settings', icon: Settings, perm: 'settings.view' },
       { href: '/admin/health', label: 'Platform Health & Alerts', icon: HeartPulse, perm: 'health.view' },
+      { href: '/admin/upi-lab', label: 'UPI Link Lab', icon: FlaskConical, perm: 'settings.view' },
       { href: '/admin/audit-logs', label: 'Audit Trail', icon: ScrollText, perm: 'audit.view' },
     ],
   },
