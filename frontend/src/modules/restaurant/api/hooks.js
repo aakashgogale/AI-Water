@@ -677,6 +677,14 @@ export function useMarkUnavailable() {
 }
 
 /** A cash / UPI / card refund handed back to the guest, or an online refund tried again. */
+/** Owner only: keep a payment that arrived after the order closed, instead of refunding it. */
+export function useKeepLatePayment() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/orders/${v.orderId}/refunds/${v.refundId}/keep`, { method: 'POST', noMock: true }),
+    { invalidate: ORDER_GROUPS, success: 'Payment kept. No refund will be sent.' },
+  );
+}
+
 export function useCompleteRefund() {
   return usePanelMutation(
     (v) => panelFetch(`/v1/orders/${v.orderId}/refunds/${v.refundId}/done`, { method: 'POST', noMock: true }),
@@ -684,7 +692,8 @@ export function useCompleteRefund() {
       invalidate: ORDER_GROUPS,
       success: (order, v) => {
         const refund = (order?.refunds ?? []).find((r) => r.refund_id === v.refundId);
-        return refund?.status === 'failed' ? 'Razorpay refused the refund again.' : 'Refund recorded';
+        if (refund?.status === 'failed') return 'Razorpay refused the refund.';
+        return refund?.gateway_payment_id ? 'Refund sent to the guest' : 'Refund recorded';
       },
     }
   );
@@ -754,6 +763,17 @@ export function useSwitchGateway() {
   return usePanelMutation((enabled) => panelFetch('/v1/cafes/payment-gateway', { method: 'PATCH', body: { enabled }, noMock: true }), {
     invalidate: GATEWAY_GROUPS,
     success: (_, on) => (on ? 'Online payment is on' : 'Online payment is paused'),
+  });
+}
+
+/** Owner's gateway settings other than on/off, e.g. { auto_refund_late: false }. */
+export function useGatewaySettings() {
+  return usePanelMutation((changes) => panelFetch('/v1/cafes/payment-gateway', { method: 'PATCH', body: changes, noMock: true }), {
+    invalidate: GATEWAY_GROUPS,
+    success: (_, changes) =>
+      changes.auto_refund_late === false
+        ? 'Late payments now wait for you to refund or keep them'
+        : 'Late payments are refunded automatically',
   });
 }
 

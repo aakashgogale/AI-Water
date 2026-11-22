@@ -33,6 +33,7 @@ const ORDER_EVENTS = new Set([
   'payment.submitted',
   'payment.approved',
   'payment.rejected',
+  'payment.after_close',
   'table.moved',
 ]);
 const CALL_EVENTS = new Set(['staff.called', 'staff_call.updated']);
@@ -158,6 +159,12 @@ export function PanelRealtimeProvider({ children }) {
       } else if (type === 'print.failed') {
         const what = data?.kot_no ? `KOT #${data.kot_no}` : 'A ticket';
         alert('call', `${what} didn't print`, `${data?.place ?? ''} on ${data?.printer ?? 'the printer'}: ${data?.error ?? 'printer error'}`.trim(), 'danger');
+      } else if (type === 'payment.after_close') {
+        const refunding = ['processed', 'pending'].includes(data?.refund_status);
+        const what = `${table} paid ${formatCurrency(data?.amount_paise)} after the order was ${data?.order_status ?? 'closed'}`;
+        if (refunding) toast(`${what} · refunded to the guest automatically`, 'default', 8000);
+        else if (data?.refund_status === 'held') alert('payment', 'Late payment', `${what} · open the order in History to refund or keep it`, 'warning');
+        else alert('payment', 'Refund needed', `${what} · open the order in History to retry the refund`, 'danger');
       } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
         toast(`${table}: unpaid order expired`, 'default', 5000);
       } else if (type === 'order.items_unavailable') {

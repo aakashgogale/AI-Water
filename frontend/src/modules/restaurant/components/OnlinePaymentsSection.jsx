@@ -8,6 +8,7 @@ import {
   useDisconnectGateway,
   usePaymentGateway,
   useSwitchGateway,
+  useGatewaySettings,
 } from '../api/hooks';
 import { Badge, Button, Callout, FormSection, Skeleton, TextField, Toggle } from './ui';
 
@@ -137,6 +138,7 @@ function ConnectForm({ onDone, reconnect }) {
 export function OnlinePaymentsSection() {
   const { data: gw, isLoading, error } = usePaymentGateway();
   const switchGw = useSwitchGateway();
+  const settings = useGatewaySettings();
   const check = useCheckGateway();
   const disconnect = useDisconnectGateway();
   const [replacing, setReplacing] = React.useState(false);
@@ -197,6 +199,26 @@ export function OnlinePaymentsSection() {
               onChange={(on) => switchGw.mutate(on)}
               disabled={switchGw.isPending}
               label="Guests can pay online"
+            />
+          </div>
+
+          <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[13px] font-medium text-text">Refund late payments automatically</p>
+              <p className="mt-0.5 text-[12px] leading-5 text-text-muted">
+                {gw.auto_refund_late
+                  ? 'If a guest pays after their order expired or was cancelled, the money goes straight back to them.'
+                  : 'If a guest pays after their order expired or was cancelled, the payment waits in the order: refund it, or keep it if you serve them.'}
+              </p>
+            </div>
+            <Toggle
+              checked={gw.auto_refund_late}
+              onChange={(on) => {
+                if (!on && !window.confirm('Turn off automatic refunds? Late payments will then stay with you until someone refunds or keeps them from the order.')) return;
+                settings.mutate({ auto_refund_late: on });
+              }}
+              disabled={settings.isPending}
+              label="Refund late payments automatically"
             />
           </div>
 

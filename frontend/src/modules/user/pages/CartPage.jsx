@@ -924,7 +924,7 @@ export function CartPage() {
           ) : (
             <p className="rounded-xl bg-zinc-50 px-3.5 py-3 text-sm text-zinc-600">
               {upiSent
-                ? 'Payment reference sent. The staff will confirm it shortly.'
+                ? 'Payment proof sent. The staff will confirm it shortly.'
                 : `To pay: ${money(orderSuccess?.totalAmount)}${orderSuccess?.paymentMethod === 'card' ? ' by card' : ''} at the counter.`}
             </p>
           )}

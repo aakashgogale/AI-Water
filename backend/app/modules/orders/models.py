@@ -37,6 +37,9 @@ class PaymentAttempt(BaseModel):
     amount_paise: int
     utr: Optional[str] = None
     screenshot_url: Optional[str] = None
+    # The diner's payment screenshot, stored privately by the server (never a link the diner typed).
+    # Staff open it through GET /v1/orders/{id}/payments/{attempt_id}/screenshot, which signs a short-lived link.
+    screenshot_key: Optional[str] = None
     submitted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     verified_by: Optional[str] = None
     verified_at: Optional[datetime] = None
@@ -111,6 +114,8 @@ class OrderResponse(OrderBase):
     # Portions taken off because the kitchen couldn't make them, and the money returned for them.
     unavailable_items: List[Dict[str, Any]] = Field(default_factory=list)
     refunds: List[Dict[str, Any]] = Field(default_factory=list)
+    # Paid online after the order had expired or been cancelled; the money is refunded automatically.
+    paid_after_close: bool = False
     created_at: datetime
     updated_at: datetime
 

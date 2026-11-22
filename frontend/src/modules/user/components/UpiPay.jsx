@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Check, Copy, FlaskConical } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Check, Copy, FlaskConical, ImagePlus } from 'lucide-react';
 import { Button } from '@/shared/components/Button';
 import { env } from '@/shared/config/env';
 import { userApiService, upiPayLink } from '../services/userApiService';
@@ -12,17 +12,49 @@ const APPS = [
   { id: 'any', label: 'Other UPI' },
 ];
 
+/** The server takes screenshots up to 5 MB; bigger ones are shrunk on the phone first. */
+const MAX_SCREENSHOT_BYTES = 4.5 * 1024 * 1024;
+
+/** Re-encodes a large image as a JPEG at most 1600 px on its long side. Small images are sent as they are. */
+async function shrinkImage(file) {
+  if (file.size <= MAX_SCREENSHOT_BYTES) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = url;
+    });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    return blob ? new File([blob], 'payment.jpg', { type: 'image/jpeg' }) : file;
+  } catch {
+    return file; // the server explains if it's still too big
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /**
  * Pay an unpaid UPI order: open a UPI app with the payee, amount and order number filled in, or copy the UPI ID,
- * then send the payment reference (UTR) so the staff can confirm it. `order.upi` comes from the server.
- * `sendReference(utr)` replaces the default (one order's payment), e.g. to pay a whole table's bill at once.
+ * then send the payment reference (UTR) or a screenshot of the payment so the staff can confirm it.
+ * `order.upi` comes from the server. Restaurants without a payment gateway (no merchant ID) rely on this proof.
+ * `sendReference(utr)` replaces the default (one order's payment), e.g. to pay a whole table's bill at once;
+ * the screenshot option is only offered for a single order's payment.
  */
 export function UpiPay({ order, onSubmitted, sendReference }) {
   const [utr, setUtr] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [demoSending, setDemoSending] = useState(false);
   const [copied, setCopied] = useState(false);
+  const fileInput = useRef(null);
 
   if (!order?.upi) return null;
 
@@ -50,6 +82,28 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
   };
 
   const submit = () => send(utr.trim(), setSending);
+
+  const sendScreenshot = async (event) => {
+    const picked = event.target.files?.[0];
+    event.target.value = ''; // picking the same file again still triggers a change
+    if (!picked) return;
+    if (!picked.type.startsWith('image/')) {
+      setError('Please choose a screenshot (an image) of your payment.');
+      return;
+    }
+    setUploading(true);
+    setError('');
+    try {
+      const file = await shrinkImage(picked);
+      const result = await userApiService.submitPaymentScreenshot(order, file, utr.trim() || undefined);
+      onSubmitted?.(result);
+    } catch (err) {
+      setError(err.message || 'The screenshot could not be sent. Please try again.');
+    } finally {
+      setUploading(false);
+    }
+  };
+  const busy = sending || uploading || demoSending;
   // Test mode only: a unique fake reference ("DEMO" + 8 digits) goes through the same path as a real UTR,
   // so the panel gets "Payment to verify" exactly as it would after a real UPI payment.
   const demoPay = () => send(`DEMO${String(Date.now()).slice(-8)}`, setDemoSending);
@@ -117,10 +171,33 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
             placeholder="UTR / reference no."
             className="flex-1 min-w-0 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900"
           />
-          <Button size="sm" variant="primary" onClick={submit} isLoading={sending} disabled={!utr.trim() || demoSending} className="rounded-xl">
+          <Button size="sm" variant="primary" onClick={submit} isLoading={sending} disabled={!utr.trim() || demoSending || uploading} className="rounded-xl">
             Send
           </Button>
         </div>
+        {!sendReference && order.trackingToken && (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              onChange={sendScreenshot}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => fileInput.current?.click()}
+              isLoading={uploading}
+              disabled={busy && !uploading}
+              className="w-full rounded-xl"
+            >
+              <ImagePlus className="w-4 h-4" /> Can't find the UTR? Send a screenshot
+            </Button>
+          </>
+        )}
         {error && <p role="alert" className="text-xs font-medium text-rose-600">{error}</p>}
       </div>
     </div>

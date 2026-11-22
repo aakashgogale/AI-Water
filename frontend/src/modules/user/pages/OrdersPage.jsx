@@ -48,8 +48,20 @@ const REFUND_STATE = {
   processing: 'is being refunded',
   on_its_way: 'is on its way back to your account (usually 5-7 working days)',
   due: 'will be returned to you by the staff',
+  held: 'arrived after your order closed. The restaurant will refund it or serve your order; ask the staff',
   refunded: 'has been refunded',
 };
+
+/** Paid online after the order had expired or was cancelled: where that money stands. */
+function LatePaymentNotice({ order }) {
+  const refund = order.refund;
+  if (!refund) return null;
+  return (
+    <p className="rounded-xl bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+      Your payment of {money(refund.amount)} {REFUND_STATE[refund.state] || REFUND_STATE.processing}.
+    </p>
+  );
+}
 
 /** The kitchen couldn't make some dishes: what came off, and where the money for them stands. */
 function UnavailableNotice({ order }) {
@@ -324,7 +336,11 @@ export function OrdersPage() {
                       ))}
                     </div>
 
-                    {(ord.unavailableItems || []).length > 0 && <UnavailableNotice order={ord} />}
+                    {(ord.unavailableItems || []).length > 0 ? (
+                      <UnavailableNotice order={ord} />
+                    ) : (
+                      ['expired', 'cancelled'].includes(ord.orderStatus) && <LatePaymentNotice order={ord} />
+                    )}
 
                     <div className="border-t border-zinc-100 pt-2 flex items-center justify-between text-xs">
                       <span className="font-bold text-zinc-900">Total</span>

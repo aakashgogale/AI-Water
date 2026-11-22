@@ -109,12 +109,14 @@ async def _plan_refund(db, order: Dict[str, Any], amount: int) -> Optional[Dict[
     return refund
 
 
-async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: Dict[str, Any]) -> Dict[str, Any]:
+async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: Dict[str, Any],
+                      reason: str = "dish not available") -> Dict[str, Any]:
     """Asks Razorpay for an online refund and records what it said. Never raises: a refusal is kept as failed."""
     from app.modules.billing.razorpay import BillingProviderError
-    from app.modules.money.cafe_gateway import cafe_provider
+    from app.modules.money.cafe_gateway import saved_provider
 
-    provider = cafe_provider(cafe)
+    # The saved keys, even with online payments switched off: money already taken must still be able to go back.
+    provider = saved_provider(cafe)
     update: Dict[str, Any]
     if provider is None:
         update = {"status": "failed", "error": "The restaurant's Razorpay account is not connected any more."}
@@ -122,7 +124,7 @@ async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: D
         try:
             result = await provider.refund_payment(
                 refund["gateway_payment_id"], int(refund["amount_paise"]),
-                notes={"order_id": str(order["_id"]), "order_no": order.get("order_no") or "", "reason": "dish not available"},
+                notes={"order_id": str(order["_id"]), "order_no": order.get("order_no") or "", "reason": reason},
                 receipt=f"{order.get('order_no') or order['_id']}-{refund['refund_id']}",
             )
             update = {"status": "processed" if result.get("status") == "processed" else "pending",
@@ -140,6 +142,62 @@ async def send_refund(db, cafe: Dict[str, Any], order: Dict[str, Any], refund: D
         {"$set": {f"refunds.$.{k}": v for k, v in update.items()}},
     )
     return {**refund, **update}
+
+
+async def refund_late_payment(db, cafe: Dict[str, Any], order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """
+    An online payment landed after the order was expired or cancelled (the guest was still in their UPI app).
+    With the restaurant's "refund late payments automatically" on (the default), all of it goes back to the guest
+    through Razorpay without anyone having to act; if Razorpay refuses, the refund stays "failed" for staff to
+    retry. With it off, the refund is "held": staff send it from the order (Refund now), or the owner keeps the
+    money (Keep payment) because the guest is being served after all.
+    """
+    from app.modules.money.cafe_gateway import auto_refund_late
+
+    if any(r.get("reason") == "paid_after_close" for r in order.get("refunds") or []):
+        return None  # already refunding this one
+    paid = sum(int(p.get("amount_paise") or 0) for p in order.get("payments") or [] if p.get("gateway_payment_id"))
+    refund = await _plan_refund(db, order, paid or int(order.get("total_paise") or 0))
+    if not refund:
+        return None
+    refund["reason"] = "paid_after_close"
+    hold = not auto_refund_late(cafe)
+    if hold and refund.get("gateway_payment_id"):
+        refund.update(status="held", note="Paid after the order closed. Refund it, or keep it if you serve the guest.")
+    claimed = await db.orders.update_one(
+        {"_id": order["_id"], "refunds.reason": {"$ne": "paid_after_close"}},
+        {"$push": {"refunds": refund}},
+    )
+    if not claimed.modified_count:
+        return None
+    if refund.get("gateway_payment_id") and refund["status"] != "held":
+        refund = await send_refund(db, cafe, order, refund, reason=f"paid after order was {order.get('order_status')}")
+    return refund
+
+
+async def keep_late_payment(db, cafe: Dict[str, Any], order_id: str, refund_id: str, actor: Dict[str, str]) -> Dict[str, Any]:
+    """
+    The owner keeps a late payment instead of refunding it (the guest is being served after all). Only for a
+    late-payment refund that hasn't moved any money yet: held, or refused by Razorpay.
+    """
+    cafe_id = str(cafe["_id"])
+    order = await db.orders.find_one({"_id": ObjectId(order_id), "cafe_id": cafe_id}) if ObjectId.is_valid(order_id) else None
+    refund = next((r for r in (order or {}).get("refunds") or [] if r.get("refund_id") == refund_id), None)
+    if not order or not refund:
+        raise OrderChangeError(404, "Refund not found")
+    if refund.get("reason") != "paid_after_close":
+        raise OrderChangeError(409, "Only a payment made after the order closed can be kept.")
+    now = datetime.now(timezone.utc)
+    # Compare-and-set on the refund's status, so a "Refund now" racing this can't both send money and keep it.
+    kept = await db.orders.update_one(
+        {"_id": order["_id"], "refunds": {"$elemMatch": {"refund_id": refund_id, "status": {"$in": ["held", "failed"]}}}},
+        {"$set": {"refunds.$.status": "kept", "refunds.$.done_by": actor.get("name"), "refunds.$.updated_at": now},
+         "$push": {"status_history": {"status": "payment:kept", "actor_type": "staff", "actor_id": actor.get("id"), "timestamp": now,
+                                      "notes": f"Kept the {rupees(int(refund['amount_paise']))} paid after the order closed"}}},
+    )
+    if not kept.modified_count:
+        raise OrderChangeError(409, "This refund is already on its way or done.")
+    return await db.orders.find_one({"_id": order["_id"]})
 
 
 async def _switch_off(db, cafe_id: str, item_ids: List[str], until: str) -> int:
@@ -286,8 +344,20 @@ async def finish_refund(db, cafe: Dict[str, Any], order_id: str, refund_id: str,
     if refund.get("status") in ("processed", "pending", "done"):
         raise OrderChangeError(409, "This refund is already on its way or done.")
     now = datetime.now(timezone.utc)
-    if refund.get("gateway_payment_id") and refund.get("status") in ("failed", "processing"):
-        refund = await send_refund(db, cafe, order, refund)  # retry through Razorpay
+    if refund.get("status") == "kept":
+        raise OrderChangeError(409, "The owner kept this payment; there is nothing to refund.")
+    if refund.get("gateway_payment_id") and refund.get("status") in ("held", "failed"):
+        # Claim it first (held/failed -> processing), so two taps or two staff can't send the refund twice.
+        claimed = await db.orders.update_one(
+            {"_id": order["_id"], "refunds": {"$elemMatch": {"refund_id": refund_id, "status": refund["status"]}}},
+            {"$set": {"refunds.$.status": "processing", "refunds.$.updated_at": now}},
+        )
+        if not claimed.modified_count:
+            raise OrderChangeError(409, "This refund is already on its way or done.")
+        reason = "paid after order closed" if refund.get("reason") == "paid_after_close" else "dish not available"
+        refund = await send_refund(db, cafe, order, {**refund, "status": "processing"}, reason=reason)
+    elif refund.get("gateway_payment_id") and refund.get("status") == "processing":
+        refund = await send_refund(db, cafe, order, refund)  # stuck mid-send: retry through Razorpay
     else:
         await db.orders.update_one(
             {"_id": order["_id"], "refunds.refund_id": refund_id},
@@ -300,12 +370,12 @@ async def finish_refund(db, cafe: Dict[str, Any], order_id: str, refund_id: str,
 
 def refund_summary(order: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """For the guest: how much is coming back and where it stands (the least settled refund decides)."""
-    refunds = order.get("refunds") or []
+    refunds = [r for r in order.get("refunds") or [] if r.get("status") != "kept"]  # kept: nothing is coming back
     if not refunds:
         return None
-    rank = {"failed": 0, "processing": 1, "due": 1, "pending": 2, "processed": 3, "done": 3}
+    rank = {"failed": 0, "held": 0, "processing": 1, "due": 1, "pending": 2, "processed": 3, "done": 3}
     worst = min(refunds, key=lambda r: rank.get(r.get("status"), 1))
-    state = {"failed": "processing", "processing": "processing", "due": "due", "pending": "on_its_way",
+    state = {"held": "held", "failed": "processing", "processing": "processing", "due": "due", "pending": "on_its_way",
              "processed": "refunded", "done": "refunded"}.get(worst.get("status"), "processing")
     return {"amount": round(sum(int(r.get("amount_paise") or 0) for r in refunds) / 100, 2),
             "method": worst.get("method"), "state": state}

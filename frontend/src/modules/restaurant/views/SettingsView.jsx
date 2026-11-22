@@ -5,7 +5,8 @@ import { usePanelAuth } from "../api/client";
 import { useCafe, usePaymentGateway, useUpdateCafe } from "../api/hooks";
 import { OnlinePaymentsSection } from "../components/OnlinePaymentsSection";
 import { CUISINE_GROUPS, OTHER_CUISINE, isListedCuisine } from "@/shared/constants/cuisines";
-import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
+import { Button, Callout, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
+import { MERCHANT_UPI_SOURCES, looksPersonalUpi } from "@/shared/lib/upi";
 import { ImageInput } from "./StorefrontDesignerView";
 import { UpgradeAction, usePlan } from "../components/PlanGate";
 
@@ -349,14 +350,25 @@ function SettingsForm({ cafe }) {
                 required={form.payment_mode === "pay_now" && !onlineActive}
                 value={form.upi_id}
                 onChange={(e) => set("upi_id", e.target.value)}
-                placeholder="yourcafe@okhdfcbank"
-                error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example yourcafe@okhdfcbank.") : undefined}
+                placeholder="Q123456789@ybl"
+                error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example Q123456789@ybl.") : undefined}
                 hint={
                   upiEmpty && form.payment_mode === "pay_now" && !onlineActive
                     ? "Pay first needs online payment or a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
                     : "Payments go directly to this account."
                 }
               />
+              {upiValid && !upiEmpty && looksPersonalUpi(form.upi_id) ? (
+                <Callout tone="red" title="This looks like a personal UPI ID" className="mt-3">
+                  UPI apps refuse payment links to personal UPI IDs, so guests won't be able to pay with it. Use a merchant UPI ID
+                  instead. You can get one free from {MERCHANT_UPI_SOURCES}.
+                </Callout>
+              ) : (
+                <Callout tone="amber" title="Only merchant UPI IDs are supported" className="mt-3">
+                  The payment link works only with a business (merchant) UPI ID. UPI apps refuse links to personal UPI IDs after the
+                  guest enters their PIN. Get a merchant UPI ID free from {MERCHANT_UPI_SOURCES}: it's printed under the QR they give you.
+                </Callout>
+              )}
             </FormSection>
             {form.payment_mode === "pay_now" && (
               <FormSection title="Unpaid orders" description="Orders with no payment submitted are cancelled after this time.">

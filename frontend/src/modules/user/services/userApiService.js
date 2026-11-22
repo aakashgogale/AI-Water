@@ -223,7 +223,9 @@ async function request(path, { method = 'GET', body, query, session = false, sig
   Object.entries(query ?? {}).forEach(([k, v]) => v != null && v !== '' && url.searchParams.set(k, String(v)));
 
   const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // A FormData body (file upload) sets its own multipart Content-Type; everything else is JSON.
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (raw) headers.Accept = 'text/event-stream';
   // session: true = needs the table session; 'optional' = sent when there is one.
   const live = session ? getTableSession() : null;
@@ -238,7 +240,7 @@ async function request(path, { method = 'GET', body, query, session = false, sig
     res = await fetch(url.toString(), {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       signal,
     });
   } catch (err) {
@@ -961,6 +963,17 @@ export const userApiService = {
       method: 'POST',
       body: { token: order.trackingToken, utr },
     });
+    writeHistory(readHistory().map((o) => (o.id === order.id ? applyTracking(o, live) : o)));
+    return this.getOrderHistory();
+  },
+
+  /** Proof of a direct UPI payment as a screenshot (optionally with the UTR); staff open it to verify. */
+  async submitPaymentScreenshot(order, file, utr) {
+    const form = new FormData();
+    form.append('token', order.trackingToken);
+    if (utr) form.append('utr', utr);
+    form.append('file', file, file.name || 'payment.jpg');
+    const live = await request(`/v1/public/orders/${order.id}/payment-screenshot`, { method: 'POST', body: form });
     writeHistory(readHistory().map((o) => (o.id === order.id ? applyTracking(o, live) : o)));
     return this.getOrderHistory();
   },

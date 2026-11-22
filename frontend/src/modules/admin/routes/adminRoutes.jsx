@@ -28,6 +28,7 @@ import { AdminAiWaiterView } from '../views/AdminAiWaiterView';
 import { AdminCustomersView } from '../views/AdminCustomersView';
 import { AdminSettingsView } from '../views/AdminSettingsView';
 import { AdminAuditLogsView } from '../views/AdminAuditLogsView';
+import { AdminUpiLabView } from '../views/AdminUpiLabView';
 import { AdminLoginView } from '@/modules/restaurant/views/AuthViews';
 
 function AdminPanelLayout() {
@@ -82,6 +83,7 @@ export const adminRoutes = (
     <Route path="settings" element={<AdminSettingsView />} />
     <Route path="audit-logs" element={<AdminAuditLogsView />} />
     <Route path="health" element={<AdminHealthView />} />
+    <Route path="upi-lab" element={<AdminUpiLabView />} />
 
     {/* Access & Security */}
     <Route path="admins" element={<AdminAdminsView />} />
