@@ -61,7 +61,7 @@ export function UserHeader({
           <ChevronLeft className="w-6 h-6 stroke-[2]" />
         </button>
 
-        <h1 className="text-base font-bold text-zinc-900 tracking-tight">
+        <h1 className="text-base font-bold text-zinc-900 tracking-tight truncate mx-2 min-w-0 text-center">
           {brandName}
         </h1>
 
@@ -108,7 +108,7 @@ export function UserHeader({
           <ChevronLeft className="w-6 h-6 stroke-[2]" />
         </button>
 
-        <h1 className="text-base font-bold text-zinc-900 tracking-tight">
+        <h1 className="text-base font-bold text-zinc-900 tracking-tight truncate mx-2 min-w-0 text-center">
           {title || 'Menu'}
         </h1>
 

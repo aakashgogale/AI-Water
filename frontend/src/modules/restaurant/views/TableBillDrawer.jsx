@@ -100,16 +100,16 @@ export function TableBillDrawer({ number, onClose }) {
       footer={
         paidUp ? (
           <>
-            <PrintTableBillButton number={number} className="mr-auto" />
-            <Button onClick={onClose}>Close</Button>
-            <Button variant="primary" loading={clear.isPending} disabled={bill.not_served > 0} onClick={() => clear.mutate(number, { onSuccess: onClose })}>
+            <PrintTableBillButton number={number} className="w-full sm:w-auto sm:mr-auto" />
+            <Button onClick={onClose} className="flex-1 sm:flex-initial">Close</Button>
+            <Button variant="primary" loading={clear.isPending} disabled={bill.not_served > 0} onClick={() => clear.mutate(number, { onSuccess: onClose })} className="flex-1 sm:flex-initial">
               <CheckCircle2 /> Guests left · free the table
             </Button>
           </>
         ) : due > 0 ? (
           <>
             <PrintTableBillButton number={number} />
-            <span className={cn('mr-auto text-[13px]', problem ? 'text-tone-amber-fg' : 'text-text-muted')}>{problem || 'Adds up to the bill'}</span>
+            <span className={cn('order-first w-full text-xs sm:order-none sm:w-auto sm:mr-auto sm:text-[13px]', problem ? 'text-tone-amber-fg' : 'text-text-muted')}>{problem || 'Adds up to the bill'}</span>
             <WhatsAppBillButton tableNumber={number} size="md" />
             <Button variant="primary" loading={settle.isPending} disabled={Boolean(problem) || bill?.waiting_verification?.length > 0} onClick={record}>
               Record {formatCurrency(sum)}

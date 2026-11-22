@@ -533,7 +533,7 @@ export function AdminJoiningRequestsView() {
       {/* COMPREHENSIVE DOSSIER MODAL ("VIEW FULL RESTAURANT DETAILS") */}
       {inspectCafe && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-6 sm:p-7 w-full max-w-2xl shadow-2xl animate-in zoom-in-95 duration-150 my-8 space-y-5">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-3xl p-4 sm:p-7 w-full max-w-2xl shadow-2xl animate-in zoom-in-95 duration-150 my-auto max-h-[90vh] overflow-y-auto space-y-5">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-4 border-b border-zinc-100 dark:border-zinc-800">
               <div className="flex items-center gap-3.5">

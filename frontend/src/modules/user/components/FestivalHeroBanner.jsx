@@ -198,7 +198,7 @@ export function FestivalHeroBanner({
   // Light frosted chips read on any banner picture as well as on the dark accent header.
   const chip = 'h-9 bg-white/90 backdrop-blur-md text-zinc-900 border border-white/60 shadow-[0_4px_14px_-4px_rgba(0,0,0,0.3)]';
   const controls = (
-    <div className="absolute top-0 left-0 right-0 p-4 sm:p-5 flex items-center justify-between gap-2 z-20">
+    <div className="absolute top-0 left-0 right-0 p-3 xs:p-4 sm:p-5 flex items-center justify-between gap-2 z-20">
       <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"
@@ -210,13 +210,13 @@ export function FestivalHeroBanner({
         </button>
 
         {session.tableNumber && (
-          <div className={`${chip} min-w-0 rounded-full pl-1.5 pr-3 flex items-center gap-2`}>
+          <div className={`${chip} min-w-0 rounded-full pl-1.5 pr-2.5 xs:pr-3 flex items-center gap-1.5 xs:gap-2`}>
             <span className="w-6 h-6 shrink-0 rounded-full bg-diner text-diner-fg flex items-center justify-center">
               <MapPin className="w-3.5 h-3.5 stroke-[2.5]" />
             </span>
             <span className="text-xs font-extrabold tracking-tight whitespace-nowrap">Table {session.tableNumber}</span>
-            <span className="w-1 h-1 shrink-0 rounded-full bg-zinc-300" aria-hidden="true" />
-            <span className="text-[11px] font-semibold text-zinc-500 whitespace-nowrap">Dine-in</span>
+            <span className="hidden xs:inline-block w-1 h-1 shrink-0 rounded-full bg-zinc-300" aria-hidden="true" />
+            <span className="hidden xs:inline-block text-[11px] font-semibold text-zinc-500 whitespace-nowrap">Dine-in</span>
           </div>
         )}
       </div>

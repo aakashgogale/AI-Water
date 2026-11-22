@@ -377,7 +377,7 @@ export function CartPage() {
 
   return (
     <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
-      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col justify-between p-5 sm:p-7 pb-28">
+      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col justify-between p-3.5 xs:p-4 sm:p-7 pb-28">
         <div>
           {/* Top Bar: Back, "Your Cart", Trash Icon (host-only in group mode) */}
           <UserHeader

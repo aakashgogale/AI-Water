@@ -36,10 +36,10 @@ export function BillPage() {
   const paid = bill && ['paid', 'verified'].includes(bill.payment_status);
 
   return (
-    <div className="min-h-dvh bg-zinc-100 px-4 py-8 flex justify-center items-start">
+    <div className="min-h-dvh bg-zinc-100 px-3 sm:px-4 py-6 sm:py-8 flex justify-center items-start">
       <div className="w-full max-w-sm">
         {state.status === 'loading' && (
-          <div className="space-y-3 rounded-3xl bg-white p-6 shadow-sm" aria-busy="true">
+          <div className="space-y-3 rounded-3xl bg-white p-4 sm:p-6 shadow-sm" aria-busy="true">
             <div className="mx-auto h-4 w-32 animate-pulse rounded bg-zinc-100" />
             <div className="h-24 animate-pulse rounded-xl bg-zinc-100" />
             <div className="h-10 animate-pulse rounded-xl bg-zinc-100" />
@@ -47,7 +47,7 @@ export function BillPage() {
         )}
 
         {state.status === 'invalid' && (
-          <div className="rounded-3xl bg-white p-6 text-center shadow-sm">
+          <div className="rounded-3xl bg-white p-4 sm:p-6 text-center shadow-sm">
             <AlertCircle className="mx-auto h-8 w-8 text-zinc-400" />
             <h1 className="mt-3 text-base font-bold text-zinc-900">This bill link isn&apos;t valid</h1>
             <p className="mt-1 text-sm text-zinc-500">Ask the restaurant to send the bill again.</p>
@@ -56,7 +56,7 @@ export function BillPage() {
 
         {bill && (
           <article className="overflow-hidden rounded-3xl bg-white shadow-sm">
-            <header className="border-b border-dashed border-zinc-200 px-6 pb-4 pt-6 text-center">
+            <header className="border-b border-dashed border-zinc-200 px-4 sm:px-6 pb-4 pt-6 text-center">
               {bill.logo_url && (
                 <img
                   src={assetUrl(bill.logo_url)}
@@ -80,7 +80,7 @@ export function BillPage() {
               </span>
             </header>
 
-            <div className="space-y-2 px-6 py-4 text-sm">
+            <div className="space-y-2 px-4 sm:px-6 py-4 text-sm">
               {bill.items.map((item, idx) => (
                 <div key={`${item.name}-${idx}`} className="flex justify-between gap-3 text-zinc-700">
                   <span className="min-w-0">
@@ -91,7 +91,7 @@ export function BillPage() {
               ))}
             </div>
 
-            <div className="space-y-1.5 border-t border-dashed border-zinc-200 px-6 py-4 text-sm text-zinc-600">
+            <div className="space-y-1.5 border-t border-dashed border-zinc-200 px-4 sm:px-6 py-4 text-sm text-zinc-600">
               <div className="flex justify-between"><span>Subtotal</span><span className="tabular-nums">{money(bill.subtotal)}</span></div>
               {bill.discount > 0 && <div className="flex justify-between"><span>Discount</span><span className="tabular-nums">-{money(bill.discount)}</span></div>}
               {bill.tax > 0 && <div className="flex justify-between"><span>Taxes &amp; charges</span><span className="tabular-nums">{money(bill.tax)}</span></div>}
@@ -100,7 +100,7 @@ export function BillPage() {
               </div>
             </div>
 
-            <div className="space-y-2 px-6 pb-6">
+            <div className="space-y-2 px-4 sm:px-6 pb-6">
               <Button
                 variant="primary"
                 size="full"

@@ -12,7 +12,6 @@ venv/
 backend/uploads/
 
 
-config.bat
 tools/out/*
 !tools/out/.gitkeep
 
@@ -21,3 +20,5 @@ backend/.env
 frontend/.env.local
 
 # Secrets: never commit an environment file anywhere in the project
+.env
+.env.local

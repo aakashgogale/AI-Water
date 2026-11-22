@@ -84,7 +84,7 @@ export function BarChart({ data, compact = false, reference = null, labelEvery, 
           ))}
         </div>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 overflow-hidden">
           <div className={cn("relative", height)} onMouseLeave={() => setHover(null)}>
             {ticks.map((t) => (
               <div key={t} className="absolute inset-x-0 border-t border-dashed border-border" style={{ bottom: `${t * 100}%` }} />

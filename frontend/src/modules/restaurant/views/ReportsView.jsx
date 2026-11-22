@@ -97,7 +97,7 @@ export function ReportsView() {
               setPreset("custom");
               setRange([e.target.value, range[1]]);
             }}
-            className="h-8 w-[150px] text-[13px]"
+            className="h-8 w-32 xs:w-[150px] text-[13px]"
           />
           <span className="text-[13px] text-text-subtle">to</span>
           <Input
@@ -109,7 +109,7 @@ export function ReportsView() {
               setPreset("custom");
               setRange([range[0], e.target.value]);
             }}
-            className="h-8 w-[150px] text-[13px]"
+            className="h-8 w-32 xs:w-[150px] text-[13px]"
           />
         </div>
       </div>

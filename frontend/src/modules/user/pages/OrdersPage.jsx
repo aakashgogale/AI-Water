@@ -226,7 +226,7 @@ export function OrdersPage() {
 
   return (
     <div className="min-h-dvh bg-zinc-100 sm:bg-zinc-200/60 flex justify-center items-start transition-colors">
-      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col p-5 sm:p-7 pb-24 relative overflow-hidden">
+      <div className="w-full max-w-md bg-white min-h-dvh sm:border-x sm:border-zinc-200/80 sm:shadow-xl flex flex-col p-3.5 xs:p-4 sm:p-7 pb-24 relative overflow-hidden">
         {/* Header */}
         <header className="flex items-center justify-between py-2 border-b border-zinc-100 mb-4">
           <div className="flex items-center gap-2">
