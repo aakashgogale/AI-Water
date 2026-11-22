@@ -10,7 +10,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-const val APP_VERSION = "1.0.2"
+const val APP_VERSION = "1.0.3"
+
+/** Printers print in parallel (one thread each): read-modify-write of the printed list is serialised. */
+private val printedLock = Any()
 
 class UnpairedException : Exception("This tablet was removed in the panel. Connect it again.")
 class ApiException(message: String) : Exception(message)
@@ -33,13 +36,13 @@ class Prefs(context: Context) {
     fun clear() = sp.edit().remove("token").remove("agent_id").apply()
 
     /** Job IDs already printed (so a retried job is confirmed, not printed twice). */
-    fun printed(): MutableMap<String, Long> {
+    fun printed(): MutableMap<String, Long> = synchronized(printedLock) {
         val raw = sp.getString("printed", "{}") ?: "{}"
         val obj = JSONObject(raw)
-        return obj.keys().asSequence().associateWith { obj.getLong(it) }.toMutableMap()
+        obj.keys().asSequence().associateWith { obj.getLong(it) }.toMutableMap()
     }
 
-    fun markPrinted(id: String) {
+    fun markPrinted(id: String) = synchronized(printedLock) {
         val map = printed()
         map[id] = System.currentTimeMillis()
         val cutoff = System.currentTimeMillis() - 48L * 3600 * 1000

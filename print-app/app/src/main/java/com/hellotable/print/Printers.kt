@@ -18,6 +18,8 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Serial Port Profile: what almost every Bluetooth receipt printer speaks. */
 private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -28,8 +30,12 @@ private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34
  */
 private const val BT_CONNECT_TIMEOUT_MS = 10_000L
 
-/** An open Bluetooth link is kept this long after a print, so the next KOT skips the 1-3 s connect. */
-private const val BT_IDLE_MS = 30_000L
+/**
+ * An open Bluetooth link is kept this long after a print, so the next KOT skips the connect: 1-3 s normally,
+ * and up to 20 s when the printer has dozed off. 30 s (1.0.2) dropped the link between almost every pair of
+ * KOTs in a normal service; 5 minutes keeps it through a busy period and still frees the printer in a lull.
+ */
+private const val BT_IDLE_MS = 5 * 60_000L
 
 /**
  * All tries for one KOT finish within this time, so the failure reaches the server well before it
@@ -45,9 +51,9 @@ class PrinterUnreachable(message: String) : IllegalStateException(message)
 
 object Printers {
     private const val TAG = "HelloTablePrint"
-    private val locks = mutableMapOf<String, Any>()
+    private val locks = mutableMapOf<String, ReentrantLock>()
 
-    private fun lockFor(key: String) = synchronized(locks) { locks.getOrPut(key) { Any() } }
+    private fun lockFor(key: String) = synchronized(locks) { locks.getOrPut(key) { ReentrantLock() } }
 
     /** Sends raw ESC/POS bytes to the printer described by the backend's transport object. */
     fun send(context: Context, transport: JSONObject, data: ByteArray) {
@@ -56,11 +62,11 @@ object Printers {
             "tcp" -> {
                 val host = transport.optString("address")
                 val port = transport.optInt("port", 9100).takeIf { it > 0 } ?: 9100
-                synchronized(lockFor("tcp:$host:$port")) { retryOnce(deadline) { sendTcp(host, port, data) } }
+                lockFor("tcp:$host:$port").withLock { retryOnce(deadline) { sendTcp(host, port, data) } }
             }
             "bluetooth", "com" -> {
                 val mac = transport.optString("address").uppercase()
-                synchronized(lockFor("bt:$mac")) { retryOnce(deadline) { sendBluetooth(context, mac, data, deadline) } }
+                lockFor("bt:$mac").withLock { retryOnce(deadline) { sendBluetooth(context, mac, data, deadline) } }
             }
             else -> throw IllegalStateException("A tablet can't print over \"$type\". Use Wi-Fi/LAN or Bluetooth.")
         }
@@ -227,11 +233,23 @@ object Printers {
         Thread { runCatching { Thread.sleep(500); link.socket.close() } }.start()
     }
 
-    /** Closes links nobody has printed on for a while, so the printer stays free for other devices. */
+    /**
+     * Closes links nobody has printed on for a while, so the printer stays free for other devices.
+     * Runs on the main loop: a printer busy printing (or retrying, up to 25 s) is skipped, never waited for,
+     * so it can't hold up fetching KOTs for the other printers.
+     */
     fun closeIdle() {
         val now = System.currentTimeMillis()
         val idle = synchronized(links) { links.filterValues { now - it.lastUsed >= BT_IDLE_MS }.keys.toList() }
-        idle.forEach { mac -> synchronized(lockFor("bt:$mac")) { if (synchronized(links) { links[mac] }?.let { now - it.lastUsed >= BT_IDLE_MS } == true) drop(mac) } }
+        idle.forEach { mac ->
+            val lock = lockFor("bt:$mac")
+            if (!lock.tryLock()) return@forEach // printing right now: the link is in use, not idle
+            try {
+                if (synchronized(links) { links[mac] }?.let { now - it.lastUsed >= BT_IDLE_MS } == true) drop(mac)
+            } finally {
+                lock.unlock()
+            }
+        }
     }
 
     fun dropAll() = synchronized(links) { links.keys.toList() }.forEach { drop(it) }
