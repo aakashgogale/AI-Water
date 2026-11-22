@@ -883,7 +883,9 @@ export function CartPage() {
               <CheckCircle2 className="w-6 h-6 stroke-[2.5]" />
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-bold text-zinc-900">Sent to the kitchen</p>
+              <p className="text-sm font-bold text-zinc-900">
+                {orderSuccess?.orderStatus === 'awaiting_payment' && awaitingPayment ? 'Order placed · pay to send it to the kitchen' : 'Sent to the kitchen'}
+              </p>
               <p className="text-xs text-zinc-500">
                 {orderSuccess?.orderId} · Table {orderSuccess?.tableNumber}
                 {orderSuccess?.discount > 0 && ` · saved ${money(orderSuccess.discount)}`}

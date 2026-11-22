@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle } from 'lucide-react';
 import { FestivalHeroBanner } from '../components/FestivalHeroBanner';
 import { CategoryIcons } from '../components/CategoryIcons';
-import { FoodCard } from '../components/FoodCard';
+import { FeatureCard, FeatureRail, FoodCard } from '../components/FoodCard';
 import { BottomNav } from '../components/BottomNav';
 import { CartBar } from '../components/CartBar';
 import { LiveOrderTracker } from '../components/LiveOrderTracker';
@@ -77,7 +77,7 @@ export function MenuHomePage() {
   const combos = visible
     .filter((item) => item.isCombo && !specialIds.has(item.id))
     .sort((a, b) => (b.combo?.savings || 0) - (a.combo?.savings || 0))
-    .slice(0, 4);
+    .slice(0, 10);
   const comboIds = new Set(combos.map((i) => i.id));
   const fromMenu = visible.filter((item) => !specialIds.has(item.id) && !comboIds.has(item.id)).slice(0, 8);
   // Your usuals: the dishes you hearted, then what you order most here (in Veg Mode, only veg ones).
@@ -191,22 +191,23 @@ export function MenuHomePage() {
               {specials.length > 0 && (
                 <section className="space-y-2.5">
                   {sectionHeader(hasTodaysSpecials ? "Today's Special" : 'Recommended', vegBadge)}
-                  <div className="space-y-2.5">
-                    {specials.slice(0, hasTodaysSpecials ? 6 : 4).map((item) => (
-                      <FoodCard key={item.id} item={item} />
+                  {/* Side by side: every special fits in one swipeable row instead of a long list. */}
+                  <FeatureRail label={hasTodaysSpecials ? "Today's special" : 'Recommended'}>
+                    {specials.slice(0, 12).map((item) => (
+                      <FeatureCard key={item.id} item={item} hideSpecialBadge={hasTodaysSpecials} />
                     ))}
-                  </div>
+                  </FeatureRail>
                 </section>
               )}
 
               {combos.length > 0 && (
                 <section className="space-y-2.5" aria-label="Combos">
                   {sectionHeader('Combos & meal deals', specials.length === 0 ? vegBadge : null)}
-                  <div className="space-y-2.5">
+                  <FeatureRail label="Combos and meal deals">
                     {combos.map((item) => (
-                      <FoodCard key={item.id} item={item} />
+                      <FeatureCard key={item.id} item={item} />
                     ))}
-                  </div>
+                  </FeatureRail>
                 </section>
               )}
 

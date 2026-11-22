@@ -580,7 +580,11 @@ async def create_public_table_order(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This restaurant takes payment before preparing your order. Please pay by UPI.",
         )
-    initial_status = "awaiting_payment" if pay_first else "new"
+    # A diner who chose to pay now (online, or UPI to the restaurant's own ID) is held for that payment even when the
+    # restaurant lets guests pay after the meal: the kitchen only sees it once paid. Cash and card go straight through.
+    pays_now = (method == "online") or (method == "manual_upi" and bool(cafe_upi_id(cafe)))
+    hold_for_payment = pay_first or pays_now
+    initial_status = "awaiting_payment" if hold_for_payment else "new"
     try:
         utr = normalize_utr(data.utr)
     except ValueError as e:
@@ -699,7 +703,7 @@ async def create_public_table_order(
             "actor_name": guest,
             "timestamp": now,
             "notes": f"Ordered from the table QR · pays by {METHOD_LABELS.get(method, method)}"
-                     + (" · kitchen starts once paid" if pay_first else ""),
+                     + (" · kitchen starts once paid" if hold_for_payment else ""),
         }],
         "created_at": now,
         "updated_at": now,

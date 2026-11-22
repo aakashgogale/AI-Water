@@ -363,16 +363,32 @@ const UPI_APPS = {
   any: () => 'upi://pay',
 };
 
-/** Link that opens a UPI app to pay this order: payee, amount and the order number (or `upiNote`) as the note. */
+/** Name and note as UPI apps accept them: letters, digits, spaces and a few safe marks, kept short. */
+function upiText(value, max) {
+  return String(value || '')
+    .normalize('NFKD')
+    .replace(/[^A-Za-z0-9 .\-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+}
+
+/**
+ * Link that opens a UPI app to pay this order: payee, amount and the order number (or `upiNote`) as the note.
+ * Written the way the NPCI spec and printed UPI QRs write it: the UPI ID goes in as-is (`pa=name@bank`).
+ * Percent-encoding its "@" as %40 made several UPI apps reject the payment as an invalid UPI ID.
+ */
 export function upiPayLink(app, order) {
-  const params = {
-    pa: order.upi.payee,
-    pn: order.upi.name,
-    am: Number(order.totalAmount || 0).toFixed(2),
-    cu: 'INR',
-    tn: order.upiNote || `Order ${order.orderId}`,
-  };
-  const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  const payee = String(order.upi.payee || '').trim().toLowerCase();
+  const amount = Number(order.totalAmount || 0);
+  const params = [
+    ['pa', payee.replace(/[^a-z0-9.\-_@]/g, '')],
+    ['pn', encodeURIComponent(upiText(order.upi.name, 50) || 'Restaurant')],
+    ...(amount > 0 ? [['am', amount.toFixed(2)]] : []),
+    ['cu', 'INR'],
+    ['tn', encodeURIComponent(upiText(order.upiNote || `Order ${order.orderId}`, 50))],
+  ];
+  const query = params.map(([k, v]) => `${k}=${v}`).join('&');
   return `${(UPI_APPS[app] || UPI_APPS.any)()}?${query}`;
 }
 
