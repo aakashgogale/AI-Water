@@ -46,7 +46,7 @@ from app.modules.orders.service import (
     normalize_utr,
 )
 from app.modules.realtime.event_bus import EventBus
-from app.modules.cafes.upi import cafe_upi_id, upi_details
+from app.modules.cafes.upi import takes_upi, upi_details
 from app.ratelimit import public_write_rate_limit
 from app.modules.menu.stock import StockError, give_back, reserve_stock
 from app.modules.admin.analytics import prep_minutes
@@ -239,7 +239,7 @@ def public_order_payload(
         payload["feedback"] = feedback_block(order, cafe)
     # Who to pay, for a UPI order still waiting for payment: the diner's UPI app opens with this payee.
     if (
-        cafe and cafe_upi_id(cafe) and order.get("payment_method") == "manual_upi"
+        cafe and takes_upi(cafe) and order.get("payment_method") == "manual_upi"
         and order.get("payment_status") in ("unpaid", "rejected")
     ):
         payload["upi"] = upi_details(cafe, cafe_name)
@@ -604,7 +604,7 @@ async def create_public_table_order(
         )
     # A diner who chose to pay now (online, or UPI to the restaurant's own ID) is held for that payment even when the
     # restaurant lets guests pay after the meal: the kitchen only sees it once paid. Cash and card go straight through.
-    pays_now = (method == "online") or (method == "manual_upi" and bool(cafe_upi_id(cafe)))
+    pays_now = (method == "online") or (method == "manual_upi" and takes_upi(cafe))
     hold_for_payment = pay_first or pays_now
     initial_status = "awaiting_payment" if hold_for_payment else "new"
     try:

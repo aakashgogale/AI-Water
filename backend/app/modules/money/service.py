@@ -14,7 +14,7 @@ what was actually paid. (The fields for a platform commission split are kept for
 from typing import Any, Dict, List, Optional
 from bson import ObjectId
 from app.logging import logger
-from app.modules.cafes.upi import cafe_upi_id
+from app.modules.cafes.upi import takes_upi
 from app.modules.billing.razorpay import BillingProviderError, get_provider
 from app.modules.money.cafe_gateway import cafe_provider, gateway_connected
 from app.modules.platform.service import get_platform_settings
@@ -58,7 +58,7 @@ def pay_first_active(cafe: Dict[str, Any], platform: Dict[str, Any]) -> bool:
     """
     if (cafe.get("payment_mode") or "pay_now") != "pay_now":
         return False
-    return online_payments_ready(cafe, platform) or bool(cafe_upi_id(cafe))
+    return online_payments_ready(cafe, platform) or takes_upi(cafe)
 
 
 async def model_for(db, cafe: Dict[str, Any]) -> str:

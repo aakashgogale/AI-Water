@@ -12,6 +12,12 @@ class PaymentMode(str, Enum):
     PAY_AFTER = "pay_after"
 
 
+class UpiPayWith(str, Enum):
+    """How diners pay the restaurant's UPI: the one-tap payment link, or by scanning its QR code."""
+    LINK = "link"
+    QR = "qr"
+
+
 class UpsellLevel(str, Enum):
     OFF = "off"
     LIGHT = "light"
@@ -152,6 +158,9 @@ class CafeBase(BaseModel):
     # The QR code the restaurant's bank or UPI app gave it. Diners save it and scan it from their UPI app:
     # that works with personal UPI IDs too, which refuse the one-tap payment link.
     upi_qr_url: Optional[str] = None
+    # "link": one-tap payment link to the UPI ID (needs a merchant UPI ID). "qr": diners scan the uploaded QR
+    # instead, for restaurants with only a personal UPI ID. Falls back to "link" while no QR is uploaded.
+    upi_pay_with: UpiPayWith = UpiPayWith.LINK
     bank_name: Optional[str] = None
     account_number: Optional[str] = None
     ifsc_code: Optional[str] = None
@@ -203,6 +212,7 @@ class CafeUpdate(BaseModel):
     cuisine: Optional[str] = Field(default=None, max_length=120)
     upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
     upi_qr_url: Optional[str] = Field(default=None, max_length=500)
+    upi_pay_with: Optional[UpiPayWith] = None
     payment_mode: Optional[PaymentMode] = None
     upsell_level: Optional[UpsellLevel] = None
     combos_enabled: Optional[bool] = None
