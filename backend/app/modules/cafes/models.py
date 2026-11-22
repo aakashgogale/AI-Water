@@ -149,6 +149,9 @@ class CafeBase(BaseModel):
     fssai_no: Optional[str] = None
     gstin: Optional[str] = None
     upi_id: str = "cafe@upi"
+    # The QR code the restaurant's bank or UPI app gave it. Diners save it and scan it from their UPI app:
+    # that works with personal UPI IDs too, which refuse the one-tap payment link.
+    upi_qr_url: Optional[str] = None
     bank_name: Optional[str] = None
     account_number: Optional[str] = None
     ifsc_code: Optional[str] = None
@@ -190,7 +193,7 @@ def _image_url_or_none(value: Optional[str]) -> Optional[str]:
         return None
     if value.lower().startswith("https://") or value.startswith("/uploads/"):
         return value
-    raise ValueError("Upload the logo again (it must be an uploaded image).")
+    raise ValueError("Upload the image again (it must be an uploaded image).")
 
 
 class CafeUpdate(BaseModel):
@@ -199,6 +202,7 @@ class CafeUpdate(BaseModel):
     logo_url: Optional[str] = Field(default=None, max_length=500)
     cuisine: Optional[str] = Field(default=None, max_length=120)
     upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
+    upi_qr_url: Optional[str] = Field(default=None, max_length=500)
     payment_mode: Optional[PaymentMode] = None
     upsell_level: Optional[UpsellLevel] = None
     combos_enabled: Optional[bool] = None
@@ -221,6 +225,11 @@ class CafeUpdate(BaseModel):
     @field_validator("logo_url")
     @classmethod
     def _logo(cls, value: Optional[str]) -> Optional[str]:
+        return _image_url_or_none(value)
+
+    @field_validator("upi_qr_url")
+    @classmethod
+    def _upi_qr(cls, value: Optional[str]) -> Optional[str]:
         return _image_url_or_none(value)
 
 

@@ -294,7 +294,7 @@ async def open_bill_call(db, cafe_id: str, number: str) -> Optional[Dict[str, An
 
 async def guest_table_bill(db, cafe: Dict[str, Any], session) -> Dict[str, Any]:
     """The running bill for the guest's table visit: each round, what is paid, and what is left to pay."""
-    from app.modules.cafes.upi import cafe_upi_id
+    from app.modules.cafes.upi import cafe_upi_id, upi_details
     from app.modules.money.service import online_payments_ready
     from app.modules.platform.service import get_platform_settings
 
@@ -347,7 +347,7 @@ async def guest_table_bill(db, cafe: Dict[str, Any], session) -> Dict[str, Any]:
         "bill_acknowledged": bool(call and call.get("status") == "acknowledged"),
         # What the guest told staff (e.g. "paid by UPI, UTR ..."), so they are not asked to pay again meanwhile.
         "reported_payment": (call or {}).get("guest_payment"),
-        "upi": {"payee": upi, "name": cafe.get("name") or "Restaurant"} if upi and to_pay > 0 else None,
+        "upi": upi_details(cafe, cafe.get("name")) if upi and to_pay > 0 else None,
     }
 
 
