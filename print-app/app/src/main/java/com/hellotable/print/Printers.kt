@@ -56,7 +56,11 @@ object Printers {
     private fun lockFor(key: String) = synchronized(locks) { locks.getOrPut(key) { ReentrantLock() } }
 
     /** Sends raw ESC/POS bytes to the printer described by the backend's transport object. */
-    fun send(context: Context, transport: JSONObject, data: ByteArray) {
+    /**
+     * [shared]: the printer is also used by another POS (e.g. Petpooja) over Bluetooth. It accepts one link at a
+     * time, so the link is let go right after the ticket instead of being kept for the next one.
+     */
+    fun send(context: Context, transport: JSONObject, data: ByteArray, shared: Boolean = false) {
         val deadline = System.currentTimeMillis() + SEND_BUDGET_MS
         when (val type = transport.optString("type")) {
             "tcp" -> {
@@ -66,7 +70,7 @@ object Printers {
             }
             "bluetooth", "com" -> {
                 val mac = transport.optString("address").uppercase()
-                lockFor("bt:$mac").withLock { retryOnce(deadline) { sendBluetooth(context, mac, data, deadline) } }
+                lockFor("bt:$mac").withLock { retryOnce(deadline) { sendBluetooth(context, mac, data, deadline, shared) } }
             }
             else -> throw IllegalStateException("A tablet can't print over \"$type\". Use Wi-Fi/LAN or Bluetooth.")
         }
@@ -113,7 +117,7 @@ object Printers {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
     @SuppressLint("MissingPermission")
-    private fun sendBluetooth(context: Context, mac: String, data: ByteArray, deadline: Long) {
+    private fun sendBluetooth(context: Context, mac: String, data: ByteArray, deadline: Long, shared: Boolean) {
         val bt = adapter(context) ?: throw IllegalStateException("This tablet has no Bluetooth")
         if (!bt.isEnabled) {
             synchronized(links) { links.remove(mac) }?.let { runCatching { it.socket.close() } }
@@ -124,7 +128,8 @@ object Printers {
         // 1. Reuse the link from the last KOT if it's still up: no connect at all.
         val cached = synchronized(links) { links[mac] }
         if (cached != null) {
-            if (cached.socket.isConnected && System.currentTimeMillis() - cached.lastUsed < BT_IDLE_MS) {
+            // A shared printer never reuses a kept link (one may be left from before it was marked shared).
+            if (!shared && cached.socket.isConnected && System.currentTimeMillis() - cached.lastUsed < BT_IDLE_MS) {
                 try {
                     write(cached.socket, data)
                     cached.lastUsed = System.currentTimeMillis()
@@ -140,7 +145,7 @@ object Printers {
             Thread.sleep(800)
         }
 
-        // 2. Connect, print, and keep the link open for the next KOT.
+        // 2. Connect, print, and keep the link open for the next KOT (or let it go at once if the printer is shared).
         val socket = try {
             connect(context, bt, mac, deadline)
         } catch (e: SecurityException) {
@@ -152,7 +157,21 @@ object Printers {
             runCatching { socket.close() }
             throw IllegalStateException("Bluetooth printer $mac stopped mid-print: ${e.message}. Is it on and has paper?")
         }
-        synchronized(links) { links[mac] = BtLink(socket, System.currentTimeMillis()) }
+        if (shared) {
+            release(socket, data.size)
+        } else {
+            synchronized(links) { links[mac] = BtLink(socket, System.currentTimeMillis()) }
+        }
+    }
+
+    /**
+     * Closes a link once the printer has had time to receive the ticket: closing at once can cut off the end of
+     * it on some printers. Bluetooth serial moves roughly 10 KB a second, so the wait grows with the ticket.
+     * It happens before the printer's lock is released, so the other POS can connect as soon as we return.
+     */
+    private fun release(socket: BluetoothSocket, bytes: Int) {
+        runCatching { Thread.sleep((400L + bytes / 10).coerceAtMost(3_000L)) }
+        runCatching { socket.close() }
     }
 
     /**

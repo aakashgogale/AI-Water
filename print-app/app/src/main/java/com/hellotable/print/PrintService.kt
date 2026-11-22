@@ -228,7 +228,7 @@ class PrintService : Service() {
         val printerId = printer.optString("id")
         try {
             val data = Base64.decode(job.getString("payload_b64"), Base64.DEFAULT)
-            Printers.send(this, printer.getJSONObject("transport"), data)
+            Printers.send(this, printer.getJSONObject("transport"), data, printer.optBoolean("shared", false))
             prefs.markPrinted(id)
             setStatus(printerId, "online", null)
             updateNotification("Printed ${job.optString("title")}")

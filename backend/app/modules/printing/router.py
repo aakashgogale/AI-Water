@@ -33,7 +33,7 @@ def _printer_out(p: Dict[str, Any], agents: Dict[str, Dict[str, Any]]) -> Dict[s
         "agent_id": p.get("agent_id"), "agent_name": agent.get("name") if agent else None,
         "agent_online": service.agent_online(agent) if agent else None,
         "transport": p.get("transport") or {}, "printnode_printer_id": p.get("printnode_printer_id"),
-        "profile": kot.resolve_profile(p.get("profile")), "status": p.get("status") or "unknown",
+        "profile": kot.resolve_profile(p.get("profile")), "shared": bool(p.get("shared")), "status": p.get("status") or "unknown",
         "last_error": p.get("last_error"), "last_status_at": p.get("last_status_at"),
     }
 
@@ -150,6 +150,9 @@ class PrinterIn(BaseModel):
     printnode_printer_id: Optional[int] = None
     profile: Profile = Field(default_factory=Profile)
     enabled: bool = True
+    # Also used by another POS (e.g. Petpooja) over the same Bluetooth link. Most printers take one link at a
+    # time, so the print device lets go of it right after each ticket instead of keeping it open.
+    shared: bool = False
 
 
 async def _check_printer(db, cafe_id: str, data: PrinterIn) -> None:
