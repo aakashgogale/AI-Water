@@ -91,6 +91,15 @@ def saved_provider(cafe: Optional[Dict[str, Any]]) -> Optional[Any]:
     return RazorpayProvider(g["key_id"], secret, decrypt(g.get("webhook_secret_enc")) or "")
 
 
+def auto_refund_late(cafe: Optional[Dict[str, Any]]) -> bool:
+    """
+    Whether a payment that lands after its order expired or was cancelled goes straight back to the guest.
+    On unless the owner switched it off: anything but an explicit False (missing, None, junk) means on, so a bad
+    or partial write can never leave guests' money held without a refund.
+    """
+    return gateway_of(cafe).get("auto_refund_late") is not False
+
+
 def mode_of(key_id: str) -> str:
     return "live" if key_id.startswith("rzp_live_") else "test"
 
@@ -113,6 +122,7 @@ def gateway_view(cafe: Dict[str, Any], reveal_webhook_secret: bool = False) -> D
         "webhook_path": WEBHOOK_PATH.format(cafe_id=str(cafe["_id"])),
         "webhook_events": ["payment.captured", "payment.failed", "order.paid"],
         "last_webhook_at": g.get("last_webhook_at"),
+        "auto_refund_late": auto_refund_late(cafe),
     }
     if reveal_webhook_secret and key_id:
         view["webhook_secret"] = decrypt(g.get("webhook_secret_enc"))
@@ -154,6 +164,8 @@ async def connect(db, cafe: Dict[str, Any], key_id: str, key_secret: str) -> Dic
         "checked_at": now,
         "connected_at": old.get("connected_at") if old.get("key_id") == key_id else now,
         "last_webhook_at": old.get("last_webhook_at"),
+        # The owner's choice survives reconnecting (new keys, test -> live).
+        "auto_refund_late": auto_refund_late(cafe),
     }
     await db.cafes.update_one({"_id": cafe["_id"]}, {"$set": {"payment_gateway": gateway}})
     cafe["payment_gateway"] = gateway

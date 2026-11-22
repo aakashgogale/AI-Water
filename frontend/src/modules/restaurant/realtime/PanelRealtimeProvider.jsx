@@ -163,6 +163,7 @@ export function PanelRealtimeProvider({ children }) {
         const refunding = ['processed', 'pending'].includes(data?.refund_status);
         const what = `${table} paid ${formatCurrency(data?.amount_paise)} after the order was ${data?.order_status ?? 'closed'}`;
         if (refunding) toast(`${what} · refunded to the guest automatically`, 'default', 8000);
+        else if (data?.refund_status === 'held') alert('payment', 'Late payment', `${what} · open the order in History to refund or keep it`, 'warning');
         else alert('payment', 'Refund needed', `${what} · open the order in History to retry the refund`, 'danger');
       } else if (type === 'order.status_changed' && data?.order_status === 'expired') {
         toast(`${table}: unpaid order expired`, 'default', 5000);
