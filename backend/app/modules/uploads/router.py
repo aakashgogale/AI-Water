@@ -299,6 +299,23 @@ def store_bytes(
     )
 
 
+PRIVATE_LINK_SECONDS = 300
+
+
+def private_file_url(key: str) -> str:
+    """
+    A short-lived link to a privately stored file (e.g. a diner's payment screenshot), for signed-in staff only.
+    Without R2 (local development) the file is under ./uploads and served at /uploads/<key>.
+    """
+    if r2_configured():
+        return _r2_client().generate_presigned_url(
+            "get_object",
+            Params={"Bucket": settings.R2_PRIVATE_BUCKET, "Key": key},
+            ExpiresIn=PRIVATE_LINK_SECONDS,
+        )
+    return f"/uploads/{key}"
+
+
 @router.post("/image", response_model=UploadedFileResponse)
 async def upload_image(
     file: UploadFile = File(..., description="Image file (JPEG, PNG, WebP) up to 5MB"),

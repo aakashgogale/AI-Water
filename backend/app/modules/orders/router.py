@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from bson import ObjectId
 from pydantic import BaseModel, Field
 from pymongo.errors import DuplicateKeyError
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import (
     get_current_user,
@@ -32,6 +32,7 @@ from app.modules.orders.models import (
     OrderTransitionRequest,
     PaymentAttempt,
     PaymentMethod,
+    PaymentStatus,
     PaymentSubmissionRequest,
     PaymentVerificationRequest,
 )
@@ -331,11 +332,12 @@ async def submit_payment(
     if not owned or owned.get("session_id") != session.session_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
     try:
+        # data.screenshot_url is ignored: staff would open a link the diner typed. Screenshots go through
+        # POST /v1/public/orders/{id}/payment-screenshot, which stores the image itself.
         updated = await order_service.submit_manual_payment(
             cafe_id=session.cafe_id,
             order_id=order_id,
             utr=data.utr,
-            screenshot_url=data.screenshot_url,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -854,6 +856,74 @@ async def submit_public_payment(
         },
     )
     return await tracked_order_payload(db, updated, await CafeRepository(db).get_by_id(order["cafe_id"]))
+
+
+@router.post("/public/orders/{order_id}/payment-screenshot", dependencies=[Depends(public_write_rate_limit)])
+async def submit_public_payment_screenshot(
+    order_id: str,
+    token: str = Form(..., min_length=8, max_length=64),
+    utr: Optional[str] = Form(default=None, max_length=30),
+    file: UploadFile = File(..., description="Screenshot of the UPI payment (JPG, PNG or WebP, up to 5 MB)"),
+    db=Depends(get_database),
+):
+    """
+    The diner paid the restaurant's UPI ID directly (no payment gateway) and sends a screenshot of the payment
+    instead of, or as well as, the UTR. The image is stored privately; staff open it from the order to verify.
+    """
+    from app.modules.uploads.router import ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, _save_file
+
+    order = await _load_public_order(db, order_id, token)
+    if order.get("payment_status") not in (PaymentStatus.UNPAID.value, PaymentStatus.REJECTED.value):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This order's payment is already with the restaurant.")
+    try:
+        reference = normalize_utr(utr)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    stored = await _save_file(
+        cafe_id=order["cafe_id"], file=file, allowed_types=ALLOWED_IMAGE_TYPES, max_bytes=MAX_IMAGE_BYTES,
+        subfolder="payment-proofs", is_public=False, db=db,
+    )
+    service = OrderService(
+        order_repo=OrderRepository(db),
+        cart_repo=CartRepository(db),
+        menu_repo=MenuRepository(db),
+        cafe_repo=CafeRepository(db),
+    )
+    try:
+        updated = await service.submit_manual_payment(order["cafe_id"], order_id, utr=reference, screenshot_key=stored.key)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    await EventBus(db).publish(
+        cafe_id=order["cafe_id"],
+        event_type="payment.submitted",
+        data={
+            "order_id": order_id,
+            "table_number": updated.get("table_number"),
+            "utr": reference,
+            "has_screenshot": True,
+            "amount_paise": updated.get("total_paise"),
+        },
+    )
+    return await tracked_order_payload(db, updated, await CafeRepository(db).get_by_id(order["cafe_id"]))
+
+
+@router.get("/orders/{order_id}/payments/{attempt_id}/screenshot")
+async def payment_screenshot_link(
+    order_id: str,
+    attempt_id: str,
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.STAFF, UserRole.OWNER)),
+    db=Depends(get_database),
+):
+    """A link to the diner's payment screenshot, valid for 5 minutes, for staff of the order's restaurant."""
+    from app.modules.uploads.router import PRIVATE_LINK_SECONDS, private_file_url
+
+    order = await OrderRepository(db).get_by_id(current_user.cafe_id, order_id)
+    attempt = next((p for p in (order or {}).get("payments") or [] if p.get("attempt_id") == attempt_id), None)
+    if not attempt or not attempt.get("screenshot_key"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No screenshot for this payment")
+    return {"url": private_file_url(attempt["screenshot_key"]), "expires_in": PRIVATE_LINK_SECONDS}
 
 
 @router.get("/public/orders/{order_id}/bill")

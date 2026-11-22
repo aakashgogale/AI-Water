@@ -301,6 +301,7 @@ class OrderService:
         order_id: str,
         utr: Optional[str] = None,
         screenshot_url: Optional[str] = None,
+        screenshot_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         order = await self.order_repo.get_by_id(cafe_id, order_id)
         if not order:
@@ -312,6 +313,7 @@ class OrderService:
             amount_paise=order["total_paise"],
             utr=normalize_utr(utr),
             screenshot_url=screenshot_url,
+            screenshot_key=screenshot_key,
         )
 
         try:

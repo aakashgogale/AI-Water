@@ -37,6 +37,9 @@ class PaymentAttempt(BaseModel):
     amount_paise: int
     utr: Optional[str] = None
     screenshot_url: Optional[str] = None
+    # The diner's payment screenshot, stored privately by the server (never a link the diner typed).
+    # Staff open it through GET /v1/orders/{id}/payments/{attempt_id}/screenshot, which signs a short-lived link.
+    screenshot_key: Optional[str] = None
     submitted_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     verified_by: Optional[str] = None
     verified_at: Optional[datetime] = None
