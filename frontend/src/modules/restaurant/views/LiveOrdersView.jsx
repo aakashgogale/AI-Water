@@ -112,7 +112,7 @@ export function LiveOrdersView() {
       <OpenComplaints className="mb-6" />
 
       {isLoading ? (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
           {COLUMNS.map((c) => (
             <Skeleton key={c.status} className="h-64 rounded-[18px]" />
           ))}
@@ -130,7 +130,7 @@ export function LiveOrdersView() {
           }
         />
       ) : viewMode === 'board' ? (
-        <div className="-mx-4 flex snap-x gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 xl:grid xl:grid-cols-5 xl:overflow-visible">
+        <div className="-mx-4 flex snap-x gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0 no-scrollbar touch-pan-x xl:grid xl:grid-cols-5 xl:overflow-visible">
           {COLUMNS.map((col) => {
             const columnOrders = grouped.get(col.status) ?? [];
             return (

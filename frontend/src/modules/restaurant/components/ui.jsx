@@ -213,15 +213,15 @@ export function Kbd({ children, className }) {
 export function PageHeader({ title, subtitle, description, actions, meta, className }) {
   const sub = description ?? subtitle;
   return (
-    <div className={cn('mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-3', className)}>
-      <div className="min-w-0">
-        <div className="flex items-center gap-2.5">
-          <h1 className="truncate text-[26px] font-bold leading-8 tracking-[-0.025em] text-text">{title}</h1>
+    <div className={cn('mb-6 sm:mb-7 flex flex-wrap sm:items-end items-start justify-between gap-x-6 gap-y-3', className)}>
+      <div className="min-w-0 flex-1 max-w-full">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="truncate text-2xl sm:text-[26px] font-bold leading-8 tracking-[-0.025em] text-text">{title}</h1>
           {meta}
         </div>
-        {sub && <p className="mt-1 max-w-2xl text-[14px] leading-5 text-text-muted">{sub}</p>}
+        {sub && <p className="mt-1 max-w-2xl text-[13.5px] sm:text-[14px] leading-5 text-text-muted">{sub}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 max-w-full">{actions}</div>}
     </div>
   );
 }
@@ -259,13 +259,31 @@ export function CardFooter({ className, children }) {
   );
 }
 
-/** Settings-style row: label and explanation on the left, controls on the right. */
-export function FormSection({ title, description, children, className }) {
+/** Settings-style row: label and explanation on the left, controls on the right (or stacked when stacked=true). */
+export function FormSection({ title, description, children, className, stacked = false, action }) {
+  if (stacked) {
+    return (
+      <section className={cn('py-6 first:pt-4 last:pb-4', className)}>
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <div>
+            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
+            {description && <p className="mt-0.5 text-[13px] leading-5 text-text-muted">{description}</p>}
+          </div>
+          {action}
+        </div>
+        <div className="min-w-0 space-y-4">{children}</div>
+      </section>
+    );
+  }
+
   return (
     <section className={cn('grid gap-x-10 gap-y-4 py-6 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]', className)}>
-      <div>
-        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
-        {description && <p className="mt-1 text-[13px] leading-5 text-text-muted">{description}</p>}
+      <div className="flex items-start justify-between gap-4 md:block">
+        <div>
+          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-text">{title}</h3>
+          {description && <p className="mt-1 text-[13px] leading-5 text-text-muted">{description}</p>}
+        </div>
+        {action && <div className="md:mt-3">{action}</div>}
       </div>
       <div className="min-w-0 space-y-4">{children}</div>
     </section>
@@ -298,9 +316,17 @@ export function StatGroup({ className, children }) {
       className={cn(
         'grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border/70 bg-border/70 shadow-apple dark:border-border dark:bg-border',
         // Full rows at any count: 6 as 3 + 3, 5 in one row, otherwise up to 4 across.
-        count === 6 ? 'lg:grid-cols-3' : count === 5 ? 'lg:grid-cols-5' : count >= 4 ? 'lg:grid-cols-4' : count === 3 ? 'lg:grid-cols-3' : '',
+        count === 6
+          ? 'md:grid-cols-3 lg:grid-cols-3'
+          : count === 5
+          ? 'sm:grid-cols-3 lg:grid-cols-5'
+          : count >= 4
+          ? 'md:grid-cols-4 lg:grid-cols-4'
+          : count === 3
+          ? 'sm:grid-cols-3 lg:grid-cols-3'
+          : '',
         // An odd last card fills the row on phones instead of leaving a gap.
-        count % 2 === 1 && 'max-lg:[&>*:last-child]:col-span-2',
+        count % 2 === 1 && 'max-sm:[&>*:last-child]:col-span-2',
         className
       )}
     >
@@ -337,6 +363,7 @@ export function Segmented({ value, onChange, options, size = 'md', className, la
     <div
       role="tablist"
       aria-label={label}
+      // Never wider than its column: on a tablet the choices scroll sideways instead of breaking onto two lines.
       className={cn('inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[10px] bg-text/[0.06] p-[3px] dark:bg-surface-alt', className)}
     >
       {options.map((o) => {
@@ -350,7 +377,7 @@ export function Segmented({ value, onChange, options, size = 'md', className, la
             aria-selected={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-[7px] px-3 font-medium transition-all duration-200 ease-out [&_svg]:size-3.5',
+              'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 font-medium transition-all duration-200 ease-out [&_svg]:size-3.5',
               size === 'sm' ? 'h-6 text-xs' : 'h-7 text-[13px]',
               active ? 'bg-surface text-text shadow-thumb dark:bg-surface-strong' : 'text-text-muted hover:text-text'
             )}
@@ -504,7 +531,9 @@ export const Textarea = React.forwardRef(function Textarea(
 
 export function Table({ className, children }) {
   return (
-    <div className={cn('overflow-x-auto', className)}>
+    // `relative`: absolutely positioned bits inside the table (screen-reader column labels) stay inside this
+    // scroller. Without it they escape it and stretch the whole page sideways on phones and tablets.
+    <div className={cn('relative overflow-x-auto', className)}>
       <table className="w-full border-separate border-spacing-0 text-sm">{children}</table>
     </div>
   );
@@ -628,7 +657,7 @@ export function Drawer({ open, onOpenChange, title, description, children, foote
         tabIndex={-1}
         className={cn(
           'relative z-50 flex h-dvh w-full animate-sheet-in flex-col overflow-hidden bg-surface shadow-pop outline-none sm:m-2 sm:h-[calc(100dvh-1rem)] sm:rounded-sheet sm:border sm:border-border/70',
-          wide ? 'sm:max-w-[720px]' : 'sm:max-w-[480px]'
+          wide ? 'sm:max-w-[min(720px,calc(100vw-1rem))]' : 'sm:max-w-[min(480px,calc(100vw-1rem))]'
         )}
       >
         <div className="flex items-start justify-between gap-4 border-b border-border/80 px-4 py-3.5 sm:px-6 sm:py-4">

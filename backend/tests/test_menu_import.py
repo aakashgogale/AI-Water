@@ -231,3 +231,42 @@ async def test_image_reply_parsing_and_quota_detection(monkeypatch):
         assert await images.generate_image(http, "paneer tikka") == png
         with pytest.raises(images.QuotaError):
             await images.generate_image(http, "quota please")
+
+
+def test_multi_size_and_inline_variants_extraction():
+    data = _parse_json("""```json
+    {"categories": [
+      {"name": "Beverages", "items": [
+        {"name": "Cold Coffee (Reg 120 / Lrg 180)", "diet": "veg"},
+        {"name": "Hot Chocolate", "variants": [{"name": "regular", "price": 140}, {"name": "large", "price": 200}], "diet": "veg"}
+      ]},
+      {"name": "Mains", "items": [
+        {"name": "Butter Chicken (Half)", "price": 220, "diet": "non-veg"},
+        {"name": "Butter Chicken (Full)", "price": 400, "diet": "non-veg"}
+      ]}
+    ]}
+    ```""")
+    items, _ = normalize_extraction(data)
+    by_name = {i["name"]: i for i in items}
+
+    # Inline sizes parsed & name cleaned
+    assert "Cold Coffee" in by_name
+    coffee = by_name["Cold Coffee"]
+    assert coffee["price_paise"] == 12000
+    assert len(coffee["variants"]) == 2
+    assert coffee["variants"][0]["name"] == "Regular" and coffee["variants"][0]["price_paise"] == 12000
+    assert coffee["variants"][1]["name"] == "Large" and coffee["variants"][1]["price_paise"] == 18000
+
+    # "variants" key supported with standardized size names
+    hot_choc = by_name["Hot Chocolate"]
+    assert hot_choc["price_paise"] == 14000
+    assert [v["name"] for v in hot_choc["variants"]] == ["Regular", "Large"]
+
+    # Suffix items in same category consolidated into 1 dish
+    assert "Butter Chicken" in by_name
+    chicken = by_name["Butter Chicken"]
+    assert chicken["price_paise"] == 22000
+    assert len(chicken["variants"]) == 2
+    assert chicken["variants"][0]["name"] == "Half" and chicken["variants"][0]["price_paise"] == 22000
+    assert chicken["variants"][1]["name"] == "Full" and chicken["variants"][1]["price_paise"] == 40000
+

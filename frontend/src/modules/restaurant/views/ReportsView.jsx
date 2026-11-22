@@ -170,7 +170,7 @@ export function ReportsView() {
                 </div>
               </Card>
 
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid gap-4 lg:gap-6 md:grid-cols-2 lg:grid-cols-2">
                 {multiDay && (
                   <Card>
                     <CardHeader title="Busiest hours" description="Orders across the whole period, by hour (IST)." />

@@ -58,7 +58,7 @@ from app.modules.staff_calls.router import public_router as public_staff_calls_r
 from app.modules.staff_calls.router import router as staff_calls_router
 from app.modules.uploads.router import check_storage, router as uploads_router
 
-UPLOADS_DIR = Path("uploads")
+UPLOADS_DIR = Path("uploads").resolve()
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
 

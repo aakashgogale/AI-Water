@@ -19,6 +19,8 @@ from app.modules.bills.service import BillService, render_bill_html
 from app.modules.cafes.public import resolve_public_cafe
 from app.modules.cafes.repository import CafeRepository
 from app.modules.cart.models import Cart, CartItem
+from app.modules.cart.models import ComboPick
+from app.modules.menu.combos import combo_part_label
 from app.modules.cart.repository import CartRepository
 from app.modules.customers.phone import clean_phone
 from app.modules.feedback.service import feedback_block
@@ -82,6 +84,7 @@ STATUS_LABELS = {
 class PublicOrderItem(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     variant_id: Optional[str] = Field(default=None, max_length=40)
+    combo_picks: List[ComboPick] = Field(default_factory=list, max_length=6)
     quantity: int = Field(default=1, ge=1, le=50)
     specialInstructions: Optional[str] = Field(default=None, max_length=200)
     # Where the guest added it from; "suggestion" = the cart's "Complete your meal" row (Growth report).
@@ -205,6 +208,10 @@ def public_order_payload(
                 "price": round(i.get("unit_price_paise", 0) / 100, 2),
                 "variantId": i.get("variant_id"), "variantName": i.get("variant_name"),
                 "addOnIds": [str(a.get("id")) for a in i.get("selected_add_ons") or [] if isinstance(a, dict) and a.get("id")],
+                **({
+                    "comboPicks": [{"group_id": p.get("group_id"), "item_id": p.get("item_id")} for p in i.get("combo_picks") or []],
+                    "comboParts": [combo_part_label(p) for p in i.get("combo_parts") or []],
+                } if i.get("combo_parts") else {}),
                 "note": i.get("special_instructions") or None,
                 **({"addedByName": i.get("added_by_name")} if i.get("added_by_name") else {}),
             }
@@ -511,12 +518,14 @@ def _cart_from_public_items(cafe_id: str, items: List[PublicOrderItem]) -> Cart:
     """Lines a browser without a session sent, merged by dish and size, as a cart to price."""
     merged: Dict[tuple, CartItem] = {}
     for line in items:
-        key = (line.id, line.variant_id or "")
+        picks = tuple(sorted((p.group_id, p.item_id) for p in line.combo_picks))
+        key = (line.id, line.variant_id or "", picks)
         if key in merged:
             merged[key].quantity = min(50, merged[key].quantity + line.quantity)
         else:
             merged[key] = CartItem(
                 item_id=line.id, name=line.id, variant_id=line.variant_id or None, quantity=line.quantity,
+                combo_picks=list(line.combo_picks),
                 unit_price_paise=0, line_total_paise=0, special_instructions=line.specialInstructions,
                 source="suggestion" if line.source == "suggestion" else None,
             )

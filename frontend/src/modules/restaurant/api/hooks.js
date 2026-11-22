@@ -80,8 +80,10 @@ export function useBoard() {
     queryFn: () => panelFetch('/v1/board'),
     enabled: enabled(),
     staleTime: 5_000,
-    // Safety net if the socket silently drops: the board never goes stale for long.
+    // Safety net if the socket silently drops: the board never goes stale for long. Keep polling in a
+    // background tab too, so a new order still rings when the panel isn't the window in front.
     refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
   });
 }
 
@@ -122,6 +124,27 @@ export function useLiveTables() {
 
 export function useFullMenu() {
   return useQuery({ queryKey: panelKeys.menu, queryFn: () => panelFetch('/v1/admin/menu'), enabled: enabled() });
+}
+
+/** Combo ideas learnt from the restaurant's orders; fetched only once the owner opens the ideas panel. */
+export function useComboIdeas(open) {
+  return useQuery({
+    queryKey: ['panel', 'combo-ideas'],
+    queryFn: () => panelFetch('/v1/menu/combos/ideas', { noMock: true }),
+    enabled: enabled() && Boolean(open),
+    staleTime: 60_000,
+  });
+}
+
+/** Whether this restaurant can sell combos now: its plan includes them and Settings has them on. */
+export function useCombosAvailable() {
+  const { data: cafe } = useCafe();
+  const plan = cafe?.plan_info;
+  return {
+    inPlan: !plan || Boolean(plan.entitlements?.combos),
+    switchedOn: cafe?.combos_enabled !== false,
+    active: (!plan || Boolean(plan.entitlements?.combos)) && cafe?.combos_enabled !== false,
+  };
 }
 
 export function useSuggestMenuItemMeta() {
@@ -402,7 +425,10 @@ export function usePrintJobs(orderId, { enabled: on = true } = {}) {
     queryKey: panelKeys.printJobs(orderId),
     queryFn: () => panelFetch('/v1/printing/jobs', { query: { order_id: orderId, limit: orderId ? 20 : 100 }, noMock: true }),
     enabled: enabled() && on,
-    refetchInterval: orderId ? false : 10000,
+    // One order's jobs: check every 3s while a KOT is still on its way, so "printing…" turns into "printed".
+    refetchInterval: orderId
+      ? (query) => ((query.state.data || []).some((j) => j.status === 'queued' || j.status === 'sent') ? 3000 : false)
+      : 10000,
   });
 }
 

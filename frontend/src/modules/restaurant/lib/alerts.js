@@ -9,6 +9,49 @@ const SOUND_KEY = 'panel_sound';
 
 let ctx = null;
 
+// ----------------------------------------------------------------------------- can we make sound?
+//
+// Browsers refuse sound until someone has tapped/clicked the page, and iPhone/iPad Safari also wants
+// each audio element started once from a tap. `audioReady` tracks whether the ringtone can play, so
+// the panel can ask staff to tap once instead of silently missing the next order.
+
+function isIOS() {
+  if (typeof navigator === 'undefined') return false;
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function initialAudioReady() {
+  try {
+    // Came in through the login form (a click): desktop/Android browsers already allow sound.
+    return Boolean(navigator.userActivation?.hasBeenActive) && !isIOS();
+  } catch {
+    return false;
+  }
+}
+
+let audioReady = typeof window === 'undefined' ? true : initialAudioReady();
+const listeners = new Set();
+
+function emit() {
+  listeners.forEach((l) => l());
+}
+
+function setAudioReady(on) {
+  if (audioReady === on) return;
+  audioReady = on;
+  emit();
+}
+
+/** For useSyncExternalStore: fires when sound gets allowed/blocked or muted/unmuted. */
+export function subscribeAlertState(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function isAudioReady() {
+  return audioReady;
+}
+
 export function isSoundEnabled() {
   try {
     return localStorage.getItem(SOUND_KEY) !== 'off';
@@ -26,16 +69,37 @@ export function setSoundEnabled(on) {
   // Muting silences a ringing order at once; unmuting resumes it if orders are still waiting.
   if (!on) pauseOrderAudio();
   else if (ringWanted) playOrderAudio(true);
+  emit();
 }
 
+/**
+ * Call from a tap/click/key press. Wakes the tone AudioContext, and either rings straight away (orders
+ * are already waiting) or silently "primes" the ringtone so later rings are allowed without a tap.
+ */
 export function unlockAudio() {
   if (typeof window === 'undefined') return;
   const Ctor = window.AudioContext || window.webkitAudioContext;
-  if (!Ctor) return;
-  if (!ctx) ctx = new Ctor();
-  if (ctx.state === 'suspended') void ctx.resume();
-  // The browser refused to ring before the first click/key press; ring now that it allows audio.
-  if (ringWanted && blockedByAutoplay) playOrderAudio(true);
+  if (Ctor) {
+    try {
+      if (!ctx) ctx = new Ctor();
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') void ctx.resume();
+    } catch {
+      // AudioContext unavailable: the ringtone below still works
+    }
+  }
+  const audio = getOrderAudio();
+  if (!audio) return;
+  if (ringWanted && isSoundEnabled() && (blockedByAutoplay || audio.paused)) {
+    // The browser refused to ring before this tap; ring now that it allows audio.
+    playOrderAudio(true);
+  } else if (!primed) {
+    primeOrderAudio(audio);
+  }
+}
+
+/** Orders are waiting but the ring stopped (phone locked, tab in the background on iOS): start again. */
+export function resumeRingIfNeeded() {
+  if (ringWanted && orderAudio?.paused) playOrderAudio(true);
 }
 
 // ----------------------------------------------------------------------------- order ringtone
@@ -48,14 +112,59 @@ let orderAudio = null;
 let ringWanted = false; // board has orders waiting to be accepted
 let blockedByAutoplay = false; // play() was refused until the user interacts with the page
 let onceTimer = null;
+let primed = false; // the ringtone has been started once from a tap (needed on iOS)
+let priming = false; // that silent start is in progress
 
 function getOrderAudio() {
   if (typeof window === 'undefined') return null;
   if (!orderAudio) {
     orderAudio = new Audio(orderAlertUrl);
     orderAudio.preload = 'auto';
+    try {
+      orderAudio.load();
+    } catch {
+      // ignore: it loads on first play instead
+    }
   }
   return orderAudio;
+}
+
+/** Start the ringtone muted and stop it at once, inside a tap, so the browser lets it ring later. */
+function primeOrderAudio(audio) {
+  if (!audio.paused) {
+    primed = true;
+    return;
+  }
+  primed = true;
+  priming = true;
+  audio.muted = true;
+  let started;
+  try {
+    started = audio.play();
+  } catch {
+    started = null;
+  }
+  const finish = (ok, err) => {
+    if (priming) {
+      // Nothing real asked to ring meanwhile: stop the silent start.
+      priming = false;
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    audio.muted = false;
+    if (ok) {
+      blockedByAutoplay = false;
+      setAudioReady(true);
+    } else if (err?.name === 'NotAllowedError') {
+      primed = false; // try again on the next tap
+      setAudioReady(false);
+    }
+  };
+  if (started && typeof started.then === 'function') {
+    started.then(() => finish(true)).catch((err) => finish(false, err));
+  } else {
+    finish(true);
+  }
 }
 
 function playOrderAudio(loop) {
@@ -64,24 +173,42 @@ function playOrderAudio(loop) {
   clearTimeout(onceTimer);
   audio.loop = loop;
   audio.volume = 1;
+  if (priming) {
+    // The silent priming start is running: turn it into the real ring from the top.
+    priming = false;
+    audio.muted = false;
+    audio.currentTime = 0;
+  }
+  audio.muted = false;
   if (!audio.paused) return; // already ringing: keep playing, don't restart the track
-  const started = audio.play();
+  let started;
+  try {
+    started = audio.play();
+  } catch {
+    return;
+  }
   if (started && typeof started.then === 'function') {
     started
       .then(() => {
         blockedByAutoplay = false;
+        primed = true;
+        setAudioReady(true);
         // Accepted while play() was still starting: don't keep ringing.
         if (loop && !ringWanted) pauseOrderAudio();
       })
       .catch((err) => {
-        if (err?.name === 'NotAllowedError') blockedByAutoplay = true;
+        if (err?.name === 'NotAllowedError') {
+          blockedByAutoplay = true;
+          primed = false;
+          setAudioReady(false);
+        }
       });
   }
 }
 
 function pauseOrderAudio() {
   clearTimeout(onceTimer);
-  if (!orderAudio) return;
+  if (!orderAudio || priming) return; // priming stops itself
   orderAudio.pause();
   orderAudio.currentTime = 0;
   orderAudio.loop = false;

@@ -34,11 +34,20 @@ SYSTEM_PROMPT = """You read restaurant menus from photos and return them as JSON
   first one at the top too) and EVERY dish in it. Never skip or merge sections.
 - Copy dish and category names exactly as printed (fix only obvious OCR noise). Never invent dishes.
 - Prices are Indian Rupees. Return plain numbers (no symbols): "Rs 120/-" -> 120.
-- If a dish has several prices for portions or sizes (Half/Full, Small/Medium/Large, Regular/Large,
-  Quarter/Half/Full, 6"/12"), put them in "sizes" and set "price" to the smallest one.
+- MULTI-SIZE / PORTIONS (CRITICAL): Restaurant menus frequently offer multiple portions/sizes for a dish
+  (e.g. Half / Full, Small / Medium / Large, Regular / Large, Quarter / Half / Full, Single / Double,
+  6 Pcs / 12 Pcs, 250ml / 500ml / 1 Ltr, 7" / 10" / 12"):
+  * SECTION HEADERS / COLUMNS: When a section has column headers (e.g. "HALF   FULL" or "REG   LRG" or "S   M   L"),
+    every dish in that section with prices under those columns MUST have those sizes extracted in "sizes",
+    e.g. "sizes": [{"name": "Half", "price": 140}, {"name": "Full", "price": 260}].
+  * INLINE SIZES: When a dish line prints multiple sizes/prices (e.g. "Cold Coffee (Reg 120 / Lrg 180)" or "Chicken Curry (Half Rs 180 / Full Rs 320)"),
+    clean the dish name to just the base name ("Cold Coffee", "Chicken Curry") and extract the sizes into "sizes".
+  * Set "price" to the smallest size price (base price).
 - If a price is unreadable or missing, set "price" to null. Do not guess.
 - "diet": "veg", "non-veg" or "egg" only when the menu shows it (green/red mark, section title, words like
-  chicken, mutton, fish, prawn, egg, paneer, veg). Otherwise null.
+  chicken, mutton, fish, prawn, egg, paneer, veg). Drinks are "veg": coffee, tea, shakes, smoothies, juices,
+  mocktails, soft drinks, soda and water (milk counts as veg in India). Cakes, brownies and other bakes are null
+  unless the menu says eggless or with egg. Otherwise null.
 - "description": the line printed under the dish, copied as is, with "description_by_ai": false. If the menu prints
   none, write one short appetising line (6 to 14 words) describing what the dish is, based only on its name and
   section, with "description_by_ai": true. No prices, no claims like "best" or "award-winning", no invented
@@ -46,7 +55,7 @@ SYSTEM_PROMPT = """You read restaurant menus from photos and return them as JSON
 - Dishes without a visible section go in category "Menu".
 - Ignore addresses, phone numbers, taxes, terms and decorative text.
 Return only this JSON object:
-{"categories":[{"name":"...","items":[{"name":"...","description":"...","description_by_ai":false,"price":120,"diet":"veg","sizes":[{"name":"Half","price":120}]}]}],"dish_count":8,"notes":"anything unreadable or uncertain, else empty"}
+{"categories":[{"name":"...","items":[{"name":"...","description":"...","description_by_ai":false,"price":120,"diet":"veg","sizes":[{"name":"Half","price":120},{"name":"Full","price":200}]}]}],"dish_count":8,"notes":"anything unreadable or uncertain, else empty"}
 "dish_count" is the total number of dishes you can see across all photos; it must equal the dishes you listed."""
 
 
@@ -114,6 +123,91 @@ def _claimed_count(data: Dict[str, Any]) -> int:
         return 0
 
 
+SIZE_NAME_CLEANUP = {
+    "reg": "Regular",
+    "regular": "Regular",
+    "lrg": "Large",
+    "large": "Large",
+    "hf": "Half",
+    "half": "Half",
+    "fl": "Full",
+    "full": "Full",
+    "qtr": "Quarter",
+    "quarter": "Quarter",
+    "sm": "Small",
+    "small": "Small",
+    "med": "Medium",
+    "medium": "Medium",
+    "single": "Single",
+    "double": "Double",
+}
+
+_PORTION_SUFFIX_RE = re.compile(
+    r'^(.*?)\s*[-–—/:]?\s*[\(\[\{]?\s*(half|full|quarter|qtr|small|medium|large|regular|reg|lrg|single|double|6\s*pcs?|12\s*pcs?|8\s*pcs?|250\s*ml|500\s*ml|1\s*ltr?|7[\"″]|10[\"″]|12[\"″])\s*[\)\]\}]?$',
+    re.IGNORECASE,
+)
+
+
+def _standardize_size_name(raw_name: Any) -> str:
+    cleaned = _clean_text(raw_name, 40)
+    lower = cleaned.lower()
+    return SIZE_NAME_CLEANUP.get(lower, cleaned)
+
+
+def _consolidate_portion_items(items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    If multiple items in the same category have the same base name with portion suffixes
+    (e.g. "Butter Chicken (Half)" at 220 and "Butter Chicken (Full)" at 400),
+    merge them into one item "Butter Chicken" with sizes Half (220) and Full (400).
+    """
+    base_groups: Dict[str, List[Tuple[int, str, str]]] = {}
+    for idx, it in enumerate(items):
+        if not it.get("variants"):
+            m = _PORTION_SUFFIX_RE.match(it["name"])
+            if m:
+                b_name = m.group(1).strip()
+                s_name = _standardize_size_name(m.group(2).strip())
+                if len(b_name) >= 2:
+                    base_groups.setdefault(b_name.lower(), []).append((idx, b_name, s_name))
+
+    merge_targets: Dict[int, Dict[str, Any]] = {}
+    merged_indices: set = set()
+
+    for b_lower, group in base_groups.items():
+        if len(group) >= 2:
+            first_idx, primary_base_name, _ = group[0]
+            first_item = items[first_idx]
+            combined_variants = []
+            seen = set()
+            for idx, _, s_name in group:
+                merged_indices.add(idx)
+                if s_name.lower() not in seen:
+                    seen.add(s_name.lower())
+                    combined_variants.append({
+                        "name": s_name,
+                        "price_paise": items[idx].get("price_paise"),
+                    })
+            valid_prices = [v["price_paise"] for v in combined_variants if v.get("price_paise")]
+            merged_item = dict(first_item)
+            merged_item["name"] = primary_base_name
+            # Sort variants by price ascending so lowest price size is first
+            combined_variants.sort(key=lambda v: v.get("price_paise") or 0)
+            merged_item["variants"] = combined_variants
+            merged_item["price_paise"] = min(valid_prices) if valid_prices else first_item.get("price_paise")
+            merge_targets[first_idx] = merged_item
+
+    if not merge_targets:
+        return items
+
+    result = []
+    for idx, it in enumerate(items):
+        if idx in merge_targets:
+            result.append(merge_targets[idx])
+        elif idx not in merged_indices:
+            result.append(it)
+    return result
+
+
 def normalize_extraction(data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
     """Model JSON -> validated draft items (dicts matching ImportItem) and the model's notes."""
     items: List[Dict[str, Any]] = []
@@ -122,31 +216,65 @@ def normalize_extraction(data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], st
         if not isinstance(category, dict):
             continue
         category_name = _clean_text(category.get("name"), 80) or "Menu"
-        for raw in category.get("items") or []:
-            if not isinstance(raw, dict) or len(items) >= MAX_IMPORT_ITEMS:
+        raw_items = category.get("items") or []
+        category_drafts: List[Dict[str, Any]] = []
+
+        for raw in raw_items:
+            if not isinstance(raw, dict) or len(items) + len(category_drafts) >= MAX_IMPORT_ITEMS:
                 continue
             name = _clean_text(raw.get("name"), 120)
             if not name:
                 continue
+
             variants = []
             seen_sizes = set()
-            for size in raw.get("sizes") or []:
-                if not isinstance(size, dict):
-                    continue
-                size_name = _clean_text(size.get("name"), 40)
-                if not size_name or size_name.lower() in seen_sizes:
-                    continue
-                seen_sizes.add(size_name.lower())
-                variants.append({"name": size_name, "price_paise": _to_paise(size.get("price"))})
-                if len(variants) == 12:
-                    break
+            raw_sizes = raw.get("sizes") or raw.get("variants") or raw.get("portions") or []
+            if isinstance(raw_sizes, list):
+                for size in raw_sizes:
+                    if not isinstance(size, dict):
+                        continue
+                    size_name = _standardize_size_name(size.get("name"))
+                    if not size_name or size_name.lower() in seen_sizes:
+                        continue
+                    seen_sizes.add(size_name.lower())
+                    variants.append({"name": size_name, "price_paise": _to_paise(size.get("price"))})
+                    if len(variants) == 12:
+                        break
+
+            # Check if dish name contains inline sizes/prices, e.g. "Cold Coffee (Reg 120 / Lrg 180)"
+            if not variants:
+                inline = re.findall(
+                    r'(half|full|quarter|qtr|small|medium|large|regular|reg|lrg|single|double)\s*(?:rs\.?|₹|:|-)?\s*(\d+)',
+                    name,
+                    re.IGNORECASE,
+                )
+                if len(inline) >= 2:
+                    for s_name, s_price in inline:
+                        clean_s_name = _standardize_size_name(s_name)
+                        if clean_s_name.lower() not in seen_sizes:
+                            seen_sizes.add(clean_s_name.lower())
+                            variants.append({"name": clean_s_name, "price_paise": _to_paise(s_price)})
+                    # Clean inline portion text out of the base dish name
+                    cleaned_base = re.sub(
+                        r'\s*[\(\[\{][^\)\]\}]*(?:half|full|quarter|qtr|small|medium|large|regular|reg|lrg)[^\)\]\}]*[\)\]\}]',
+                        '',
+                        name,
+                        flags=re.IGNORECASE,
+                    ).strip()
+                    if cleaned_base and len(cleaned_base) >= 2:
+                        name = cleaned_base
+
             price = _to_paise(raw.get("price"))
-            if price is None:
-                size_prices = [v["price_paise"] for v in variants if v["price_paise"]]
-                price = min(size_prices) if size_prices else None
+            size_prices = [v["price_paise"] for v in variants if v.get("price_paise")]
+            if size_prices:
+                # Sort variants by price ascending so lowest price portion is first
+                variants.sort(key=lambda v: v.get("price_paise") or 0)
+                # Base price defaults to lowest size price ("from Rs ...")
+                if price is None or price not in size_prices:
+                    price = min(size_prices)
+
             description = _clean_text(raw.get("description"), 500)
-            items.append({
-                "key": f"i{len(items) + 1}",
+            category_drafts.append({
                 "name": name,
                 "description": description,
                 "description_ai": bool(description) and raw.get("description_by_ai") is True,
@@ -156,6 +284,13 @@ def normalize_extraction(data: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], st
                 "variants": variants,
                 "include": True,
             })
+
+        # Consolidate items that only differ by portion suffix in this category
+        consolidated = _consolidate_portion_items(category_drafts)
+        for it in consolidated:
+            it["key"] = f"i{len(items) + 1}"
+            items.append(it)
+
     return items, _clean_text(data.get("notes"), 500)
 
 

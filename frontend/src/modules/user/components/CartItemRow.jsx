@@ -25,6 +25,10 @@ export function CartItemRow({
           <h4 className="text-sm font-bold text-zinc-900 tracking-tight truncate">
             {item.name}
           </h4>
+          {/* A combo's dishes ("Burger + Fries + Coke") */}
+          {item.comboParts?.length > 0 && (
+            <p className="text-[11px] font-medium text-amber-700 line-clamp-2">{item.comboParts.join(' + ')}</p>
+          )}
           {/* Add-ons and a kitchen note, e.g. from the AI waiter ("extra cheese · less spicy") */}
           {(item.addOns?.length > 0 || item.note) && (
             <p className="text-[11px] text-zinc-500 truncate">{[...(item.addOns || []), item.note].filter(Boolean).join(' · ')}</p>

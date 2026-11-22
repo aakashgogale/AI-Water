@@ -70,9 +70,9 @@ cd backend
 - Host it at a fixed URL, and replace the "ask HelloTable support for the link" line in the pairing drawer (`PrintersView.jsx`) with that URL.
 
 **Android app.**
-1. Open `print-app/` in Android Studio (Hedgehog or newer). It sets up the Gradle wrapper on first sync.
-2. Use **Build › Generate Signed APK**, and share the APK or publish it on the Play Store.
-3. The app has not been compiled or run yet (there was no Android SDK on the build machine). Expect to fix small compile issues on the first build, and test it on a real tablet with a Bluetooth printer before rollout.
+1. Test build: run `gradlew.bat assembleDebug` in `print-app/`, or open the folder in Android Studio.
+2. Release: use **Build › Generate Signed APK**, and share the APK or publish it on the Play Store. Keep the keystore safe: updates must be signed with the same key.
+3. The app compiles, but it hasn't been run on a device yet. Test it on a real tablet with a Bluetooth printer before rollout.
 
 ---
 

@@ -89,7 +89,7 @@ class AIWaiterService:
             context = await build_context(self.db, cafe_id, session_id, table_id, table_number, preferences, self.cart_service)
             executor = AIWaiterToolExecutor(
                 db=self.db, cafe_id=cafe_id, session_id=session_id, table_id=table_id, table_number=table_number,
-                menu=context.menu, cart_service=self.cart_service, preferences=preferences,
+                menu=context.menu, cart_service=self.cart_service, preferences=context.preferences,
             )
             tools = tool_definitions(context.menu)
 

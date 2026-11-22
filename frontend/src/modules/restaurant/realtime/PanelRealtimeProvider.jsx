@@ -8,7 +8,7 @@ import { useToast } from '@/shared/ui/toast';
 import { PanelApiError, panelFetch, usePanelAuth } from '../api/client';
 import { panelKeys } from '../api/hooks';
 import { CALL_REASON_LABEL } from '../lib/order-flow';
-import { notifyDesktop, playAlert, unlockAudio } from '../lib/alerts';
+import { notifyDesktop, playAlert, resumeRingIfNeeded, unlockAudio } from '../lib/alerts';
 
 const PanelRealtimeContext = React.createContext('disconnected');
 
@@ -48,17 +48,27 @@ export function PanelRealtimeProvider({ children }) {
   const [status, setStatus] = React.useState('disconnected');
 
   React.useEffect(() => {
+    // Phones and tablets only count the END of a tap (touchend/click) as permission to play sound,
+    // not pointerdown, so listen to all of them. Capture phase: a button that stops propagation still counts.
+    const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
     const onGesture = () => unlockAudio();
-    window.addEventListener('pointerdown', onGesture);
-    window.addEventListener('keydown', onGesture);
-    return () => {
-      window.removeEventListener('pointerdown', onGesture);
-      window.removeEventListener('keydown', onGesture);
-    };
+    GESTURES.forEach((g) => window.addEventListener(g, onGesture, true));
+    return () => GESTURES.forEach((g) => window.removeEventListener(g, onGesture, true));
   }, []);
 
   React.useEffect(() => {
-    const client = new WebSocketClient(undefined, { fetchTicket: fetchStaffTicket, maxReconnectAttempts: 3 });
+    // The panel stays open all day: never give up reconnecting (backoff is capped at ~15s).
+    const client = new WebSocketClient(undefined, { fetchTicket: fetchStaffTicket, maxReconnectAttempts: Infinity });
+
+    // Back on wifi, or the tablet woke up / tab came to the front: reconnect now and catch up on orders.
+    const wake = () => {
+      if (document.visibilityState === 'hidden') return;
+      resumeRingIfNeeded();
+      qc.invalidateQueries({ queryKey: panelKeys.board });
+      if (client.getStatus() === 'disconnected') void client.connect();
+    };
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
     let hasConnected = false;
     let wasDown = false;
 
@@ -159,6 +169,8 @@ export function PanelRealtimeProvider({ children }) {
 
     client.connect();
     return () => {
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
       unStatus();
       unSub();
       client.close();

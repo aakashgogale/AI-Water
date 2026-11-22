@@ -347,10 +347,21 @@ async def list_admin_menu(
     items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=1000)
     categories = await db.menu_categories.find(query).sort("sort_order", 1).to_list(length=200)
     deals = await db.deals.find(query).sort("created_at", -1).to_list(length=200)
+    from app.modules.menu import combos as combo_rules
+
+    by_id = {str(i["_id"]): i for i in items}
+    out = []
+    for doc in items:
+        item = normalize_item(doc)
+        if combo_rules.is_combo(doc):
+            parts = {i: by_id[i] for i in combo_rules.component_ids(doc) if i in by_id}
+            item["combo_info"] = combo_rules.panel_combo(doc, parts)
+        out.append(item)
     return {
         "categories": [normalize_doc_id(c) for c in categories],
-        "items": [normalize_item(i) for i in items],
+        "items": out,
         "deals": [normalize_doc_id(d) for d in deals],
+        **({"combos_active": await combo_rules.combos_active(db, scope)} if scope else {}),
     }
 
 

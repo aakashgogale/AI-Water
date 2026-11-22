@@ -8,6 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from app.modules.cafes.hours import unorderable_sections
+from app.modules.menu import combos as combo_rules
 from app.modules.menu.stock import is_sold_out, today_ist
 from app.modules.menu.repository import MenuRepository
 from app.modules.menu.serializers import food_type
@@ -25,12 +26,14 @@ def _rupees(paise: int) -> str:
 @dataclass
 class MenuIndex:
     items: List[Dict[str, Any]] = field(default_factory=list)
+    # The dishes inside the combos on this menu, by id (a combo's line and details name them).
+    components: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     _by_code: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     _code_of: Dict[str, str] = field(default_factory=dict)
 
     @classmethod
-    def build(cls, items: List[Dict[str, Any]]) -> "MenuIndex":
-        index = cls(items=items)
+    def build(cls, items: List[Dict[str, Any]], components: Optional[Dict[str, Dict[str, Any]]] = None) -> "MenuIndex":
+        index = cls(items=items, components=components or {})
         short: Dict[str, List[str]] = defaultdict(list)
         for item in items:
             short[str(item["_id"])[-6:]].append(str(item["_id"]))
@@ -82,6 +85,29 @@ class MenuIndex:
                 ordered.append(item)
         return ordered[:limit]
 
+    def combo_text(self, item: Dict[str, Any]) -> str:
+        """`COMBO: Veg Burger + Fries + Drink (Coke / Cold Coffee +₹30) · ₹329 separately, saves ₹80`"""
+        bits = []
+        for part in combo_rules.fixed_parts(item):
+            doc = self.components.get(str(part["item_id"]))
+            if doc:
+                qty = int(part.get("quantity") or 1)
+                bits.append(f"{qty} x {doc['name']}" if qty > 1 else doc["name"])
+        for group in combo_rules.choice_groups(item):
+            options = []
+            for option in group.get("options") or []:
+                doc = self.components.get(str(option.get("item_id")))
+                if combo_rules.part_orderable(doc):
+                    extra = int(option.get("extra_price_paise") or 0)
+                    options.append(doc["name"] + (f" +{_rupees(extra)}" if extra else ""))
+            bits.append(f"{group.get('name') or 'choice'} ({' / '.join(options)})")
+        text = "COMBO: " + " + ".join(bits)
+        separate = combo_rules.separate_price_paise(item, self.components)
+        saves = separate - int(item.get("price_paise") or 0)
+        if saves > 0:
+            text += f" · {_rupees(separate)} separately, saves {_rupees(saves)}"
+        return text
+
     def sections(self) -> List[str]:
         return sorted({(i.get("category") or "").strip() for i in self.items if (i.get("category") or "").strip()})
 
@@ -93,6 +119,8 @@ class MenuIndex:
             parts.append("sizes: " + " / ".join(f"{v['name']} {_rupees(int(v['price_paise']))}" for v in variants))
         if item.get("add_ons"):
             parts.append("add-ons")
+        if combo_rules.is_combo(item):
+            parts.append(self.combo_text(item))
         tags = [t for t in item.get("dietary_tags") or [] if str(t).lower() in ("vegan", "jain", "spicy", "gluten-free")]
         if tags:
             parts.append(", ".join(tags))
@@ -127,10 +155,20 @@ class MenuIndex:
 
 
 async def load_menu_index(menu_repo: MenuRepository, cafe_id: str) -> MenuIndex:
-    """What diners can order right now: published, available, in a section that is on and inside its time slot."""
+    """
+    What diners can order right now: published, available, in a section that is on and inside its time slot;
+    combos only while the restaurant sells them and every dish inside can be made.
+    """
     hidden = await unorderable_sections(menu_repo.db, cafe_id)
     items = [
         i for i in await menu_repo.get_published_menu(cafe_id)
         if i.get("is_available", True) and not is_sold_out(i) and (i.get("category") or "").strip().lower() not in hidden
     ]
-    return MenuIndex.build(items)
+    components: Dict[str, Dict[str, Any]] = {}
+    if any(combo_rules.is_combo(i) for i in items):
+        if await combo_rules.combos_active(menu_repo.db, cafe_id):
+            components = await combo_rules.load_components(menu_repo.db, cafe_id, items)
+            items = [i for i in items if not combo_rules.combo_problem(i, components)]
+        else:
+            items = [i for i in items if not combo_rules.is_combo(i)]
+    return MenuIndex.build(items, components)

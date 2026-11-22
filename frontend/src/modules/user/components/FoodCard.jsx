@@ -6,7 +6,7 @@ import { useGroupOrder } from '../context/GroupOrderContext';
 import { FoodImage } from './FoodImage';
 import { DishSheet } from './DishSheet';
 import { HeartButton } from './HeartButton';
-import { foodTypeOf, trackDish } from '../services/userApiService';
+import { comboNeedsChoice, comboSummary, foodTypeOf, trackDish } from '../services/userApiService';
 import { useUserSession } from '../context/UserSessionContext';
 
 const SEEN_AFTER_MS = 900;
@@ -70,9 +70,11 @@ export function SpiceBadge({ level }) {
   );
 }
 
-/** Veg / Egg / Non-Veg mark, as on Indian menus. */
+/** Veg / Egg / Non-Veg mark, as on Indian menus. A pure veg restaurant shows none: everything there is veg. */
 export function FoodMark({ item }) {
+  const { session } = useUserSession();
   const mark = FOOD_MARK[foodTypeOf(item)];
+  if (session?.cafeFoodType === 'veg') return null;
   return (
     <span
       className={`w-3.5 h-3.5 rounded-sm border flex items-center justify-center shrink-0 ${mark.box}`}
@@ -94,7 +96,8 @@ export function DishAddButton({ item, compact = false, source }) {
   const { isLocked, isHost } = useGroupOrder();
   const [choosing, setChoosing] = useState(false);
   const hasSizes = (item.variants || []).length > 0;
-  const hasChoices = hasSizes || (item.addOns || []).length > 0;
+  // A combo whose choice groups leave only one dish each needs no choosing: ADD adds it straight away.
+  const hasChoices = hasSizes || (item.addOns || []).length > 0 || comboNeedsChoice(item);
   const lockedForMe = isGroupCart && isLocked && !isHost;
 
   // In group mode each diner controls their own lines on the menu card, while still seeing if friends added it.
@@ -227,8 +230,13 @@ export function FoodCard({ item }) {
             <HeartButton itemId={item.id} name={item.name} className="-my-1 ml-auto" />
           </div>
 
-          {(item.isSpecialToday || item.isChefsSpecial || item.isNew) && (
+          {(item.isSpecialToday || item.isChefsSpecial || item.isNew || item.isCombo) && (
             <div className="mt-1 flex items-center gap-1 flex-wrap">
+              {item.isCombo && (
+                <span className="inline-flex items-center rounded-md bg-amber-500 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                  Combo
+                </span>
+              )}
               {item.isSpecialToday && (
                 <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">
                   <span aria-hidden="true">★</span>
@@ -248,9 +256,13 @@ export function FoodCard({ item }) {
               )}
             </div>
           )}
-          <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
-            {item.description}
-          </p>
+          {item.isCombo ? (
+            <p className="text-[11px] font-medium text-zinc-600 line-clamp-2 mt-0.5">{comboSummary(item.combo)}</p>
+          ) : (
+            <p className="text-[11px] text-zinc-400 line-clamp-1 mt-0.5">
+              {item.description}
+            </p>
+          )}
           <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="text-sm font-extrabold text-zinc-950">
               {formatCurrency(item.price)}
@@ -258,6 +270,11 @@ export function FoodCard({ item }) {
             {item.originalPrice && item.originalPrice > item.price && (
               <span className="text-xs text-zinc-400 line-through">
                 {formatCurrency(item.originalPrice)}
+              </span>
+            )}
+            {item.isCombo && item.combo?.savings > 0 && (
+              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">
+                Save {formatCurrency(item.combo.savings)}
               </span>
             )}
             <SpiceBadge level={item.spiceLevel} />

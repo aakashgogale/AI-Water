@@ -14,6 +14,16 @@ import { Button } from '../../components/ui';
 // Guests' "ready in about" time uses the upper end; a dish left unset is learned from the kitchen's own orders.
 export const PREP_TIMES = ['2-5 mins', '5-10 mins', '10-15 mins', '10-20 mins', '15-20 mins', '20-25 mins', '25-35 mins', '35-45 mins', '45-60 mins'];
 
+// Industry-standard portion size presets for fast 1-click addition
+export const SIZE_PRESETS = [
+  { label: 'Half / Full', sizes: ['Half', 'Full'] },
+  { label: 'Regular / Large', sizes: ['Regular', 'Large'] },
+  { label: 'Small / Med / Large', sizes: ['Small', 'Medium', 'Large'] },
+  { label: 'Single / Double', sizes: ['Single', 'Double'] },
+  { label: 'Qtr / Half / Full', sizes: ['Quarter', 'Half', 'Full'] },
+  { label: '6 Pcs / 12 Pcs', sizes: ['6 Pcs', '12 Pcs'] },
+];
+
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
 /** Uploaded files are stored as `/uploads/...` on the API host. */
@@ -24,7 +34,13 @@ export function assetUrl(url) {
 
 /** Checks then uploads one photo; resolves to the stored URL. */
 export async function uploadPhoto(file) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+  const name = file.name || '';
+  const ext = name.split('.').pop()?.toLowerCase();
+  const validExts = ['jpg', 'jpeg', 'png', 'webp', 'jfif'];
+  const validTypes = ['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/x-png', 'image/webp', 'image/jfif'];
+
+  const isValid = (file.type && validTypes.includes(file.type.toLowerCase())) || validExts.includes(ext);
+  if (!isValid) {
     throw new Error('Use a JPG, PNG or WebP photo.');
   }
   if (file.size > MAX_PHOTO_BYTES) throw new Error('Photo is larger than 5 MB.');
@@ -202,7 +218,7 @@ export function PhotoField({ value, onChange, disabled, hint, previewClassName }
         )}
       </div>
       <p className="mt-2 text-xs text-text-muted">{hint ?? 'JPG, PNG or WebP, up to 5 MB.'}</p>
-      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={pick} />
+      <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp,image/jpg,.jpg,.jpeg,.png,.webp,.jfif" className="hidden" onChange={pick} />
     </div>
   );
 }

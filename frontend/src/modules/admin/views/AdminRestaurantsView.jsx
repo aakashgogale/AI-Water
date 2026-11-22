@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import QRCode from 'qrcode';
 import {
   Store,
   Search,
@@ -26,9 +27,10 @@ import {
   ChevronRight,
   Utensils,
   Copy,
+  Download,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
-import { RestaurantNotes, ViewAsButton } from '../components/SupportTools';
+import { ManageCafeButton, RestaurantNotes, ViewAsButton } from '../components/SupportTools';
 import { useAdminPermission } from '../services/adminSecurity';
 import { Link } from 'react-router-dom';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
@@ -207,6 +209,28 @@ export function AdminRestaurantsView() {
   const showNotice = (msg) => {
     setActionNotice(msg);
     setTimeout(() => setActionNotice(''), 3500);
+  };
+
+  const downloadTableQr = async (url, filename = 'table-qr.png') => {
+    if (!url) return;
+    try {
+      const dataUrl = await QRCode.toDataURL(url, {
+        width: 1024,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: { dark: '#000000', light: '#ffffff' },
+      });
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showNotice(`Downloaded ${filename}`);
+    } catch (err) {
+      console.error(err);
+      showNotice('Failed to download QR code');
+    }
   };
 
   const filtered = (restaurants || []).filter((r) => {
@@ -483,6 +507,9 @@ export function AdminRestaurantsView() {
                     {/* Actions */}
                     <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        {/* Manage Cafe Full Edit Access */}
+                        <ManageCafeButton cafeId={cafe.id} cafeName={cafe.name} compact />
+
                         {/* Generate QR Standee Modal */}
                         <button
                           onClick={() => setQrModalCafe(cafe)}
@@ -811,12 +838,15 @@ export function AdminRestaurantsView() {
                   <p className="text-xs text-zinc-400 mt-0.5">{selectedCafe.tagline || selectedCafe.city}</p>
                 </div>
               </div>
-              <button
-                onClick={() => setSelectedCafe(null)}
-                className="p-2 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <ManageCafeButton cafeId={selectedCafe.id} cafeName={selectedCafe.name} />
+                <button
+                  onClick={() => setSelectedCafe(null)}
+                  className="p-2 rounded-xl text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             {/* Tabs */}
@@ -869,9 +899,15 @@ export function AdminRestaurantsView() {
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {activeTab === 'support' && canSeeSupport && (
                 <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
-                    <p className="text-xs text-zinc-500">See their panel exactly as they do, read-only. The visit is recorded.</p>
-                    <ViewAsButton cafeId={selectedCafe.id} cafeName={selectedCafe.name} />
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800">
+                    <div>
+                      <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200">Super Admin &amp; Support Console</p>
+                      <p className="text-xs text-zinc-500 mt-0.5">Manage this cafe with full edit access (edit dishes, prices, settings) or open read-only.</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <ManageCafeButton cafeId={selectedCafe.id} cafeName={selectedCafe.name} />
+                      <ViewAsButton cafeId={selectedCafe.id} cafeName={selectedCafe.name} />
+                    </div>
                   </div>
                   <Link to={`/admin/support?q=${encodeURIComponent(selectedCafe.name || '')}`} className="block text-xs font-semibold text-zinc-700 hover:underline dark:text-zinc-200">
                     Their support tickets →
@@ -934,15 +970,25 @@ export function AdminRestaurantsView() {
 
                           <div className="flex items-center gap-1.5 shrink-0">
                             {table.qr_url && (
-                              <a
-                                href={table.qr_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                title="Open this table's ordering link"
-                                className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadTableQr(table.qr_url, `${selectedCafe?.slug || 'cafe'}-table-${table.number}-qr.png`)}
+                                  title="Download table QR code"
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600 cursor-pointer"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </button>
+                                <a
+                                  href={table.qr_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title="Open this table's ordering link"
+                                  className="p-1 rounded-lg text-zinc-400 hover:text-emerald-600"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5" />
+                                </a>
+                              </>
                             )}
                             <span
                               className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${

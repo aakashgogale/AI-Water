@@ -10,6 +10,7 @@ import {
   X,
   ExternalLink,
   Layers,
+  Download,
 } from 'lucide-react';
 import { adminService } from '../services/adminService';
 import { UniversalQrStandeeModal } from '@/shared/components/UniversalQrStandeeModal';
@@ -84,6 +85,34 @@ export function AdminTablesView() {
     setTimeout(() => setActionNotice(''), 3000);
   };
 
+  const downloadQrCode = async (value, filename = 'qr-code.png') => {
+    if (!value) {
+      showNotice('QR URL not available');
+      return;
+    }
+    try {
+      const dataUrl = await QRCode.toDataURL(value, {
+        width: 1024,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: {
+          dark: '#000000',
+          light: '#ffffff',
+        },
+      });
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showNotice(`Downloaded ${filename}`);
+    } catch (err) {
+      console.error('Failed to download QR code:', err);
+      showNotice('Failed to download QR code');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Toast Notice */}
@@ -109,6 +138,14 @@ export function AdminTablesView() {
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => downloadQrCode(masterUrl, `${currentCafe?.slug || 'cafe'}-master-qr.png`)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-700/60 shadow-xs transition-colors cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            Download Master QR
+          </button>
           <button
             onClick={() => setShowUniversalModal(true)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition-colors cursor-pointer"
@@ -165,12 +202,21 @@ export function AdminTablesView() {
       <div className="bg-gradient-to-r from-zinc-900 to-zinc-800 text-white rounded-3xl p-6 shadow-md border border-zinc-700/60 flex flex-col md:flex-row items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-center gap-5 text-center sm:text-left">
           {/* Universal QR Code Thumbnail */}
-          <div className="w-28 h-28 bg-white p-2.5 rounded-2xl shrink-0 shadow-lg flex items-center justify-center">
+          <div className="relative group w-28 h-28 bg-white p-2.5 rounded-2xl shrink-0 shadow-lg flex items-center justify-center overflow-hidden">
             <QrImage
               value={masterUrl}
               alt={`${currentCafe?.name} Master QR`}
               className="w-full h-full object-contain rounded-lg"
             />
+            <button
+              type="button"
+              onClick={() => downloadQrCode(masterUrl, `${currentCafe?.slug || 'cafe'}-master-qr.png`)}
+              className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[11px] font-bold cursor-pointer"
+              title="Download Master QR Code"
+            >
+              <Download className="w-5 h-5 mb-1 text-white" />
+              Download
+            </button>
           </div>
 
           <div className="space-y-1.5 max-w-lg">
@@ -194,6 +240,14 @@ export function AdminTablesView() {
 
         {/* Action Buttons */}
         <div className="flex flex-col sm:flex-row md:flex-col gap-2.5 shrink-0 w-full md:w-auto">
+          <button
+            type="button"
+            onClick={() => downloadQrCode(masterUrl, `${currentCafe?.slug || 'cafe'}-master-qr.png`)}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition-all active:scale-95 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>Download Master QR</span>
+          </button>
           <button
             onClick={() => setShowUniversalModal(true)}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-white text-zinc-950 hover:bg-zinc-100 shadow-md transition-all active:scale-95 cursor-pointer"
@@ -221,6 +275,7 @@ export function AdminTablesView() {
         )}
         {tablesList.map((table) => {
           const isOccupied = table.status === 'occupied';
+          const tableUrl = table.qr_url || (currentCafe ? `${customerOrigin()}/user/welcome?cafe=${encodeURIComponent(currentCafe.slug)}&table=${table.number}` : '');
           return (
             <div
               key={table.id}
@@ -253,11 +308,22 @@ export function AdminTablesView() {
 
                 {/* QR Code Graphic Preview */}
                 <div className="mt-4 p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-100 dark:border-zinc-800 flex flex-col items-center text-center">
-                  <QrImage
-                    value={table.qr_url}
-                    alt={`QR Table ${table.number}`}
-                    className="w-24 h-24 rounded-xl border border-white dark:border-zinc-700 shadow-2xs"
-                  />
+                  <div className="relative group overflow-hidden rounded-xl">
+                    <QrImage
+                      value={tableUrl}
+                      alt={`QR Table ${table.number}`}
+                      className="w-24 h-24 rounded-xl border border-white dark:border-zinc-700 shadow-2xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => downloadQrCode(tableUrl, `${currentCafe?.slug || 'cafe'}-table-${table.number}-qr.png`)}
+                      className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[10px] font-bold cursor-pointer"
+                      title={`Download Table ${table.number} QR Code`}
+                    >
+                      <Download className="w-4 h-4 mb-0.5 text-white" />
+                      Download
+                    </button>
+                  </div>
                   <span className="text-[10px] text-zinc-400 font-medium mt-2">
                     Dine-in Order QR • {table.capacity || 4} Guests
                   </span>
@@ -267,20 +333,32 @@ export function AdminTablesView() {
               {/* Actions */}
               <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800 text-xs">
                 <button
+                  type="button"
                   onClick={() => setPreviewTable(table)}
                   className="font-semibold text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer"
                 >
                   Print Standee
                 </button>
-                <a
-                  href={table.qr_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-zinc-400 hover:text-zinc-700 transition-colors"
-                  title="Open this table's ordering link"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                </a>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadQrCode(tableUrl, `${currentCafe?.slug || 'cafe'}-table-${table.number}-qr.png`)}
+                    className="inline-flex items-center gap-1 font-semibold text-zinc-600 hover:text-emerald-600 dark:text-zinc-300 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                    title={`Download QR for Table ${table.number}`}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download</span>
+                  </button>
+                  <a
+                    href={tableUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors p-0.5"
+                    title="Open this table's ordering link"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
               </div>
             </div>
           );
@@ -316,8 +394,15 @@ export function AdminTablesView() {
 
             <div className="flex justify-end gap-2 pt-2">
               <button
+                type="button"
+                onClick={() => downloadQrCode(previewTable.qr_url || `${customerOrigin()}/user/welcome?cafe=${encodeURIComponent(currentCafe?.slug || '')}&table=${previewTable.number}`, `${currentCafe?.slug || 'cafe'}-table-${previewTable.number}-qr.png`)}
+                className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Download className="w-4 h-4" /> Download QR
+              </button>
+              <button
                 onClick={() => window.print()}
-                className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-zinc-800 text-white dark:bg-zinc-100 dark:text-zinc-900 shadow-xs flex items-center justify-center gap-2 cursor-pointer hover:bg-zinc-700 transition-colors"
               >
                 <Printer className="w-4 h-4" /> Print Acrylic Standee
               </button>

@@ -73,7 +73,13 @@ export function MenuHomePage() {
   const hasTodaysSpecials = todaysSpecials.length > 0;
   const specials = showSpecials ? (hasTodaysSpecials ? todaysSpecials : visible.filter((item) => item.isPopular)) : [];
   const specialIds = new Set(specials.map((i) => i.id));
-  const fromMenu = visible.filter((item) => !specialIds.has(item.id)).slice(0, 8);
+  // Combos get their own row (biggest saving first), so guests see the meal deals before the single dishes.
+  const combos = visible
+    .filter((item) => item.isCombo && !specialIds.has(item.id))
+    .sort((a, b) => (b.combo?.savings || 0) - (a.combo?.savings || 0))
+    .slice(0, 4);
+  const comboIds = new Set(combos.map((i) => i.id));
+  const fromMenu = visible.filter((item) => !specialIds.has(item.id) && !comboIds.has(item.id)).slice(0, 8);
   // Your usuals: the dishes you hearted, then what you order most here (in Veg Mode, only veg ones).
   const usuals = session.isPreview ? [] : usualsFrom(visible, favourites, 4);
   // Only sections with something to show (in Veg Mode, a section of only non-veg dishes is left out).
@@ -193,6 +199,17 @@ export function MenuHomePage() {
                 </section>
               )}
 
+              {combos.length > 0 && (
+                <section className="space-y-2.5" aria-label="Combos">
+                  {sectionHeader('Combos & meal deals', specials.length === 0 ? vegBadge : null)}
+                  <div className="space-y-2.5">
+                    {combos.map((item) => (
+                      <FoodCard key={item.id} item={item} />
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {fromMenu.length > 0 && (
                 <section className="space-y-2.5">
                   {sectionHeader('From the Menu', specials.length === 0 ? vegBadge : null)}
@@ -204,7 +221,7 @@ export function MenuHomePage() {
                 </section>
               )}
 
-              {specials.length === 0 && fromMenu.length === 0 && (
+              {specials.length === 0 && combos.length === 0 && fromMenu.length === 0 && (
                 <EmptyState
                   title="No veg dishes to show"
                   description="Turn off Veg Mode to see the full menu."

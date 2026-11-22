@@ -17,7 +17,7 @@ export const adminSupport = {
   editNote: (noteId, body) => send(`/v1/admin/support/notes/note/${noteId}`, 'PATCH', body),
   deleteNote: (noteId) => send(`/v1/admin/support/notes/note/${noteId}`, 'DELETE'),
 
-  startViewAs: (cafe_id, reason, ticket_id) => send('/v1/admin/support/view-as', 'POST', { cafe_id, reason, ticket_id }),
+  startViewAs: (cafe_id, reason, ticket_id, mode = 'manage') => send('/v1/admin/support/view-as', 'POST', { cafe_id, reason, ticket_id, mode }),
   viewAsSessions: (cafe_id) => panelFetch('/v1/admin/support/view-as-sessions', { ...ADMIN, query: { cafe_id } }),
   endViewAs: (id) => send(`/v1/admin/support/view-as-sessions/${id}/end`, 'POST'),
 };

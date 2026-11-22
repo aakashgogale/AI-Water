@@ -73,14 +73,23 @@ async def _annotate(db, cafe_id: str, items: List[Dict[str, Any]]) -> List[Dict[
         key = (_norm(item["name"]), _norm(item["category"]))
         seen[key] = seen.get(key, 0) + 1
 
+    # A pure veg restaurant's dishes are veg, whatever the photo reading guessed.
+    from app.modules.cafes.public import cafe_food_type
+
+    pure_veg = cafe_food_type(await db.cafes.find_one({"_id": ObjectId(cafe_id) if ObjectId.is_valid(str(cafe_id)) else cafe_id}, {"food_type": 1})) == "veg"
     out = []
     for item in items:
+        if pure_veg:
+            item = {**item, "diet": "veg"}
         problems = []
+        variants = item.get("variants") or []
+        v_prices = [v.get("price_paise") for v in variants if v.get("price_paise")]
+        if not item.get("price_paise") and v_prices:
+            item["price_paise"] = min(v_prices)
         if not item.get("price_paise"):
             problems.append("Add a price")
         if not item.get("diet"):
             problems.append("Mark veg, non-veg or egg")
-        variants = item.get("variants") or []
         if any(not v.get("price_paise") for v in variants):
             problems.append("Add a price for every size")
         names = [_norm(v.get("name", "")) for v in variants]
@@ -311,15 +320,18 @@ async def publish_menu_import(
     now = _now()
     item_docs = []
     for item in chosen:
+        raw_variants = [v for v in (item.get("variants") or []) if v.get("price_paise")]
+        sorted_variants = sorted(raw_variants, key=lambda v: v.get("price_paise") or 0)
         variants = [
             {"id": f"{re.sub(r'[^a-z0-9]+', '-', v['name'].lower()).strip('-')[:30] or 'size'}-{n}", "name": v["name"], "price_paise": v["price_paise"]}
-            for n, v in enumerate(item.get("variants") or [], start=1)
+            for n, v in enumerate(sorted_variants, start=1)
         ]
+        effective_price = sorted_variants[0]["price_paise"] if sorted_variants else item["price_paise"]
         menu_item = MenuItemCreate(
             name=item["name"],
             description=item.get("description") or "",
             category=item["category"].strip(),
-            price_paise=item["price_paise"],
+            price_paise=effective_price,
             dietary_tags=[item["diet"]],
             variants=variants,
             image_url=(doc.get("images") or {}).get(item["key"]) if item.get("use_image", True) else None,

@@ -22,6 +22,11 @@ const EMPTY_CART = { lines: [], dealCode: null, removed: [], aiAssisted: false, 
 const UserCartContext = createContext(null);
 
 const sameDish = (line, itemId, variantId) => line.itemId === itemId && (line.variantId || null) === (variantId || null);
+const picksKey = (picks) =>
+  (picks || [])
+    .map((p) => `${p.group_id}:${p.item_id}`)
+    .sort()
+    .join('|');
 
 // The plain line of a dish (no note or add-ons) is where taps on the menu land; the server merges the same way.
 // In a group cart, only merge into the current diner's own line so each person's items stay attributed to them.
@@ -31,6 +36,7 @@ const plainLine = (lines, itemId, variantId, isGroup, mySessionId) =>
       sameDish(l, itemId, variantId) &&
       !l.note &&
       !(l.addOns || []).length &&
+      !(l.comboPicks || []).length &&
       (!isGroup || !mySessionId || l.addedBySessionId === mySessionId),
   );
 
@@ -103,6 +109,7 @@ export function UserCartProvider({ children }) {
       (l) =>
         sameDish(l, line.itemId, line.variantId) &&
         (l.note || '') === (line.note || '') &&
+        picksKey(l.comboPicks) === picksKey(line.comboPicks) &&
         (l.addedBySessionId || null) === (line.addedBySessionId || null),
     ) || line;
 
@@ -113,6 +120,8 @@ export function UserCartProvider({ children }) {
     const source = product.source === 'suggestion' ? 'suggestion' : undefined;
     // From the dish sheet: chosen extras and a note for the kitchen make their own cart line.
     const addOnIds = product.addOnIds || [];
+    // A combo: the dish picked in each choice group ([{group_id, item_id}]); the same picks share a line.
+    const comboPicks = product.comboPicks || [];
     const note = (product.note || '').trim();
     const custom = addOnIds.length > 0 || Boolean(note);
     const sid = getTableSessionId();
@@ -120,13 +129,24 @@ export function UserCartProvider({ children }) {
     trackDish('add', itemId);
     update((c) => {
       const isGroup = Boolean(c.groupId);
-      const existing = custom ? null : plainLine(c.lines, itemId, variantId, isGroup, sid);
+      const existing = custom
+        ? null
+        : comboPicks.length
+          ? c.lines.find(
+              (l) =>
+                sameDish(l, itemId, variantId) &&
+                !l.note &&
+                !(l.addOns || []).length &&
+                picksKey(l.comboPicks) === picksKey(comboPicks) &&
+                (!isGroup || !sid || l.addedBySessionId === sid),
+            )
+          : plainLine(c.lines, itemId, variantId, isGroup, sid);
       const lines = existing
         ? c.lines.map((l) => (l === existing ? { ...l, quantity: l.quantity + quantity } : l))
         : [
             ...c.lines,
             {
-              id: `local-${itemId}-${variantId || ''}-${custom ? Date.now() : sid || ''}`,
+              id: `local-${itemId}-${variantId || ''}-${custom || comboPicks.length ? Date.now() : sid || ''}`,
               itemId,
               variantId,
               name: product.name,
@@ -135,6 +155,8 @@ export function UserCartProvider({ children }) {
               imageUrl: product.imageUrl,
               note,
               addOns: product.addOnNames || [],
+              comboPicks,
+              comboParts: product.comboPartNames || [],
               source,
               addedBySessionId: isGroup ? sid : null,
               addedByName: isGroup ? 'You' : null,
@@ -142,7 +164,7 @@ export function UserCartProvider({ children }) {
           ];
       return { ...c, lines };
     });
-    send(() => userApiService.addCartItem({ itemId, variantId, quantity, note, addOnIds, source }));
+    send(() => userApiService.addCartItem({ itemId, variantId, quantity, note, addOnIds, comboPicks, source }));
   };
 
   const updateQuantity = (lineId, newQty) => {

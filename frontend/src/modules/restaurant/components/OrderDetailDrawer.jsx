@@ -182,6 +182,11 @@ function OrderBody({ order }) {
                     <span className="mr-1.5 tabular-nums text-text-muted">{item.quantity}×</span>
                     {item.name}
                   </p>
+                  {item.combo_parts?.length > 0 && (
+                    <p className="mt-0.5 pl-6 text-xs text-text-muted">
+                      {item.combo_parts.map((p) => ((p.quantity || 1) > 1 ? `${p.quantity} × ${p.name}` : p.name)).join(' + ')}
+                    </p>
+                  )}
                   {addOns.length > 0 && <p className="mt-0.5 pl-6 text-xs text-text-subtle">+ {addOns.map((a) => a.name || a).join(', ')}</p>}
                   {note && <p className="ml-6 mt-1 inline-block rounded bg-tone-amber-soft px-1.5 py-0.5 text-xs font-medium text-tone-amber-fg">» {note}</p>}
                 </div>
@@ -568,14 +573,16 @@ function KotButton({ order, inKitchen, onBrowserPrint }) {
     ) : null;
   }
   if (!show) return null;
-  const kot = jobs.find((j) => j.kind === 'kot' && !j.reprint) ?? jobs.find((j) => j.kind === 'kot');
+  // A KOT still on its way blocks Reprint: pressing it again only queues a duplicate that comes out together.
+  const inFlight = jobs.find((j) => j.kind === 'kot' && (j.status === 'queued' || j.status === 'sent'));
+  const kot = inFlight ?? jobs.find((j) => j.kind === 'kot' && !j.reprint) ?? jobs.find((j) => j.kind === 'kot');
   const label = kot?.status === 'printed' ? `KOT #${kot.kot_no} printed` : kot?.status === 'failed' ? `KOT #${kot.kot_no} didn't print` : kot ? `KOT #${kot.kot_no} printing…` : null;
   return (
     <div className="flex items-center gap-2">
       {label && (
         <span className={cn('text-xs', kot.status === 'failed' ? 'text-tone-red-fg' : 'text-text-muted')}>{label}</span>
       )}
-      <Button loading={reprint.isPending} onClick={() => reprint.mutate(order.id)}>
+      <Button loading={reprint.isPending} disabled={Boolean(inFlight)} onClick={() => reprint.mutate(order.id)}>
         <Printer /> {kot ? 'Reprint KOT' : 'Print KOT'}
       </Button>
     </div>

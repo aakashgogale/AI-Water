@@ -131,7 +131,19 @@ export function OrdersPage() {
           missing.push(line.name);
           return;
         }
-        addToCart({ ...dish, name: line.name, price: line.price, variantId: line.variantId || null, addOnIds: line.addOnIds || [], note: line.note || '' }, line.quantity || 1);
+        addToCart(
+          {
+            ...dish,
+            name: line.name,
+            price: line.price,
+            variantId: line.variantId || null,
+            addOnIds: line.addOnIds || [],
+            comboPicks: line.comboPicks || [],
+            comboPartNames: line.comboParts || [],
+            note: line.note || '',
+          },
+          line.quantity || 1,
+        );
         added += 1;
       });
       if (added && !missing.length) {

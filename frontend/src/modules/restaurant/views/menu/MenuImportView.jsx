@@ -42,7 +42,7 @@ import {
   THead,
   Textarea,
 } from '../../components/ui';
-import { FoodTypeMark, assetUrl } from './menuShared';
+import { FoodTypeMark, assetUrl, SIZE_PRESETS } from './menuShared';
 
 const MAX_PHOTOS = 5;
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -54,6 +54,31 @@ const DIETS = [
 ];
 
 const norm = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/*
+ * Veg / non-veg / egg when the printed menu doesn't say. In India every menu item is marked veg or non-veg (as on
+ * Swiggy and Zomato), with egg shown apart; drinks and dairy are veg. Only clear cases are marked, and each shows
+ * "check" so the owner confirms it. Bakes (cakes, brownies...) are left to the owner: they may or may not have egg.
+ */
+const NON_VEG_WORDS = /\b(chicken|mutton|lamb|goat|keema|fish|prawns?|shrimps?|crab|lobster|seafood|beef|pork|bacon|ham|salami|pepperoni|sausages?|tuna|salmon|meat|non[ -]?veg)\b/;
+const EGG_WORDS = /\b(eggs?|omelett?e|anda|bhurji)\b/;
+const BAKE_WORDS = /\b(cake|brownie|cookie|muffin|pastry|pastries|tiramisu|cheesecake|waffle|pancake|croissant|donut|doughnut)s?\b/;
+const DRINK_WORDS = /\b(coffee|espresso|americano|cappuccino|latte|mocha|macchiato|cortado|affogato|frappe|frappuccino|cold brew|tea|chai|matcha|milkshake|shake|smoothie|juice|lemonade|nimbu pani|soda|mojito|mocktail|lassi|buttermilk|chaas|cooler|hot chocolate|cola|coke|pepsi|sprite|fanta|thums up|7 ?up|limca|mirinda|red bull|energy drink|kombucha|tonic|water|milk|badam milk)\b/;
+const DRINK_SECTIONS = /\b(coffee|tea|chai|beverages?|drinks?|shakes?|smoothies?|juices?|mocktails?|coolers?|soft drinks?|cold drinks?|hot drinks?)\b/;
+const VEG_WORDS = /\b(veg|vegetable|paneer|aloo|dal|chole|rajma|mushroom|gobi|corn|palak|bhindi|matar|idli|dosa|uttapam|vada|poha|upma|samosa|pakora|naan|roti|paratha|kulcha|khichdi|pav bhaji|margherita)\b/;
+
+/** {diet, why} for a dish the menu didn't mark, or null when it isn't clear. */
+export function guessDiet(name, category) {
+  const text = norm(name);
+  if (!text) return null;
+  if (NON_VEG_WORDS.test(text)) return { diet: 'non-veg', why: 'meat or fish in the name' };
+  if (/\beggless\b/.test(text)) return { diet: 'veg', why: 'eggless' };
+  if (EGG_WORDS.test(text)) return { diet: 'egg', why: 'egg in the name' };
+  if (BAKE_WORDS.test(text)) return null;
+  if (DRINK_WORDS.test(text) || DRINK_SECTIONS.test(norm(category))) return { diet: 'veg', why: 'a drink' };
+  if (VEG_WORDS.test(text)) return { diet: 'veg', why: 'veg in the name' };
+  return null;
+}
 const formatWhen = (iso) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 // ----------------------------------------------------------------------------- upload
@@ -249,26 +274,45 @@ export function MenuImportUploadView() {
 // ----------------------------------------------------------------------------- review
 
 function toForm(items) {
-  return items.map((i) => ({
-    ...i,
-    price: paiseToRupeesInput(i.price_paise),
-    variants: (i.variants || []).map((v, n) => ({ id: `${i.key}-v${n}`, name: v.name, price: paiseToRupeesInput(v.price_paise) })),
-  }));
+  return items.map((i) => {
+    // Not marked on the printed menu: mark the clear cases (drinks, meat, egg) and say so, for the owner to check.
+    const guess = i.diet ? null : guessDiet(i.name, i.category);
+    const variants = (i.variants || []).map((v, n) => ({ id: `${i.key}-v${n}`, name: v.name, price: paiseToRupeesInput(v.price_paise) }));
+    const variantPrices = variants.map((v) => Number(v.price)).filter((p) => p > 0);
+    const minVariantPrice = variantPrices.length ? String(Math.min(...variantPrices)) : '';
+    const basePrice = paiseToRupeesInput(i.price_paise) || minVariantPrice;
+    return {
+      ...i,
+      diet: i.diet || guess?.diet || null,
+      diet_auto: guess ? guess.why : null,
+      price: basePrice,
+      variants,
+    };
+  });
 }
 
 function fromForm(rows) {
-  return rows.map((r) => ({
-    key: r.key,
-    name: r.name.trim(),
-    description: (r.description || '').trim(),
-    category: r.category.trim(),
-    price_paise: rupeesToPaise(r.price) || null,
-    diet: r.diet || null,
-    variants: r.variants.filter((v) => v.name.trim()).map((v) => ({ name: v.name.trim(), price_paise: rupeesToPaise(v.price) || null })),
-    include: r.include,
-    use_image: r.use_image !== false,
-    description_ai: Boolean(r.description_ai),
-  }));
+  return rows.map((r) => {
+    const validVariants = r.variants
+      .filter((v) => v.name.trim())
+      .map((v) => ({ name: v.name.trim(), price_paise: rupeesToPaise(v.price) || null }))
+      .sort((a, b) => (a.price_paise || 0) - (b.price_paise || 0));
+    const variantPrices = validVariants.map((v) => v.price_paise).filter((p) => p && p > 0);
+    const minVariantPrice = variantPrices.length ? Math.min(...variantPrices) : null;
+    const basePrice = minVariantPrice || rupeesToPaise(r.price) || null;
+    return {
+      key: r.key,
+      name: r.name.trim(),
+      description: (r.description || '').trim(),
+      category: r.category.trim(),
+      price_paise: basePrice,
+      diet: r.diet || null,
+      variants: validVariants,
+      include: r.include,
+      use_image: r.use_image !== false,
+      description_ai: Boolean(r.description_ai),
+    };
+  });
 }
 
 /** Same checks the server makes before publishing, so the owner sees them while editing. */
@@ -276,9 +320,11 @@ function problemsOf(row, counts) {
   const p = [];
   if (!row.name.trim()) p.push('Add a name');
   if (!row.category.trim()) p.push('Add a category');
-  if (rupeesToPaise(row.price) <= 0) p.push('Add a price');
-  if (!row.diet) p.push('Mark veg, non-veg or egg');
   const sizes = row.variants.filter((v) => v.name.trim());
+  const sizePrices = sizes.map((v) => rupeesToPaise(v.price)).filter((x) => x > 0);
+  const effectivePrice = rupeesToPaise(row.price) > 0 ? rupeesToPaise(row.price) : (sizePrices.length ? Math.min(...sizePrices) : 0);
+  if (effectivePrice <= 0) p.push('Add a price');
+  if (!row.diet) p.push('Mark veg, non-veg or egg');
   if (sizes.some((v) => rupeesToPaise(v.price) <= 0)) p.push('Add a price for every size');
   const names = sizes.map((v) => norm(v.name));
   if (new Set(names).size !== names.length) p.push('Two sizes have the same name');
@@ -305,7 +351,12 @@ export function MenuImportReviewView() {
   const [result, setResult] = React.useState(null);
 
   React.useEffect(() => {
-    if (draft && rows === null) setRows(toForm(draft.items));
+    if (draft && rows === null) {
+      const loaded = toForm(draft.items);
+      setRows(loaded);
+      // Types marked automatically exist only here until saved: count them as edits, so approving saves them first.
+      if (loaded.some((r) => r.diet_auto)) setDirty(true);
+    }
   }, [draft, rows]);
 
   // Leaving with unsaved edits asks first.
@@ -372,6 +423,11 @@ export function MenuImportReviewView() {
 
   const update = (key, patch) => {
     setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+    setDirty(true);
+  };
+  // "Mark all: Veg" on a category header: every dish in that section, in one tap.
+  const markCategory = (category, diet) => {
+    setRows((list) => list.map((r) => (norm(r.category) === norm(category) ? { ...r, diet, diet_auto: null } : r)));
     setDirty(true);
   };
   const setAll = (include) => {
@@ -586,6 +642,19 @@ export function MenuImportReviewView() {
                           {r.category.trim() && !existingCategories.has(norm(r.category)) && (
                             <span className="ml-2 font-normal text-text-subtle">· new category</span>
                           )}
+                          <span className="float-right font-normal">
+                            <span className="text-text-subtle">Mark all:</span>
+                            {DIETS.map((d) => (
+                              <button
+                                key={d.value}
+                                type="button"
+                                onClick={() => markCategory(r.category, d.value)}
+                                className="ml-2 rounded px-1 font-medium text-text-muted hover:bg-text/[0.06] hover:text-text cursor-pointer"
+                              >
+                                {d.label}
+                              </button>
+                            ))}
+                          </span>
                         </td>
                       </tr>
                     )}
@@ -612,6 +681,11 @@ export function MenuImportReviewView() {
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {r.duplicate_of && <Badge tone="amber">Already on your menu</Badge>}
                           {r.description_ai && r.description && <Badge tone="violet">AI-written description</Badge>}
+                          {r.diet_auto && r.diet && (
+                            <Badge tone="blue" title="Not marked on the printed menu. Change it if it's wrong.">
+                              Marked {DIETS.find((d) => d.value === r.diet)?.label.toLowerCase()} ({r.diet_auto}) · check
+                            </Badge>
+                          )}
                           {r.include &&
                             r.problems.map((p) => (
                               <Badge key={p} tone="red">
@@ -637,7 +711,7 @@ export function MenuImportReviewView() {
                       <TD className="w-36">
                         <div className="flex items-center gap-2">
                           {r.diet && <FoodTypeMark type={DIETS.find((d) => d.value === r.diet)?.mark} />}
-                          <Select value={r.diet || ''} onChange={(e) => update(r.key, { diet: e.target.value || null })} aria-label="Veg, non-veg or egg" wrapperClassName="min-w-[110px]">
+                          <Select value={r.diet || ''} onChange={(e) => update(r.key, { diet: e.target.value || null, diet_auto: null })} aria-label="Veg, non-veg or egg" wrapperClassName="min-w-[110px]">
                             <option value="">Choose…</option>
                             {DIETS.map((d) => (
                               <option key={d.value} value={d.value}>
@@ -647,12 +721,38 @@ export function MenuImportReviewView() {
                           </Select>
                         </div>
                       </TD>
-                      <TD className="w-44">
-                        <Button size="sm" variant="ghost" onClick={() => toggleExpanded(r.key)} aria-expanded={open}>
-                          {sizeCount ? `${sizeCount} size${sizeCount === 1 ? '' : 's'}` : 'Add sizes'}
-                          {r.description ? ' · note' : ''}
-                          <ChevronDown className={cn('transition-transform', open && 'rotate-180')} />
-                        </Button>
+                      <TD className="w-52">
+                        {sizeCount > 0 ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <button
+                              type="button"
+                              onClick={() => toggleExpanded(r.key)}
+                              className={cn(
+                                'flex max-w-[210px] items-center gap-1.5 rounded-lg border px-2 py-1 text-left text-xs transition-colors cursor-pointer',
+                                open
+                                  ? 'border-accent bg-accent/10 text-accent font-semibold shadow-xs'
+                                  : 'border-border/80 bg-surface-alt/70 text-text hover:border-border-strong hover:bg-surface-alt'
+                              )}
+                              aria-expanded={open}
+                              title={r.variants.filter((v) => v.name.trim()).map((v) => `${v.name}${v.price ? ` (₹${v.price})` : ''}`).join(', ')}
+                            >
+                              <span className="truncate font-semibold text-text">
+                                {r.variants
+                                  .filter((v) => v.name.trim())
+                                  .map((v) => `${v.name}${v.price ? ` ₹${v.price}` : ''}`)
+                                  .join(' · ')}
+                              </span>
+                              <ChevronDown className={cn('size-3.5 shrink-0 text-text-subtle transition-transform ml-auto', open && 'rotate-180')} />
+                            </button>
+                            {r.description && <span className="text-[10px] text-text-subtle">Has description note</span>}
+                          </div>
+                        ) : (
+                          <Button size="sm" variant="ghost" onClick={() => toggleExpanded(r.key)} aria-expanded={open}>
+                            <Plus className="size-3.5" /> Add sizes
+                            {r.description ? ' · note' : ''}
+                            <ChevronDown className={cn('transition-transform', open && 'rotate-180')} />
+                          </Button>
+                        )}
                       </TD>
                     </tr>
                     {open && (
@@ -668,40 +768,114 @@ export function MenuImportReviewView() {
                               onChange={(e) => update(r.key, { description: e.target.value, description_ai: false })}
                             />
                             <div>
-                              <p className="mb-1.5 text-[13px] font-medium text-text">
-                                Sizes <span className="font-normal text-text-subtle">Optional</span>
-                              </p>
+                              <div className="mb-2 flex items-center justify-between">
+                                <p className="text-[13px] font-semibold text-text">
+                                  Sizes / Portions <span className="font-normal text-text-subtle">({sizeCount} added)</span>
+                                </p>
+                                {r.variants.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const prices = r.variants.map((v) => Number(v.price)).filter((n) => n > 0);
+                                      if (prices.length) update(r.key, { price: String(Math.min(...prices)) });
+                                    }}
+                                    className="text-[11px] font-medium text-accent hover:underline cursor-pointer"
+                                  >
+                                    Sync base price to lowest size
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* Industry Standard Quick Presets */}
+                              <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-text-subtle">Quick presets:</span>
+                                {SIZE_PRESETS.map((preset) => (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => {
+                                      const base = r.price || '';
+                                      const newVariants = preset.sizes.map((name, index) => {
+                                        const existing = r.variants[index];
+                                        return {
+                                          id: existing?.id || `${r.key}-v${Date.now()}-${index}`,
+                                          name,
+                                          price: existing?.price || (index === 0 ? base : ''),
+                                        };
+                                      });
+                                      const validPrices = newVariants.map((v) => Number(v.price)).filter((n) => n > 0);
+                                      update(r.key, {
+                                        variants: newVariants,
+                                        price: validPrices.length ? String(Math.min(...validPrices)) : r.price,
+                                      });
+                                    }}
+                                    className="rounded-md border border-border/80 bg-surface px-2 py-0.5 text-[11px] font-medium text-text hover:border-accent hover:bg-accent/10 hover:text-accent transition-colors cursor-pointer"
+                                  >
+                                    {preset.label}
+                                  </button>
+                                ))}
+                              </div>
+
                               <div className="space-y-2">
-                                {r.variants.map((v) => (
+                                {r.variants.map((v, idx) => (
                                   <div key={v.id} className="flex items-center gap-2">
                                     <Input
                                       value={v.name}
                                       maxLength={40}
-                                      placeholder="Half"
+                                      placeholder={idx === 0 ? 'e.g. Half' : idx === 1 ? 'e.g. Full' : 'Size name'}
                                       aria-label="Size name"
                                       onChange={(e) => update(r.key, { variants: r.variants.map((x) => (x.id === v.id ? { ...x, name: e.target.value } : x)) })}
                                     />
-                                    <Input
-                                      inputMode="decimal"
-                                      value={v.price}
-                                      placeholder="₹"
-                                      aria-label="Size price in rupees"
-                                      className="w-28 tabular-nums"
-                                      onChange={(e) => update(r.key, { variants: r.variants.map((x) => (x.id === v.id ? { ...x, price: e.target.value } : x)) })}
-                                    />
-                                    <IconButton label="Remove size" variant="danger-ghost" onClick={() => update(r.key, { variants: r.variants.filter((x) => x.id !== v.id) })}>
+                                    <div className="relative w-32 shrink-0">
+                                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-text-subtle">₹</span>
+                                      <Input
+                                        inputMode="decimal"
+                                        value={v.price}
+                                        placeholder="0"
+                                        aria-label="Size price in rupees"
+                                        className="pl-6 tabular-nums"
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          const next = r.variants.map((x) => (x.id === v.id ? { ...x, price: val } : x));
+                                          const prices = next.map((x) => Number(x.price)).filter((n) => n > 0);
+                                          const minPrice = prices.length ? String(Math.min(...prices)) : r.price;
+                                          update(r.key, { variants: next, price: minPrice || r.price });
+                                        }}
+                                      />
+                                    </div>
+                                    <IconButton
+                                      label="Remove size"
+                                      variant="danger-ghost"
+                                      onClick={() => {
+                                        const next = r.variants.filter((x) => x.id !== v.id);
+                                        const prices = next.map((x) => Number(x.price)).filter((n) => n > 0);
+                                        update(r.key, { variants: next, price: prices.length ? String(Math.min(...prices)) : r.price });
+                                      }}
+                                    >
                                       <X />
                                     </IconButton>
                                   </div>
                                 ))}
-                                <Button
-                                  size="sm"
-                                  disabled={r.variants.length >= 12}
-                                  onClick={() => update(r.key, { variants: [...r.variants, { id: `${r.key}-v${Date.now()}`, name: '', price: '' }] })}
-                                >
-                                  <Plus />
-                                  Add size
-                                </Button>
+
+                                <div className="flex items-center gap-2 pt-1">
+                                  <Button
+                                    size="sm"
+                                    disabled={r.variants.length >= 12}
+                                    onClick={() => update(r.key, { variants: [...r.variants, { id: `${r.key}-v${Date.now()}`, name: '', price: '' }] })}
+                                  >
+                                    <Plus />
+                                    Add size
+                                  </Button>
+                                  {r.variants.length > 0 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => update(r.key, { variants: [] })}
+                                      className="ml-auto text-xs text-tone-red-fg hover:underline cursor-pointer"
+                                    >
+                                      Remove all sizes
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           </div>

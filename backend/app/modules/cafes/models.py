@@ -1,10 +1,10 @@
 import re
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from app.modules.cafes.hours import OrderingHours
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class PaymentMode(str, Enum):
@@ -19,6 +19,13 @@ class UpsellLevel(str, Enum):
     AGGRESSIVE = "aggressive"
 
 
+class CafeFoodType(str, Enum):
+    """What the kitchen serves: decides the veg filter and veg/non-veg marks guests see."""
+    BOTH = "both"  # veg and non-veg: guests get Veg Mode and a mark on every dish
+    VEG = "veg"  # pure veg: no filter and no marks, one "Pure Veg" badge; non-veg and egg dishes are refused
+    NON_VEG = "non_veg"  # a non-veg kitchen: no Veg Mode filter; dishes keep their marks (drinks are veg)
+
+
 class TaxConfig(BaseModel):
     gst_enabled: bool = False
     gst_rate_percent: float = 5.0  # Common for Indian restaurants/cafes
@@ -30,6 +37,21 @@ class TaxConfig(BaseModel):
 StorefrontTheme = Literal["amber", "emerald", "rose", "indigo", "violet", "zinc"]
 
 
+class StorefrontBanner(BaseModel):
+    image_url: str = Field(..., max_length=500)
+    link: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("link")
+    @classmethod
+    def _safe_link(cls, value: Optional[str]) -> Optional[str]:
+        value = (value or "").strip()
+        if not value:
+            return None
+        if value.lower().startswith(("https://", "http://")) or (value.startswith("/") and not value.startswith("//")):
+            return value
+        raise ValueError("Banner link must start with https:// or be a page of the menu such as /user/menu")
+
+
 class StorefrontConfig(BaseModel):
     """How the diner web page looks for this restaurant. Everything is optional; empty means the default look."""
     theme_color: StorefrontTheme = "amber"
@@ -37,6 +59,7 @@ class StorefrontConfig(BaseModel):
     cover_image_url: Optional[str] = Field(default=None, max_length=500)
     # Where tapping the cover banner goes: a web link or a page of the diner app ("/user/menu").
     banner_link: Optional[str] = Field(default=None, max_length=500)
+    banners: List[StorefrontBanner] = Field(default_factory=list)
     welcome_message: Optional[str] = Field(default=None, max_length=160)
     announcement: Optional[str] = Field(default=None, max_length=140)
     wifi_name: Optional[str] = Field(default=None, max_length=64)
@@ -53,6 +76,17 @@ class StorefrontConfig(BaseModel):
         if value.lower().startswith(("https://", "http://")) or (value.startswith("/") and not value.startswith("//")):
             return value
         raise ValueError("Banner link must start with https:// or be a page of the menu such as /user/menu")
+
+    @model_validator(mode="after")
+    def _sync_banners(self) -> "StorefrontConfig":
+        if self.banners:
+            if not self.cover_image_url:
+                self.cover_image_url = self.banners[0].image_url
+            if not self.banner_link and self.banners[0].link:
+                self.banner_link = self.banners[0].link
+        elif self.cover_image_url:
+            self.banners = [StorefrontBanner(image_url=self.cover_image_url, link=self.banner_link)]
+        return self
 
 
 def _https_or_none(value: Optional[str]) -> Optional[str]:
@@ -120,6 +154,9 @@ class CafeBase(BaseModel):
     ifsc_code: Optional[str] = None
     payment_mode: PaymentMode = PaymentMode.PAY_NOW
     upsell_level: UpsellLevel = UpsellLevel.NORMAL
+    # Combo meals on this restaurant's menu (when the plan includes them). Off: combos are hidden everywhere.
+    combos_enabled: bool = True
+    food_type: CafeFoodType = CafeFoodType.BOTH
     tax_config: TaxConfig = Field(default_factory=TaxConfig)
     auto_expire_unpaid_minutes: int = 15
     start_kitchen_before_payment: bool = False  # [Open] configurable setting
@@ -164,6 +201,8 @@ class CafeUpdate(BaseModel):
     upi_id: Optional[str] = Field(default=None, pattern=UPI_ID_PATTERN)
     payment_mode: Optional[PaymentMode] = None
     upsell_level: Optional[UpsellLevel] = None
+    combos_enabled: Optional[bool] = None
+    food_type: Optional[CafeFoodType] = None
     tax_config: Optional[TaxConfig] = None
     auto_expire_unpaid_minutes: Optional[int] = Field(default=None, ge=1, le=1440)
     start_kitchen_before_payment: Optional[bool] = None

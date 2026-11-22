@@ -30,7 +30,15 @@ def public_storefront(cafe: Dict[str, Any], custom: bool = True) -> Dict[str, An
             look = StorefrontConfig().model_dump()
     # The logo is the restaurant's identity, not part of the paid design: guests see it on every plan.
     look["logo_url"] = cafe_logo(cafe)
+    # Pure veg / non-veg / both: decides the veg filter and the veg marks on the diner pages (every plan).
+    look["food_type"] = cafe_food_type(cafe)
     return look
+
+
+def cafe_food_type(cafe: Optional[Dict[str, Any]]) -> str:
+    """"veg" (pure veg), "non_veg" or "both"."""
+    value = str((cafe or {}).get("food_type") or "both")
+    return value if value in ("veg", "non_veg", "both") else "both"
 
 
 def cafe_logo(cafe: Dict[str, Any]) -> Optional[str]:

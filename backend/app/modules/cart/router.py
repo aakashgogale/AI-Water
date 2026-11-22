@@ -53,6 +53,7 @@ async def add_item_to_cart(
             quantity=data.quantity,
             variant_id=data.variant_id,
             add_on_ids=data.selected_add_ons,
+            combo_picks=[p.model_dump() for p in data.combo_picks],
             note=data.special_instructions,
             source=data.source,
         )

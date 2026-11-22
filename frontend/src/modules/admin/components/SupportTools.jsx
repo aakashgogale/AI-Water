@@ -1,13 +1,108 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, Pin, PinOff, StickyNote, Trash2 } from 'lucide-react';
+import { ExternalLink, Eye, Pin, PinOff, ShieldCheck, SlidersHorizontal, StickyNote, Trash2 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
-import { errorMessage } from '@/modules/restaurant/api/client';
+import { errorMessage, useAdminAuth } from '@/modules/restaurant/api/client';
 import { adminSupport, openPanelAs } from '../services/adminSupport';
 import { useAdminPermission } from '../services/adminSecurity';
 import { Modal } from '../views/AdminAdminsView';
 import { Notice, inputClass, primaryBtn, secondaryBtn } from '../views/AdminSecurityView';
 
 const when = (ts) => (ts ? new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+
+/** "Manage cafe": for Super Admin to open any restaurant with full edit access (edit menus, prices, dishes, settings). */
+export function ManageCafeButton({ cafeId, cafeName, ticketId, defaultReason = '', className, compact = false }) {
+  const isSuperAdmin = useAdminAuth((s) => s.session?.admin_role === 'super_admin');
+  const allowed = useAdminPermission('support.impersonate') || isSuperAdmin;
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState(defaultReason || 'Super Admin Cafe Management & Menu Edit');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  if (!allowed) return null;
+
+  const handleLaunch = async (customReason) => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await adminSupport.startViewAs(cafeId, (customReason || reason).trim(), ticketId, 'manage');
+      openPanelAs(res.panel_session);
+      setOpen(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        title="Open cafe with full edit access (Edit Menu, Items, Sizes, Settings)"
+        className={cn(
+          'inline-flex items-center gap-1.5 rounded-xl font-bold transition-all cursor-pointer shadow-xs',
+          compact
+            ? 'px-2.5 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white'
+            : 'px-3.5 py-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20',
+          className
+        )}
+        onClick={() => setOpen(true)}
+      >
+        <SlidersHorizontal className="size-3.5 shrink-0" />
+        {compact ? 'Manage' : 'Manage Cafe (Edit Menu)'}
+      </button>
+
+      {open && (
+        <Modal title={`Manage ${cafeName || 'this restaurant'} (Full Edit Mode)`} onClose={() => setOpen(false)}>
+          <form
+            className="space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleLaunch();
+            }}
+          >
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 text-xs text-emerald-800 dark:text-emerald-200">
+              <p className="font-semibold flex items-center gap-1.5">
+                <ShieldCheck className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                Root Super Admin Mode
+              </p>
+              <p className="mt-1 text-[11px] text-emerald-700 dark:text-emerald-300">
+                You will enter as the Owner with <strong>Full Edit Access</strong>. You can add or edit dishes, update prices &amp; sizes, change categories, configure tables, and update restaurant settings.
+              </p>
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-xs font-semibold text-zinc-500">Reason / Reference (for audit trail)</span>
+              <input
+                className={inputClass}
+                required
+                minLength={5}
+                maxLength={300}
+                autoFocus
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Menu updates requested by owner"
+              />
+            </label>
+            <Notice>{error}</Notice>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className={secondaryBtn} onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
+                disabled={busy || reason.trim().length < 5}
+              >
+                <ExternalLink className="size-3.5" />
+                {busy ? 'Opening…' : 'Open in Manage Mode'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+}
 
 /** "View as restaurant": asks why, then opens the restaurant's own panel read-only in a new tab for 30 minutes. */
 export function ViewAsButton({ cafeId, cafeName, ticketId, defaultReason = '', className }) {

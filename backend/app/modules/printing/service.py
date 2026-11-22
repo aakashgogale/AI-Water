@@ -85,18 +85,37 @@ async def route_items(db, cafe_id: str, order: Dict[str, Any]) -> List[Tuple[Dic
         default = {"_id": "default", "name": "Kitchen", "printer_id": _id(printers[0]), "copies": 1}
         return [(default, items)] if items else []
 
-    categories = await _menu_categories(db, cafe_id, [str(i.get("item_id")) for i in items])
+    ids = [str(i.get("item_id")) for i in items]
+    ids += [str(p.get("item_id")) for i in items for p in i.get("combo_parts") or []]
+    categories = await _menu_categories(db, cafe_id, list(dict.fromkeys(ids)))
     default = next((s for s in stations if s.get("is_default")), stations[0])
-    groups: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
-    for item in items:
-        item_id = str(item.get("item_id"))
+
+    def station_for(item_id: str) -> Dict[str, Any]:
         cat = categories.get(item_id, "")
-        station = (
+        return (
             next((s for s in stations if item_id in (s.get("item_ids") or [])), None)
             or next((s for s in stations if cat and cat in [c.strip().lower() for c in s.get("categories") or []]), None)
             or default
         )
-        groups.setdefault(str(station["_id"]), (station, []))[1].append(item)
+
+    groups: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
+    for item in items:
+        item_id = str(item.get("item_id"))
+        parts = item.get("combo_parts") or []
+        own = next((s for s in stations if item_id in (s.get("item_ids") or [])), None)
+        if not parts or own is not None:
+            # A plain dish, or a combo a station asked for by name: the whole line prints there.
+            station = own or station_for(item_id)
+            groups.setdefault(str(station["_id"]), (station, []))[1].append(item)
+            continue
+        # A combo: each station gets the combo line with only the dishes it makes.
+        by_station: Dict[str, Tuple[Dict[str, Any], List[Dict[str, Any]]]] = {}
+        for part in parts:
+            station = station_for(str(part.get("item_id")))
+            by_station.setdefault(str(station["_id"]), (station, []))[1].append(part)
+        for key, (station, its_parts) in by_station.items():
+            line = item if len(by_station) == 1 else {**item, "combo_parts": its_parts}
+            groups.setdefault(key, (station, []))[1].append(line)
     return list(groups.values())
 
 
@@ -522,13 +541,50 @@ async def _retry_or_give_up(db, job: Dict[str, Any], reason: str) -> None:
             return
     if attempts < MAX_ATTEMPTS and job.get("status") == "sent":
         # Wait a little before trying again: a printer being restarted or refilled with paper gets time to come back.
-        later = utcnow() + timedelta(seconds=RETRY_DELAY_SECONDS * max(attempts, 1))
-        await db.print_jobs.update_one(
+        delay = RETRY_DELAY_SECONDS * max(attempts, 1)
+        later = utcnow() + timedelta(seconds=delay)
+        res = await db.print_jobs.update_one(
             {"_id": job["_id"], "status": "sent"},
             {"$set": {"status": "queued", "not_before": later, "queued_at": later, "updated_at": utcnow()}},
         )
+        if res.modified_count:
+            _wake_when_due(db, job["_id"], delay)
         return
     await _fail(db, job, reason)
+
+
+_WAKE_TASKS: set = set()
+
+
+def _wake_when_due(db, job_id, delay: float) -> None:
+    """
+    Wakes the print device when a retry becomes due. Without this the device only finds the retry on its
+    next 20-second poll, which added up to half a minute to every retried KOT. If the server restarts
+    before then, the poll still picks it up.
+    """
+    async def run():
+        await asyncio.sleep(delay + 0.5)
+        job = await db.print_jobs.find_one({"_id": job_id, "status": "queued"})
+        if job and job.get("delivery", "agent") == "agent":
+            await dispatch(db, job)
+
+    try:
+        task = asyncio.get_running_loop().create_task(run())
+    except RuntimeError:  # no event loop (scripts): the device's poll picks the retry up
+        return
+    _WAKE_TASKS.add(task)
+    task.add_done_callback(_WAKE_TASKS.discard)
+
+
+IN_FLIGHT_WINDOW = timedelta(minutes=3)
+
+
+async def kot_in_flight(db, cafe_id: str, order_id: str) -> Optional[Dict[str, Any]]:
+    """A KOT for this order that is still on its way to the printer (queued, or picked up and not yet confirmed)."""
+    return await db.print_jobs.find_one({
+        "cafe_id": cafe_id, "order_id": order_id, "kind": "kot", "status": {"$in": ["queued", "sent"]},
+        "created_at": {"$gte": utcnow() - IN_FLIGHT_WINDOW},
+    })
 
 
 async def sweep_once(db) -> None:

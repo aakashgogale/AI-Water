@@ -7,6 +7,7 @@ import { OnlinePaymentsSection } from "../components/OnlinePaymentsSection";
 import { CUISINE_GROUPS, OTHER_CUISINE, isListedCuisine } from "@/shared/constants/cuisines";
 import { Button, Card, CardHeader, FormSection, OwnerOnly, PageHeader, Select, Skeleton, TextField, Textarea, Toggle } from "../components/ui";
 import { ImageInput } from "./StorefrontDesignerView";
+import { UpgradeAction, usePlan } from "../components/PlanGate";
 
 export function SettingsView() {
   const role = usePanelAuth((s) => s.session?.role);
@@ -31,6 +32,7 @@ function formFromCafe(cafe) {
     logo_url: cafe.logo_url ?? cafe.storefront?.logo_url ?? null,
     tagline: cafe.tagline ?? "",
     cuisine: cafe.cuisine ?? "",
+    food_type: cafe.food_type ?? "both",
     phone: cafe.phone ?? "",
     address: cafe.address ?? "",
     city: cafe.city ?? "",
@@ -47,6 +49,7 @@ function formFromCafe(cafe) {
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
+    combos_enabled: cafe.combos_enabled !== false,
     tax_config: { ...cafe.tax_config, gstin: cafe.tax_config.gstin ?? "" },
     feedback_settings: {
       enabled: cafe.feedback_settings?.enabled ?? true,
@@ -104,6 +107,13 @@ const PAYMENT_MODES = [
     label: "Pay after the meal",
     desc: "Orders go straight to the kitchen. Collect cash, UPI or card at the end of the meal.",
   },
+];
+
+// What the kitchen serves. Guests' pages follow it: Veg Mode and veg marks only where both are served.
+const FOOD_TYPES = [
+  { id: "veg", label: "Pure veg", desc: "Everything is vegetarian. Guests see a Pure Veg badge, no veg filter and no veg marks." },
+  { id: "both", label: "Veg and non-veg", desc: "Each dish shows its veg / non-veg mark and guests can switch on Veg Mode." },
+  { id: "non_veg", label: "Non-veg", desc: "A non-veg kitchen. No Veg Mode filter; dishes keep their marks, as drinks and sides are veg." },
 ];
 
 const UPSELL_LEVELS = [
@@ -224,6 +234,17 @@ function SettingsForm({ cafe }) {
                   onChange={(e) => set("cuisine", e.target.value)}
                   placeholder="e.g. Kashmiri or Naga"
                 />
+              )}
+            </FormSection>
+            <FormSection
+              title="Food served"
+              description="Pure veg, non-veg or both. The diner menu, the AI waiter and new dishes follow this."
+            >
+              <ChoiceGroup name="food_type" value={form.food_type} onChange={(v) => set("food_type", v)} options={FOOD_TYPES} columns={1} />
+              {form.food_type === "veg" && cafe.food_type !== "veg" && (
+                <p className="mt-2 text-xs text-text-muted">
+                  Every dish must be marked veg first; saving tells you if any is marked non-veg or egg.
+                </p>
               )}
             </FormSection>
             <FormSection title="Contact and location" description="Printed on bills and used when diners call.">
@@ -441,6 +462,8 @@ function SettingsForm({ cafe }) {
           </div>
         </Card>
 
+        <CombosCard enabled={form.combos_enabled} onChange={(v) => set("combos_enabled", v)} />
+
         <Card>
           <CardHeader title="AI waiter" description="How readily the AI waiter suggests extra dishes and deals." />
           <div className="divide-y divide-border px-5">
@@ -492,6 +515,39 @@ function HoursStatus({ state, hours, dirty }) {
   );
 }
 
+/**
+ * Combo meals on or off for this restaurant. Off hides every combo from the diner menu, the AI waiter and the
+ * POS (they stay saved, ready for when combos are switched back on). Locked when the plan has no combos.
+ */
+function CombosCard({ enabled, onChange }) {
+  const plan = usePlan();
+  const included = plan.has("combos");
+  return (
+    <Card>
+      <CardHeader
+        title="Combo meals"
+        description="Sell dishes together at one price, like Burger + Fries + a drink of the guest's choice."
+      />
+      <div className="divide-y divide-border px-5">
+        <FormSection title="Combos" description={included ? "Create combos on the Menu page with “New combo”." : "Not part of your current plan."}>
+          {included ? (
+            <>
+              <ToggleRow label="Offer combos to guests" checked={enabled} onChange={onChange} />
+              <p className="mt-2 text-xs text-text-muted">
+                {enabled
+                  ? "Combos show on the diner menu with what they save, the AI waiter suggests them, and staff can sell them from New order."
+                  : "Off: no combo is shown or sold anywhere. Your combos stay saved and come back when you switch this on."}
+              </p>
+            </>
+          ) : (
+            <UpgradeAction planName={plan.upgrades?.combos?.name} />
+          )}
+        </FormSection>
+      </div>
+    </Card>
+  );
+}
+
 function ToggleRow({ label, checked, onChange }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-4 rounded-md border border-border px-3 py-2.5">
@@ -504,7 +560,7 @@ function ToggleRow({ label, checked, onChange }) {
 /** Radio cards for choices that need a sentence of explanation each. */
 function ChoiceGroup({ name, value, onChange, options, columns = 2 }) {
   return (
-    <div role="radiogroup" aria-label={name} className={cn("grid gap-2", columns === 2 ? "sm:grid-cols-2" : "")}>
+    <div role="radiogroup" aria-label={name} className={cn("grid gap-2", columns === 2 ? "sm:grid-cols-2" : columns === 3 ? "sm:grid-cols-3" : "")}>
       {options.map((o) => {
         const selected = value === o.id;
         return (

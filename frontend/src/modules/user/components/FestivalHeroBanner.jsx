@@ -123,22 +123,71 @@ export function FestivalHeroBanner({
     recognition.start();
   };
 
-  // Cover photo and logo come from the restaurant's Storefront settings; the accent is the `diner` colour.
-  const [coverBroken, setCoverBroken] = useState(false);
-  useEffect(() => setCoverBroken(false), [storefront?.cover_image_url]);
-  const coverUrl = storefront?.cover_image_url && !coverBroken ? storefront.cover_image_url : null;
+  // Cover photo, logo and slide banners from Storefront settings
+  const [brokenBanners, setBrokenBanners] = useState(() => new Set());
+  useEffect(() => setBrokenBanners(new Set()), [storefront?.banners, storefront?.cover_image_url]);
+
+  const banners = useMemo(() => {
+    const list = Array.isArray(storefront?.banners) && storefront.banners.length > 0
+      ? storefront.banners.filter((b) => Boolean(b?.image_url))
+      : storefront?.cover_image_url
+        ? [{ image_url: storefront.cover_image_url, link: storefront.banner_link || null }]
+        : [];
+    return list.filter((b) => !brokenBanners.has(b.image_url));
+  }, [storefront?.banners, storefront?.cover_image_url, storefront?.banner_link, brokenBanners]);
+
+  const [activeBannerSlide, setActiveBannerSlide] = useState(0);
+
+  // Auto slide horizontally every 4 seconds when multiple banners exist
+  useEffect(() => {
+    if (banners.length <= 1) return undefined;
+    const timer = setInterval(() => {
+      setActiveBannerSlide((prev) => (prev + 1) % banners.length);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [banners.length]);
+
+  // Keep active index in bounds if banners change
+  useEffect(() => {
+    if (activeBannerSlide >= banners.length && banners.length > 0) {
+      setActiveBannerSlide(0);
+    }
+  }, [banners.length, activeBannerSlide]);
+
+  const bannerTouchStartX = useRef(null);
+  const bannerTouchEndX = useRef(null);
+
+  const handleBannerTouchStart = (e) => {
+    bannerTouchStartX.current = e.touches[0].clientX;
+  };
+  const handleBannerTouchMove = (e) => {
+    bannerTouchEndX.current = e.touches[0].clientX;
+  };
+  const handleBannerTouchEnd = () => {
+    if (bannerTouchStartX.current === null || bannerTouchEndX.current === null) return;
+    const diff = bannerTouchStartX.current - bannerTouchEndX.current;
+    if (diff > 40) {
+      // Swiped left
+      setActiveBannerSlide((prev) => (prev + 1) % banners.length);
+    } else if (diff < -40) {
+      // Swiped right
+      setActiveBannerSlide((prev) => (prev - 1 + banners.length) % banners.length);
+    }
+    bannerTouchStartX.current = null;
+    bannerTouchEndX.current = null;
+  };
+
   const logoUrl = storefront?.logo_url || null;
-  const bannerLink = storefront?.banner_link || null;
 
   const deal = deals.length > 0 ? deals[activeSlide % deals.length] : null;
   const detail = deal ? dealDetail(deal) : '';
 
-  const openBanner = () => {
-    if (bannerLink?.startsWith('/')) navigate(bannerLink);
-    else if (bannerLink) window.open(bannerLink, '_blank', 'noopener,noreferrer');
+  const openBanner = (link) => {
+    const targetLink = link || storefront?.banner_link;
+    if (targetLink?.startsWith('/')) navigate(targetLink);
+    else if (targetLink) window.open(targetLink, '_blank', 'noopener,noreferrer');
     else setOffersOpen(true);
   };
-  const bannerTappable = Boolean(bannerLink || deals.length > 0);
 
   const applyOffer = (code) => {
     applyDealCode(code);
@@ -214,20 +263,94 @@ export function FestivalHeroBanner({
 
   return (
     <div className="w-full relative">
-      {coverUrl ? (
-        <div className="relative w-full overflow-hidden bg-zinc-200 rounded-b-[3rem] shadow-lg select-none">
-          {bannerTappable ? (
-            <button
-              type="button"
-              onClick={openBanner}
-              aria-label={bannerLink ? 'Open the banner link' : 'See offers'}
-              className="block w-full cursor-pointer"
-            >
-              <img src={coverUrl} alt="" className="block w-full aspect-[16/10] object-cover" onError={() => setCoverBroken(true)} />
-            </button>
+      {banners.length > 0 ? (
+        <div
+          className="relative w-full overflow-hidden bg-zinc-200 rounded-b-[3rem] shadow-lg select-none"
+          onTouchStart={banners.length > 1 ? handleBannerTouchStart : undefined}
+          onTouchMove={banners.length > 1 ? handleBannerTouchMove : undefined}
+          onTouchEnd={banners.length > 1 ? handleBannerTouchEnd : undefined}
+        >
+          {banners.length === 1 ? (
+            Boolean(banners[0].link || deals.length > 0) ? (
+              <button
+                type="button"
+                onClick={() => openBanner(banners[0].link)}
+                aria-label={banners[0].link ? 'Open the banner link' : 'See offers'}
+                className="block w-full cursor-pointer"
+              >
+                <img
+                  src={banners[0].image_url}
+                  alt=""
+                  className="block w-full aspect-[16/10] object-cover"
+                  onError={() => setBrokenBanners((s) => new Set(s).add(banners[0].image_url))}
+                />
+              </button>
+            ) : (
+              <img
+                src={banners[0].image_url}
+                alt=""
+                className="block w-full aspect-[16/10] object-cover"
+                onError={() => setBrokenBanners((s) => new Set(s).add(banners[0].image_url))}
+              />
+            )
           ) : (
-            <img src={coverUrl} alt="" className="block w-full aspect-[16/10] object-cover" onError={() => setCoverBroken(true)} />
+            <>
+              {/* Horizontal sliding carousel */}
+              <div
+                className="flex transition-transform duration-500 ease-out will-change-transform"
+                style={{ transform: `translateX(-${activeBannerSlide * 100}%)` }}
+              >
+                {banners.map((b, idx) => {
+                  const tappable = Boolean(b.link || deals.length > 0);
+                  return (
+                    <div key={b.image_url + idx} className="w-full shrink-0 relative aspect-[16/10]">
+                      {tappable ? (
+                        <button
+                          type="button"
+                          onClick={() => openBanner(b.link)}
+                          aria-label={b.link ? `Open banner ${idx + 1} link` : 'See offers'}
+                          className="block size-full cursor-pointer text-left"
+                        >
+                          <img
+                            src={b.image_url}
+                            alt=""
+                            className="size-full object-cover"
+                            onError={() => setBrokenBanners((s) => new Set(s).add(b.image_url))}
+                          />
+                        </button>
+                      ) : (
+                        <img
+                          src={b.image_url}
+                          alt=""
+                          className="size-full object-cover"
+                          onError={() => setBrokenBanners((s) => new Set(s).add(b.image_url))}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Dots indicator */}
+              <div className="absolute bottom-3 inset-x-0 z-20 flex items-center justify-center gap-1.5 pointer-events-auto">
+                {banners.map((b, idx) => (
+                  <button
+                    key={b.image_url + idx}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveBannerSlide(idx);
+                    }}
+                    className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer shadow-sm ${
+                      activeBannerSlide === idx ? 'w-5 bg-white' : 'w-1.5 bg-white/50 hover:bg-white/80'
+                    }`}
+                    aria-label={`Go to banner ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            </>
           )}
+
           {/* Just enough shade for the back, table and cart controls to stay readable on any picture. */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/40 to-transparent" aria-hidden="true" />
           {controls}
@@ -367,6 +490,20 @@ export function FestivalHeroBanner({
             )}
           </form>
 
+          {session?.cafeFoodType === 'veg' ? (
+            <span
+              className="flex items-center gap-1.5 px-3 py-2.5 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-800 shrink-0 select-none shadow-md"
+              title="Everything on this menu is vegetarian"
+            >
+              <span className="w-3.5 h-3.5 rounded-sm border border-emerald-600 flex items-center justify-center">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+              </span>
+              <span className="flex flex-col items-start leading-none">
+                <span className="text-[9px] font-extrabold uppercase tracking-tight">Pure</span>
+                <span className="text-[9px] font-extrabold uppercase tracking-tight">Veg</span>
+              </span>
+            </span>
+          ) : session?.cafeFoodType === 'non_veg' ? null : (
           <button
             type="button"
             onClick={onToggleVegMode}
@@ -388,6 +525,7 @@ export function FestivalHeroBanner({
               <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
             </div>
           </button>
+          )}
         </div>
 
         {/* Live Smart Search Popover: Recent Searches, Dynamic Mood Chips & Instant Results */}

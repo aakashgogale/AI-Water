@@ -73,6 +73,20 @@ async def update_cafe_settings(
             detail="You don't have access to Pause ordering. Ask the owner to give you access in Staff.",
         )
 
+    if update_data.get("food_type") == "veg":
+        # Pure veg is a promise to guests: no non-veg or egg dish may be on the menu.
+        from app.modules.menu.serializers import food_type as dish_food_type
+
+        docs = await db.menu_items.find({"cafe_id": current_user.cafe_id}, {"name": 1, "dietary_tags": 1, "dietary": 1}).to_list(length=1000)
+        not_veg = [d.get("name") or "A dish" for d in docs if dish_food_type(d) != "veg"]
+        if not_veg:
+            names = ", ".join(not_veg[:5]) + (f" and {len(not_veg) - 5} more" if len(not_veg) > 5 else "")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"{len(not_veg)} dish{'es are' if len(not_veg) > 1 else ' is'} marked non-veg or egg: {names}. "
+                       "Mark them veg or delete them, then choose Pure veg.",
+            )
+
     if update_data.get("ordering_hours"):
         # Keep the old display text (shown on the diner menu) in step with the hours that are enforced.
         update_data["opening_time"] = legacy_label(update_data["ordering_hours"]["open"])
