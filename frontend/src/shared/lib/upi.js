@@ -73,6 +73,21 @@ export function upiText(value, max) {
     .slice(0, max);
 }
 
+/**
+ * True when a typed UPI ID is clearly a personal one, which UPI apps refuse to pay from a link. Only the sure
+ * cases: Google Pay's personal handles (@okhdfcbank, @okaxis, @oksbi, @okicici; its business IDs are @okbiz…),
+ * and an ID that is just a phone number. Anything else may or may not be a merchant ID, so it isn't flagged.
+ */
+export function looksPersonalUpi(upiId) {
+  const [user = '', handle = ''] = String(upiId || '').trim().toLowerCase().split('@');
+  if (!handle) return false;
+  if (handle.startsWith('ok') && !handle.startsWith('okbiz')) return true;
+  return /^(\+?91)?[6-9]\d{9}(-\d+)?$/.test(user);
+}
+
+/** Free places a restaurant gets a merchant UPI ID / QR. */
+export const MERCHANT_UPI_SOURCES = 'PhonePe Business, Paytm for Business, BharatPe, Google Pay for Business, or your bank’s merchant app';
+
 export const isIos = () => /iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /**

@@ -30,6 +30,7 @@ import { errorMessage, useAdminAuth, usePanelAuth } from '../api/client';
 import { loginRequest, registerOwnerRequest } from '../api/hooks';
 import { ACCENT, AuthSplitLayout, BrandMark, enter } from '../components/AuthLayout';
 import { Callout, usePanelScope } from '../components/ui';
+import { MERCHANT_UPI_SOURCES, looksPersonalUpi } from '@/shared/lib/upi';
 import { AdminSignInSteps } from '@/modules/admin/components/AdminSignInSteps';
 
 function useCompleteLogin(isAdmin) {
@@ -538,8 +539,15 @@ export function RestaurantAuthShell({ mode = 'login' }) {
 
               {signUpStep === 4 && (
                 <form onSubmit={handleRegisterSubmit} className="space-y-5">
-                  <AuthField label="Settlement UPI ID" hint="Diner UPI payments go straight to this account.">
-                    <AuthInput autoFocus placeholder="e.g. myrestaurant@okhdfcbank" value={regForm.upiId} onChange={(e) => set({ upiId: e.target.value })} />
+                  <AuthField
+                    label="Merchant UPI ID"
+                    hint={
+                      looksPersonalUpi(regForm.upiId)
+                        ? `This looks like a personal UPI ID: UPI apps refuse payment links to those. Use a merchant UPI ID from ${MERCHANT_UPI_SOURCES}.`
+                        : `Only a business (merchant) UPI ID works for guest payment links. Get one free from ${MERCHANT_UPI_SOURCES}.`
+                    }
+                  >
+                    <AuthInput autoFocus placeholder="e.g. Q123456789@ybl" value={regForm.upiId} onChange={(e) => set({ upiId: e.target.value })} />
                   </AuthField>
 
                   <div className="grid gap-4 sm:grid-cols-2">
