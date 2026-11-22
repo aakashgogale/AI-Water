@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { Check, Copy, FlaskConical, ImagePlus } from 'lucide-react';
+import { Check, Copy, Download, FlaskConical, ImagePlus, X } from 'lucide-react';
 import { Button } from '@/shared/components/Button';
 import { env } from '@/shared/config/env';
-import { userApiService, upiPayLink } from '../services/userApiService';
+import { assetUrl, userApiService, upiPayLink } from '../services/userApiService';
 import { BrandLogo, UpiBadge } from './PaymentLogos';
 
 const APPS = [
@@ -38,6 +38,79 @@ async function shrinkImage(file) {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/**
+ * The restaurant's UPI QR code. A diner can't scan their own screen, so they save it and pick it from the gallery
+ * in their UPI app (or tap it to show it full screen for someone else to scan). This works with personal UPI IDs,
+ * which refuse the one-tap payment links.
+ */
+function UpiQr({ upi, amount }) {
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const src = assetUrl(upi.qr);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(src, { mode: 'cors' });
+      if (!res.ok) throw new Error('download failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${String(upi.name || 'restaurant').replace(/[^\w-]+/g, '-').toLowerCase()}-upi-qr.${blob.type.includes('png') ? 'png' : 'jpg'}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      // The storage didn't allow a direct download: open the image so the diner can long-press and save it.
+      window.open(src, '_blank', 'noopener');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="flex items-center gap-3 rounded-xl border border-zinc-200 p-3">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="shrink-0 rounded-lg border border-zinc-100 bg-white p-1 cursor-zoom-in"
+          aria-label="Show the QR code full screen"
+        >
+          <img src={src} alt={`UPI QR code for ${upi.name}`} className="w-24 h-24 object-contain" />
+        </button>
+        <div className="min-w-0 flex-1 space-y-2">
+          <p className="text-xs font-semibold text-zinc-800">Or scan the QR to pay</p>
+          <p className="text-[11px] leading-4 text-zinc-500">
+            Save it, then in your UPI app tap <strong>Scan</strong> and pick it from your gallery. Pay{' '}
+            <strong className="text-zinc-800">₹{Number(amount || 0).toFixed(Number.isInteger(Number(amount)) ? 0 : 2)}</strong>.
+          </p>
+          <Button size="sm" variant="outline" onClick={save} isLoading={saving} className="rounded-xl">
+            <Download className="w-3.5 h-3.5" /> Save QR
+          </Button>
+        </div>
+      </div>
+      {open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="UPI QR code"
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 z-[80] flex flex-col items-center justify-center gap-4 bg-black/80 p-6"
+        >
+          <img src={src} alt={`UPI QR code for ${upi.name}`} className="w-full max-w-sm rounded-2xl bg-white p-3 object-contain" />
+          <p className="text-sm font-medium text-white">Pay ₹{Number(amount || 0).toFixed(Number.isInteger(Number(amount)) ? 0 : 2)} to {upi.name}</p>
+          <button type="button" className="flex items-center gap-1.5 rounded-full bg-white/15 px-4 py-2 text-sm font-semibold text-white">
+            <X className="w-4 h-4" /> Close
+          </button>
+        </div>
+      )}
+    </>
+  );
 }
 
 /**
@@ -156,6 +229,8 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
+
+      {order.upi.qr && <UpiQr upi={order.upi} amount={order.totalAmount} />}
 
       <div className="space-y-1.5">
         <label htmlFor={`utr-${order.id}`} className="block text-xs font-medium text-zinc-600">

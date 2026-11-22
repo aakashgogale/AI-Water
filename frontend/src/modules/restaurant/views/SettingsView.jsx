@@ -47,6 +47,7 @@ function formFromCafe(cafe) {
     },
     // "cafe@upi" was a sign-up placeholder, nobody's account: show it as not set.
     upi_id: cafe.upi_id && cafe.upi_id !== "cafe@upi" ? cafe.upi_id : "",
+    upi_qr_url: cafe.upi_qr_url ?? null,
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
@@ -358,11 +359,28 @@ function SettingsForm({ cafe }) {
                     : "Payments go directly to this account."
                 }
               />
+              <div className="mt-4">
+                <ImageInput
+                  label="UPI QR code"
+                  hint="The QR your bank or UPI app gave you. Guests save it and scan it from their UPI app, which works even with a personal UPI ID. It must be the QR for the UPI ID above."
+                  value={form.upi_qr_url}
+                  onChange={(url) => set("upi_qr_url", url)}
+                  square
+                />
+              </div>
               {upiValid && !upiEmpty && looksPersonalUpi(form.upi_id) ? (
-                <Callout tone="red" title="This looks like a personal UPI ID" className="mt-3">
-                  UPI apps refuse payment links to personal UPI IDs, so guests won't be able to pay with it. Use a merchant UPI ID
-                  instead. You can get one free from {MERCHANT_UPI_SOURCES}.
-                </Callout>
+                form.upi_qr_url ? (
+                  <Callout tone="amber" title="Personal UPI ID: guests will pay with your QR" className="mt-3">
+                    UPI apps refuse one-tap payment links to personal UPI IDs, so guests should scan your QR code instead (they save
+                    it and pick it from the gallery in their UPI app). For one-tap payments, get a merchant UPI ID free from{" "}
+                    {MERCHANT_UPI_SOURCES}.
+                  </Callout>
+                ) : (
+                  <Callout tone="red" title="This looks like a personal UPI ID" className="mt-3">
+                    UPI apps refuse payment links to personal UPI IDs, so guests won't be able to pay with the link. Upload your UPI QR
+                    code above so they can scan it instead, or use a merchant UPI ID. You can get one free from {MERCHANT_UPI_SOURCES}.
+                  </Callout>
+                )
               ) : (
                 <Callout tone="amber" title="Only merchant UPI IDs are supported" className="mt-3">
                   The payment link works only with a business (merchant) UPI ID. UPI apps refuse links to personal UPI IDs after the
