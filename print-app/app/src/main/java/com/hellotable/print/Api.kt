@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-const val APP_VERSION = "1.0.3"
+const val APP_VERSION = "1.0.4"
 
 /** Printers print in parallel (one thread each): read-modify-write of the printed list is serialised. */
 private val printedLock = Any()
