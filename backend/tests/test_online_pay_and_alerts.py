@@ -25,7 +25,7 @@ class FakeCafeGateway:
     key_id = KEY_ID
 
     def __init__(self):
-        self.orders, self.payments, self.created = {}, {}, []
+        self.orders, self.payments, self.created, self.refunded = {}, {}, [], []
 
     async def create_order(self, amount_paise, receipt, notes, transfers=None):
         oid = f"order_{len(self.orders) + 1}"
@@ -42,6 +42,10 @@ class FakeCafeGateway:
     async def capture_payment(self, pid, amount):
         self.payments[pid]["status"] = "captured"
         return dict(self.payments[pid])
+
+    async def refund_payment(self, payment_id, amount_paise, notes, receipt):
+        self.refunded.append((payment_id, amount_paise))
+        return {"id": f"rfnd_{len(self.refunded)}", "status": "processed"}
 
     def verify_order_payment(self, order_id, payment_id, signature):
         expected = hmac.new(KEY_SECRET.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
@@ -211,6 +215,161 @@ async def test_restaurant_webhook_confirms_payments_and_checks_the_signature(cli
     assert (await client.post(url, content=body, headers=headers)).json().get("duplicate") is True
     saved = await db.orders.find_one({"_id": ObjectId(order["id"])})
     assert saved["payment_status"] == "paid" and saved["payment_method"] == "online"
+
+
+async def _deliver(client, url, secret, event, payment, event_id):
+    body = json.dumps({"event": event, "payload": {"payment": {"entity": payment}}}).encode()
+    sig = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return await client.post(url, content=body, headers={
+        "x-razorpay-signature": sig, "x-razorpay-event-id": event_id, "content-type": "application/json"})
+
+
+@pytest.mark.asyncio
+async def test_a_webhook_that_fails_is_retried_not_dropped(client, world, gateway, monkeypatch):
+    """A failure answers 503 so Razorpay sends it again, and the retry is applied (not skipped as a duplicate)."""
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    payment = gateway.pay(order["gateway"]["razorpay_order_id"], "pay_r1")
+    from app.modules.money import router as money_router
+
+    real = money_router.record_capture
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("database hiccup")
+
+    monkeypatch.setattr(money_router, "record_capture", broken)
+    first = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, "evt_r1")
+    assert first.status_code == 503
+    assert (await db.billing_webhook_events.find_one({"_id": f"cafe:{world['cafe_a']}:evt_r1"}))["processed"] is False
+
+    monkeypatch.setattr(money_router, "record_capture", real)
+    again = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, "evt_r1")
+    assert again.status_code == 200 and not again.json().get("duplicate")
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["payment_status"] == "paid"
+    third = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, "evt_r1")
+    assert third.json().get("duplicate") is True
+
+
+@pytest.mark.asyncio
+async def test_an_authorized_payment_that_cannot_be_captured_is_retried(client, world, gateway, monkeypatch):
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    payment = gateway.pay(order["gateway"]["razorpay_order_id"], "pay_a1", status="authorized")
+    from app.modules.billing.razorpay import BillingProviderError
+
+    async def refuse(pid, amount):
+        raise BillingProviderError("Razorpay is down")
+
+    monkeypatch.setattr(gateway, "capture_payment", refuse)
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.authorized", payment, "evt_a1")
+    assert res.status_code == 503
+    monkeypatch.undo()
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.authorized", payment, "evt_a1")
+    assert res.status_code == 200
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["payment_status"] == "paid"
+
+
+@pytest.mark.asyncio
+async def test_already_captured_payment_is_not_retried_forever(client, world, gateway, monkeypatch):
+    """Auto-capture is on in Razorpay: our capture call fails, but the payment is captured, so the order is paid."""
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    payment = dict(gateway.pay(order["gateway"]["razorpay_order_id"], "pay_c1"))  # captured at Razorpay
+    payment["status"] = "authorized"  # but the event says authorized
+    from app.modules.billing.razorpay import BillingProviderError
+
+    async def already(pid, amount):
+        raise BillingProviderError("This payment has already been captured")
+
+    monkeypatch.setattr(gateway, "capture_payment", already)
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.authorized", payment, "evt_c1")
+    assert res.status_code == 200
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["payment_status"] == "paid"
+
+
+@pytest.mark.asyncio
+async def test_webhook_still_confirms_payments_after_owner_switches_online_pay_off(client, world, gateway):
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    payment = gateway.pay(order["gateway"]["razorpay_order_id"], "pay_off")
+    off = await client.patch("/v1/cafes/payment-gateway", json={"enabled": False}, headers=bearer(world["owner_a"]))
+    assert off.status_code == 200, off.text
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, "evt_off")
+    assert res.status_code == 200
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["payment_status"] == "paid"
+
+
+@pytest.mark.asyncio
+async def test_a_payment_after_the_order_expired_is_flagged_for_staff(client, world, gateway):
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    await db.orders.update_one({"_id": ObjectId(order["id"])}, {"$set": {"order_status": "expired"}})
+    payment = gateway.pay(order["gateway"]["razorpay_order_id"], "pay_late")
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, "evt_late")
+    assert res.status_code == 200
+    saved = await db.orders.find_one({"_id": ObjectId(order["id"])})
+    assert saved["payment_status"] == "paid" and saved["paid_after_close"] is True and saved["order_status"] == "expired"
+    # Nothing will be made, so the whole amount went back to the guest through Razorpay on its own.
+    [refund] = saved["refunds"]
+    assert refund["reason"] == "paid_after_close" and refund["status"] == "processed"
+    assert refund["amount_paise"] == payment["amount"] and gateway.refunded == [("pay_late", payment["amount"])]
+    event = await db.events.find_one({"event_type": "payment.after_close", "data.order_id": order["id"]})
+    assert event["data"]["refund_status"] == "processed"
+    # Razorpay sends the payment again (another event): no second refund.
+    again = await _deliver(client, view["webhook_path"], view["webhook_secret"], "order.paid", payment, "evt_late2")
+    assert again.status_code == 200 and gateway.refunded == [("pay_late", payment["amount"])]
+    tracked = (await client.get(f"/v1/public/orders/{order['id']}", params={"token": order["trackingToken"]})).json()
+    assert tracked["refund"]["state"] == "refunded"
+
+
+@pytest.mark.asyncio
+async def test_a_late_refund_razorpay_refuses_can_be_retried_by_staff(client, world, gateway, monkeypatch):
+    from app.modules.billing.razorpay import BillingProviderError
+
+    db = world["db"]
+    view = (await _connect(client, world)).json()
+    order = await _order_online(client, db, world["cafe_a"])
+    await db.orders.update_one({"_id": ObjectId(order["id"])}, {"$set": {"order_status": "cancelled"}})
+    payment = gateway.pay(order["gateway"]["razorpay_order_id"], "pay_late_f")
+
+    async def refuse(*args, **kwargs):
+        raise BillingProviderError("Not enough balance to refund")
+
+    monkeypatch.setattr(gateway, "refund_payment", refuse)
+    res = await _deliver(client, view["webhook_path"], view["webhook_secret"], "payment.captured", payment, "evt_lf")
+    assert res.status_code == 200  # the payment itself is recorded; the refund waits for staff
+    [refund] = (await db.orders.find_one({"_id": ObjectId(order["id"])}))["refunds"]
+    assert refund["status"] == "failed"
+    monkeypatch.undo()
+    retry = await client.post(f"/v1/orders/{order['id']}/refunds/{refund['refund_id']}/done", headers=bearer(world["owner_a"]))
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["paid_after_close"] is True and retry.json()["refunds"][0]["status"] == "processed"
+
+
+@pytest.mark.asyncio
+async def test_sweeper_waits_while_the_guest_is_in_checkout(client, world, gateway):
+    from datetime import timedelta
+    from app.modules.orders.sweeper import expire_unpaid_orders
+    from app.timeutil import utcnow
+
+    db = world["db"]
+    await _connect(client, world)
+    await db.cafes.update_one({"_id": ObjectId(world["cafe_a"])}, {"$set": {"payment_mode": "pay_now"}})
+    order = await _order_online(client, db, world["cafe_a"])
+    assert order["orderStatus"] == "awaiting_payment"
+    old = utcnow() - timedelta(hours=1)
+    await db.orders.update_one({"_id": ObjectId(order["id"])}, {"$set": {"created_at": old}})
+    await expire_unpaid_orders(db)
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["order_status"] == "awaiting_payment"
+
+    await db.gateway_payments.update_many({"order_id": order["id"]}, {"$set": {"created_at": old, "opened_at": old}})
+    await expire_unpaid_orders(db)
+    assert (await db.orders.find_one({"_id": ObjectId(order["id"])}))["order_status"] == "expired"
 
 
 @pytest.mark.asyncio

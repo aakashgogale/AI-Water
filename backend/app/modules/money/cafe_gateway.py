@@ -74,6 +74,23 @@ def cafe_provider(cafe: Optional[Dict[str, Any]]) -> Optional[Any]:
     return RazorpayProvider(g["key_id"], secret, decrypt(g.get("webhook_secret_enc")) or "")
 
 
+def saved_provider(cafe: Optional[Dict[str, Any]]) -> Optional[Any]:
+    """
+    The Razorpay client for the restaurant's saved keys, even when online payments are switched off or the last
+    key check failed: a payment already made must still be confirmed (and captured), or the guest's money is
+    taken with the order left unpaid. Only for confirming payments, never for starting new ones.
+    """
+    g = gateway_of(cafe)
+    if not g.get("key_id"):
+        return None
+    if rp._override is not None:  # tests
+        return rp._override
+    secret = decrypt(g.get("key_secret_enc"))
+    if not secret:
+        return None
+    return RazorpayProvider(g["key_id"], secret, decrypt(g.get("webhook_secret_enc")) or "")
+
+
 def mode_of(key_id: str) -> str:
     return "live" if key_id.startswith("rzp_live_") else "test"
 
@@ -209,4 +226,8 @@ async def settle(provider, payment: Dict[str, Any]) -> Dict[str, Any]:
         return await provider.capture_payment(payment["id"], int(payment.get("amount") or 0))
     except BillingProviderError as exc:
         logger.warning(f"Capturing payment {payment.get('id')} failed: {exc}")
+    # Often it was captured meanwhile (auto-capture, or another confirmation path): use its current state.
+    try:
+        return await provider.fetch_payment(payment["id"])
+    except BillingProviderError:
         return payment

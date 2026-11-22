@@ -207,11 +207,15 @@ async def cafe_payment_webhook(cafe_id: str, request: Request, db=Depends(get_da
     """
     Razorpay calls this for payments on a restaurant's own account (set up in their Razorpay Dashboard, Webhooks,
     with the secret shown in HelloTable Settings). Confirms the order even if the guest closed the page.
+
+    Anything that goes wrong while applying an event answers 503, so Razorpay retries it (with back-off, for
+    about a day); only events that were fully applied are skipped as duplicates. It keeps working with the saved
+    keys while the owner has online payments switched off, so payments already made are never lost.
     """
     body = await request.body()
     cafe = await db.cafes.find_one({"_id": oid(cafe_id)})
     secret = cafe_gateway.decrypt(cafe_gateway.gateway_of(cafe).get("webhook_secret_enc"))
-    provider = cafe_gateway.cafe_provider(cafe)
+    provider = cafe_gateway.saved_provider(cafe)
     if not cafe or not secret or provider is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Online payments are not connected for this restaurant")
     if not RazorpayProvider("", "", secret).verify_webhook(body, request.headers.get("x-razorpay-signature", "")):
@@ -224,20 +228,30 @@ async def cafe_payment_webhook(cafe_id: str, request: Request, db=Depends(get_da
     event_id = f"cafe:{cafe_id}:" + (request.headers.get("x-razorpay-event-id") or hashlib.sha256(body).hexdigest())
     try:
         await db.billing_webhook_events.insert_one(
-            {"_id": event_id, "event": event, "cafe_id": cafe_id, "received_at": utcnow(), "processed": False})
+            {"_id": event_id, "event": event, "cafe_id": cafe_id, "received_at": utcnow(), "processed": False, "attempts": 1})
     except DuplicateKeyError:
-        return {"ok": True, "duplicate": True}  # Razorpay retries deliveries; each event is applied once
+        seen = await db.billing_webhook_events.find_one_and_update(
+            {"_id": event_id}, {"$inc": {"attempts": 1}, "$set": {"retried_at": utcnow()}})
+        if seen and seen.get("processed"):
+            return {"ok": True, "duplicate": True}  # already applied; Razorpay sent it again
+        # An earlier delivery failed part-way: apply it again (recording a payment is safe to repeat).
     await db.cafes.update_one({"_id": cafe["_id"]}, {"$set": {"payment_gateway.last_webhook_at": utcnow()}})
     payment = ((data.get("payload") or {}).get("payment") or {}).get("entity")
-    result = {"processed": True}
+    result = {"processed": True, "error": None}
     if payment and event in ("payment.captured", "payment.failed", "payment.authorized", "order.paid"):
         try:
             payment = await cafe_gateway.settle(provider, payment)
+            if payment.get("status") == "authorized":
+                # Our capture didn't go through; an uncaptured payment is refunded to the guest by Razorpay after
+                # a few days, so ask for this event again rather than dropping it.
+                raise RuntimeError(f"payment {payment.get('id')} is authorized but could not be captured yet")
             order = await record_capture(db, payment, cafe_id=cafe_id)
             result["order_id"] = str(order["_id"]) if order else None
-        except Exception as exc:  # keep the event to look at; the guest's order tracker re-checks anyway
-            logger.error(f"Restaurant payment webhook {event} failed: {exc}")
-            result = {"processed": False, "error": str(exc)[:300]}
+        except Exception as exc:
+            logger.error(f"Restaurant payment webhook {event} failed (Razorpay will retry): {exc}")
+            await db.billing_webhook_events.update_one(
+                {"_id": event_id}, {"$set": {"processed": False, "error": str(exc)[:300]}})
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Could not apply this event yet; please retry")
     await db.billing_webhook_events.update_one({"_id": event_id}, {"$set": result})
     return {"ok": True}
 
