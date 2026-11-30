@@ -4,12 +4,13 @@ import * as React from 'react';
 import { ChefHat, Maximize2, Minimize2, Printer, Volume2, VolumeX } from 'lucide-react';
 import { isKotAutoPrint, setKotAutoPrint } from '../lib/kot';
 import { cn } from '@/shared/lib/cn';
-import { useBoard, useKotPrinting } from '../api/hooks';
+import { useBoard, useKdsStations, useKotPrinting } from '../api/hooks';
+import { BumpTimes, PassBoard, StationBoard } from '../components/StationBoard';
 import { OrderCard, useNow } from '../components/OrderCard';
 import { OrderDetailDrawer } from '../components/OrderDetailDrawer';
 import { usePanelConnection } from '../realtime/PanelRealtimeProvider';
 import { isSoundEnabled, playAlert, setSoundEnabled, unlockAudio } from '../lib/alerts';
-import { Badge, Button, ButtonLink, Dot, EmptyState, PageHeader, Skeleton } from '../components/ui';
+import { Badge, Button, ButtonLink, ChipToggle, Dot, EmptyState, PageHeader, Skeleton } from '../components/ui';
 
 const KDS_COLUMNS = [
   { status: 'new', title: 'New', tone: 'blue', empty: 'No new tickets' },
@@ -24,8 +25,30 @@ const CONNECTION = {
   disconnected: { label: 'Offline', tone: 'red' },
 };
 
+const VIEW_KEY = 'panel_kds_view'; // per device: this tablet is the bar's screen, that one the pass
+
 export function KitchenView() {
   const { data: board, isLoading } = useBoard();
+  // Station screens (plan + switch): without them, the single kitchen board below, exactly as before.
+  const { data: stations, isError: noStations } = useKdsStations();
+  const hasStations = !noStations && Array.isArray(stations);
+  const [view, setViewState] = React.useState(() => {
+    try {
+      return localStorage.getItem(VIEW_KEY) || 'all';
+    } catch {
+      return 'all';
+    }
+  });
+  const setView = (v) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // storage unavailable: the choice lasts until the page reloads
+    }
+  };
+  const stationView = hasStations && view !== 'all' && view !== 'pass' && stations.some((st) => st.id === view);
+  const passView = hasStations && view === 'pass';
   const [openId, setOpenId] = React.useState(null);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
   const now = useNow(15_000);
@@ -116,7 +139,24 @@ export function KitchenView() {
         }
       />
 
-      {isLoading ? (
+      {hasStations && (
+        <>
+          <div className="no-scrollbar -mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1">
+            <ChipToggle active={!stationView && !passView} onClick={() => setView('all')} className="shrink-0">All orders</ChipToggle>
+            {stations.map((st) => (
+              <ChipToggle key={st.id} active={view === st.id} onClick={() => setView(st.id)} className="shrink-0">{st.name}</ChipToggle>
+            ))}
+            <ChipToggle active={passView} onClick={() => setView('pass')} className="shrink-0">Pass</ChipToggle>
+          </div>
+          <BumpTimes />
+        </>
+      )}
+
+      {stationView ? (
+        <StationBoard stationId={view} now={now} />
+      ) : passView ? (
+        <PassBoard orders={orders} now={now} />
+      ) : isLoading ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:grid-cols-3">
           {KDS_COLUMNS.map((c) => (
             <Skeleton key={c.status} className="h-80 rounded-card" />

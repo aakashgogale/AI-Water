@@ -28,10 +28,14 @@ async def an_order(client, world, table="2"):
 def test_the_rules_name_the_right_area():
     assert perms.needed_for("POST", "/v1/orders/abc/verify-payment") == {"payments"}
     assert perms.needed_for("POST", "/v1/orders/abc/transition") == {"orders"}
-    assert perms.needed_for("POST", "/v1/floor/tables/2/settle") == {"payments"}  # before the general /floor rule
+    # Before the general /floor rule; captains settle their own tables' bills (checked again on the server).
+    assert perms.needed_for("POST", "/v1/floor/tables/2/settle") == {"payments", "captain"}
     assert perms.needed_for("POST", "/v1/floor/move") == {"tables"}
     assert perms.needed_for("POST", "/v1/menu/deals") == {"deals"}  # before the general /menu rule
-    assert perms.needed_for("GET", "/v1/admin/orders") == {"orders", "payments", "tables"}
+    assert perms.needed_for("GET", "/v1/admin/orders") == {"orders", "payments", "tables", "captain"}
+    assert perms.needed_for("POST", "/v1/kds/orders/x/fire") == {"orders", "captain", "new_order"}  # before the general /kds rule
+    assert perms.needed_for("POST", "/v1/kds/orders/x/bump") == {"orders"}
+    assert perms.needed_for("POST", "/v1/floor/move") == {"tables"}  # captains see the floor but don't move tables
     assert perms.needed_for("GET", "/v1/board") is None and perms.needed_for("GET", "/v1/admin/menu") is None
     assert perms.refusal("POST", "/v1/day-close", ["orders"]).startswith("You don't have access to Payments & refunds")
     assert perms.effective(None) == perms.ALL_PERMISSIONS  # accounts saved before permissions keep everything

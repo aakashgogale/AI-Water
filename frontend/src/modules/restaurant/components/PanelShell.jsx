@@ -24,6 +24,7 @@ import {
   Palette,
   Plus,
   ReceiptText,
+  ConciergeBell,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -103,6 +104,7 @@ const NAV = [
       },
       { href: '/restaurant/kitchen', label: 'Kitchen display', icon: ChefHat, perm: 'orders' },
       { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText, perm: 'new_order' },
+      { href: '/restaurant/captain', label: 'Captain', icon: ConciergeBell, perm: 'captain' },
       { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber', perm: 'tables' },
       { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid, perm: 'tables' },
       {

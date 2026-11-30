@@ -272,7 +272,10 @@ function AccessSummary({ member, catalog, onChange }) {
 function AccessDrawer({ member, catalog, onClose }) {
   const update = useUpdateStaff();
   const [perms, setPerms] = React.useState([]);
+  const [tables, setTables] = React.useState('');
   React.useEffect(() => setPerms(member?.permissions ?? catalog.map((p) => p.key)), [member, catalog]);
+  React.useEffect(() => setTables((member?.assigned_tables ?? []).join(', ')), [member]);
+  const assigned = tables.split(/[\s,]+/).map((t) => t.trim()).filter(Boolean);
 
   return (
     <Drawer
@@ -286,7 +289,7 @@ function AccessDrawer({ member, catalog, onClose }) {
           <Button
             variant="primary"
             loading={update.isPending}
-            onClick={() => update.mutate({ id: member.id, patch: { permissions: perms } }, { onSuccess: onClose })}
+            onClick={() => update.mutate({ id: member.id, patch: { permissions: perms, ...(perms.includes('captain') ? { assigned_tables: assigned } : {}) } }, { onSuccess: onClose })}
           >
             Save access
           </Button>
@@ -294,6 +297,18 @@ function AccessDrawer({ member, catalog, onClose }) {
       }
     >
       <PermissionPicker catalog={catalog} value={perms} onChange={setPerms} />
+      {perms.includes('captain') && (
+        <div className="mt-4">
+          <TextField
+            label="Captain's tables"
+            optional
+            value={tables}
+            onChange={(e) => setTables(e.target.value)}
+            placeholder="e.g. 1, 2, 3, 7"
+            hint="Table numbers this captain serves. Leave empty for every table."
+          />
+        </div>
+      )}
     </Drawer>
   );
 }

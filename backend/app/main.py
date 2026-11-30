@@ -51,6 +51,7 @@ from app.modules.menu.router import router as menu_router
 from app.modules.menu_import.router import router as menu_import_router
 from app.modules.orders.router import router as orders_router
 from app.modules.flags.router import router as flags_router
+from app.modules.kds.router import router as kds_router
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.event_bus import EventBus
@@ -180,6 +181,7 @@ app.include_router(billing_router)
 app.include_router(money_router)
 app.include_router(health_router)
 app.include_router(flags_router)
+app.include_router(kds_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

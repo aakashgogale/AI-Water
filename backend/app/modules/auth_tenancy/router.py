@@ -247,6 +247,8 @@ async def create_staff(
     if data.role == UserRole.STAFF:
         granted = staff_permissions.to_save(data.permissions)
         doc["permissions"] = granted
+        if data.assigned_tables:
+            doc["assigned_tables"] = sorted({str(t).strip() for t in data.assigned_tables if str(t).strip()})
     try:
         result = await db.staff_users.insert_one(doc)
     except DuplicateKeyError:
@@ -260,11 +262,12 @@ async def create_staff(
         is_active=True,
         created_at=doc["created_at"],
         permissions=granted,
+        assigned_tables=doc.get("assigned_tables"),
     )
 
 
 @router.get("/auth/me")
-async def who_am_i(current_user: StaffUserResponse = Depends(get_current_user)):
+async def who_am_i(current_user: StaffUserResponse = Depends(get_current_user), db=Depends(get_database)):
     """
     The signed-in panel user and what they may use: the panel hides what a staff login can't open (the server
     refuses it anyway). `permissions` is null for owners (everything). `catalog` lists every staff permission.
@@ -277,6 +280,10 @@ async def who_am_i(current_user: StaffUserResponse = Depends(get_current_user)):
         "cafe_id": current_user.cafe_id,
         "permissions": current_user.permissions,
         "catalog": [{"key": k, "label": label, "description": d} for k, label, d in staff_permissions.STAFF_PERMISSIONS],
+        # Captains: the tables the owner gave them (empty = all).
+        "assigned_tables": ((await db.staff_users.find_one({"email": current_user.email, "cafe_id": current_user.cafe_id},
+                                                           {"assigned_tables": 1}) or {}).get("assigned_tables") or [])
+        if current_user.role == UserRole.STAFF else [],
     }
 
 

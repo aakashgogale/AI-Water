@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Banknote,
   History,
@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { posQuoteRequest, useCombosAvailable, useCreateStaffOrder, useFlags, useFullMenu, useTables } from '../api/hooks';
+import { posQuoteRequest, useCafe, useCombosAvailable, useCreateStaffOrder, useFlags, useFullMenu, useTables } from '../api/hooks';
 import { buildIndex, parseQuery, readRecent, rememberRecent, searchItems } from '../lib/posSearch';
 import { PrintBillButton } from '../components/PrintBillButton';
 import { errorMessage } from '../api/client';
@@ -70,6 +70,8 @@ const lineKey = (l) =>
     [...l.addOns.map((a) => a.id)].sort().join('+'),
     (l.comboPicks || []).map((p) => `${p.group_id}:${p.item_id}`).sort().join('+'),
     (l.note || '').trim(),
+    l.course || 0,
+    l.hold ? 'hold' : '',
   ].join('|');
 
 /** A dish that can go into a combo now (on the menu, switched on, not sold out). */
@@ -117,8 +119,14 @@ export function NewOrderView() {
   const [viewMode, setViewMode] = React.useState('grid');
   const [picking, setPicking] = React.useState(null); // dish with sizes / add-ons being configured
 
-  const [orderType, setOrderType] = React.useState(readType);
-  const [tableNumber, setTableNumber] = React.useState('');
+  // Opened from Captain for a table (?table=5): a dine-in order for that table.
+  const [params] = useSearchParams();
+  const forTable = params.get('table');
+  const [orderType, setOrderType] = React.useState(() => (forTable ? 'dine_in' : readType()));
+  const [tableNumber, setTableNumber] = React.useState(forTable || '');
+  const { data: cafeInfo } = useCafe();
+  // Courses and "hold until fired" for table orders, when captain mode is on and in the plan.
+  const courses = flags?.['captain.mode'] !== false && Boolean(cafeInfo?.plan_info?.entitlements?.captain_mode);
   const [customerName, setCustomerName] = React.useState('');
   const [customerPhone, setCustomerPhone] = React.useState('');
   const [pickupTime, setPickupTime] = React.useState('');
@@ -248,6 +256,7 @@ export function NewOrderView() {
   const setQty = (index, qty) =>
     setLines((ls) => (qty <= 0 ? ls.filter((_, i) => i !== index) : ls.map((l, i) => (i === index ? { ...l, quantity: Math.min(50, qty) } : l))));
   const setLineNote = (index, text) => setLines((ls) => ls.map((l, i) => (i === index ? { ...l, note: text } : l)));
+  const setLineCourse = (index, patch) => setLines((ls) => ls.map((l, i) => (i === index ? { ...l, ...patch } : l)));
 
   const reset = () => {
     setLines([]);
@@ -285,8 +294,10 @@ export function NewOrderView() {
         combo_picks: (l.comboPicks || []).map((p) => ({ group_id: p.group_id, item_id: p.item_id })),
         quantity: l.quantity,
         note: l.note.trim() || undefined,
+        ...(courses && orderType === 'dine_in' && l.course ? { course: l.course } : {}),
+        ...(courses && orderType === 'dine_in' && l.hold ? { hold: true } : {}),
       })),
-    [lines]
+    [lines, courses, orderType]
   );
   const appliedCode = dealCode.trim();
   React.useEffect(() => {
@@ -654,6 +665,7 @@ export function NewOrderView() {
                         total={fresh ? quote.lines[i]?.line_total_paise : estimate(l)}
                         onQty={(q) => setQty(i, q)}
                         onNote={(t) => setLineNote(i, t)}
+                        onCourse={courses && orderType === 'dine_in' ? (patch) => setLineCourse(i, patch) : undefined}
                       />
                     ))}
                   </ul>
@@ -766,7 +778,7 @@ function Row({ label, value }) {
   );
 }
 
-function TicketLine({ line, total, onQty, onNote }) {
+function TicketLine({ line, total, onQty, onNote, onCourse }) {
   const [editing, setEditing] = React.useState(false);
   const extras = [line.variantName, ...(line.comboPicks || []).map((p) => p.name), ...line.addOns.map((a) => `+ ${a.name}`)]
     .filter(Boolean)
@@ -795,6 +807,29 @@ function TicketLine({ line, total, onQty, onNote }) {
           </button>
         </div>
       </div>
+      {onCourse && (
+        <div className="mt-2 flex items-center gap-1.5 text-[11px]">
+          <span className="text-text-muted">Course</span>
+          {[1, 2, 3].map((c) => (
+            <button
+              key={c}
+              type="button"
+              onClick={() => onCourse({ course: line.course === c ? null : c })}
+              className={cn('rounded-md border px-1.5 py-0.5 font-semibold', line.course === c ? 'border-accent bg-accent/10 text-text' : 'border-border/70 text-text-muted')}
+            >
+              C{c}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => onCourse({ hold: !line.hold })}
+            className={cn('ml-auto rounded-md border px-1.5 py-0.5 font-semibold', line.hold ? 'border-tone-amber-line bg-tone-amber-soft text-tone-amber-fg' : 'border-border/70 text-text-muted')}
+            title="Hold: not sent to the kitchen until you fire it from Captain"
+          >
+            {line.hold ? 'Held' : 'Hold'}
+          </button>
+        </div>
+      )}
       {editing && (
         <Input
           autoFocus

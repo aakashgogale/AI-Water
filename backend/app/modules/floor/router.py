@@ -82,6 +82,9 @@ class SettleRequest(BaseModel):
 @router.post("/tables/{number}/settle")
 async def settle(number: str, data: SettleRequest, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     """Pays everything due at the table: one payment, or the bill split between guests and methods."""
+    from app.modules.pos.router import check_captain_table
+
+    await check_captain_table(db, current_user, number)
     result = await service.settle_table(db, current_user.cafe_id, number, [p.model_dump() for p in data.payments], _actor(current_user))
     bus = EventBus(db)
     for order in result["settled"]:

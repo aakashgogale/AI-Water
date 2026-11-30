@@ -26,6 +26,8 @@ class StaffUserCreate(BaseModel):
     cafe_id: Optional[str] = None
     # Staff only: what this login may use (see auth_tenancy.permissions). Left out: everything staff can do.
     permissions: Optional[List[str]] = Field(default=None, max_length=20)
+    # Captains: the table numbers they serve (empty = every table).
+    assigned_tables: Optional[List[str]] = Field(default=None, max_length=200)
 
 
 class StaffUserUpdate(BaseModel):
@@ -34,6 +36,7 @@ class StaffUserUpdate(BaseModel):
     is_active: Optional[bool] = None
     phone: Optional[str] = Field(default=None, max_length=20)
     permissions: Optional[List[str]] = Field(default=None, max_length=20)
+    assigned_tables: Optional[List[str]] = Field(default=None, max_length=200)
 
 
 class PasswordResetRequest(BaseModel):
@@ -78,6 +81,7 @@ class StaffUserResponse(BaseModel):
     read_only: bool = False  # a support "View as restaurant" session
     view_as_session: Optional[str] = None
     permissions: Optional[List[str]] = None  # staff: what the owner ticked; owners and admins: None (everything)
+    assigned_tables: Optional[List[str]] = None  # captains: their tables (empty or None = all)
 
 
 class TokenResponse(BaseModel):

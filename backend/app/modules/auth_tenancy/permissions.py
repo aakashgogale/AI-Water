@@ -25,6 +25,7 @@ STAFF_PERMISSIONS: List[Tuple[str, str, str]] = [
     ("reviews", "Guest reviews", "Read guest feedback and handle complaints."),
     ("printers", "Printers", "Set up and test KOT and bill printers."),
     ("pause_ordering", "Pause ordering", "Turn 'Accepting orders' off and on."),
+    ("captain", "Captain (table-side orders)", "Take orders at the tables they are given, hold and fire courses, print and settle those tables' bills."),
 ]
 ALL_PERMISSIONS: List[str] = [key for key, _, _ in STAFF_PERMISSIONS]
 LABELS = {key: label for key, label, _ in STAFF_PERMISSIONS}
@@ -38,18 +39,23 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         ("POST", r"^/v1/orders/[^/]+/verify-payment$", {"payments"}),
         ("POST", r"^/v1/orders/[^/]+/refunds/", {"payments"}),
         ("POST", r"^/v1/admin/orders/[^/]+/mark-paid$", {"payments"}),
-        (_ANY, r"^/v1/floor/tables/[^/]+/settle$", {"payments"}),
+        (_ANY, r"^/v1/floor/tables/[^/]+/settle$", {"payments", "captain"}),
         (_ANY, r"^/v1/day-close", {"payments"}),
         # Orders and the kitchen
         (_ANY, r"^/v1/orders/[^/]+/(transition|unavailable)$", {"orders"}),
-        ("GET", r"^/v1/admin/orders", {"orders", "payments", "tables"}),  # the payments and table screens list orders too
+        ("GET", r"^/v1/admin/orders", {"orders", "payments", "tables", "captain"}),  # the payments and table screens list orders too
         (_ANY, r"^/v1/admin/orders", {"orders"}),
-        (_ANY, r"^/v1/pos", {"new_order"}),
-        (_ANY, r"^/v1/admin/bills", {"orders", "payments", "tables"}),
-        ("GET", r"^/v1/floor/orders/[^/]+/bill", {"orders", "payments", "tables"}),
-        (_ANY, r"^/v1/printing/(orders|tables|jobs)", {"orders", "payments", "tables", "printers"}),
-        # Tables and guests' requests
+        (_ANY, r"^/v1/pos", {"new_order", "captain"}),
+        (_ANY, r"^/v1/admin/bills", {"orders", "payments", "tables", "captain"}),
+        ("GET", r"^/v1/floor/orders/[^/]+/bill", {"orders", "payments", "tables", "captain"}),
+        (_ANY, r"^/v1/printing/(orders|tables|jobs)", {"orders", "payments", "tables", "printers", "captain"}),
+        # Kitchen station screens; firing a held course is also for captains and the counter.
+        ("POST", r"^/v1/kds/orders/[^/]+/fire$", {"orders", "captain", "new_order"}),
+        (_ANY, r"^/v1/kds", {"orders"}),
+        # Tables and guests' requests (captains see the floor and their tables' bills)
+        ("GET", r"^/v1/floor", {"tables", "captain"}),
         (_ANY, r"^/v1/floor", {"tables"}),
+        ("GET", r"^/v1/admin/tables", {"tables", "captain"}),
         (_ANY, r"^/v1/admin/tables", {"tables"}),
         (_ANY, r"^/v1/tables", {"tables"}),
         ("POST", r"^/v1/admin/staff-calls/", {"tables"}),
@@ -100,6 +106,14 @@ def needed_for(method: str, path: str) -> Optional[Set[str]]:
         if (rule_method == _ANY or rule_method == method.upper()) and pattern.search(path):
             return perms
     return None
+
+
+def captain_only(granted: Optional[Iterable[str]]) -> bool:
+    """A captain login without the counter or table permissions: limited to the tables the owner gave them."""
+    if granted is None:
+        return False
+    perms = set(granted)
+    return "captain" in perms and not perms & {"new_order", "tables", "payments"}
 
 
 def refusal(method: str, path: str, granted: Iterable[str]) -> Optional[str]:

@@ -10,6 +10,20 @@ from app.modules.pos.service import StaffOrderCreate, StaffOrderQuote, create_st
 from app.modules.realtime.event_bus import EventBus
 
 router = APIRouter(prefix="/v1/pos", tags=["POS"])
+
+
+async def check_captain_table(db, user: StaffUserResponse, table_number) -> None:
+    """A captain-only login may order only for a table, and only one of the tables the owner gave them."""
+    from app.modules.auth_tenancy.permissions import captain_only
+
+    if user.role != UserRole.STAFF or not captain_only(user.permissions):
+        return
+    if not table_number:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Captains take orders for a table.")
+    me = await db.staff_users.find_one({"cafe_id": user.cafe_id, "email": user.email}, {"assigned_tables": 1}) or {}
+    tables = [str(t) for t in me.get("assigned_tables") or []]
+    if tables and str(table_number).strip() not in tables:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Table {table_number} is not one of your tables.")
 STAFF = require_roles(UserRole.OWNER, UserRole.STAFF)
 
 
@@ -30,6 +44,7 @@ async def quote(data: StaffOrderQuote, current_user: StaffUserResponse = Depends
 async def place_order(data: StaffOrderCreate, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     """A parcel, phone, walk-in or waiter-taken order. It goes straight to the kitchen (Preparing)."""
     cafe = await _cafe(db, current_user.cafe_id)
+    await check_captain_table(db, current_user, data.table_number if data.order_type == "dine_in" else None)
     already = data.idempotency_key and await db.orders.find_one(
         {"cafe_id": current_user.cafe_id, "idempotency_key": data.idempotency_key, "source": "staff"}, {"_id": 1}
     )

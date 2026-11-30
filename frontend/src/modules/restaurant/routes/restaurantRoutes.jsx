@@ -6,6 +6,7 @@ import { PanelShell } from '../components/PanelShell';
 
 import { LiveOrdersView } from '../views/LiveOrdersView';
 import { KitchenView } from '../views/KitchenView';
+import { CaptainView } from '../views/CaptainView';
 import { TablesView } from '../views/TablesView';
 import { HubMenuView } from '../views/menu/HubMenuView';
 import { ItemDetailsView } from '../views/menu/ItemDetailsView';
@@ -67,6 +68,7 @@ export const restaurantRoutes = (
       <Route path="orders" element={<LiveOrdersView />} />
       <Route path="new-order" element={<NewOrderView />} />
       <Route path="kitchen" element={<KitchenView />} />
+      <Route path="captain" element={<CaptainView />} />
       <Route path="tables" element={<TablesView />} />
       <Route path="menu" element={<HubMenuView />} />
       <Route path="menu/item/:id" element={<ItemDetailsView />} />

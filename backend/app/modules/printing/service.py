@@ -90,6 +90,17 @@ async def route_items(db, cafe_id: str, order: Dict[str, Any]) -> List[Tuple[Dic
     ids = [str(i.get("item_id")) for i in items]
     ids += [str(p.get("item_id")) for i in items for p in i.get("combo_parts") or []]
     categories = await _menu_categories(db, cafe_id, list(dict.fromkeys(ids)))
+    return assign_lines(stations, categories, items)
+
+
+def assign_lines(stations: List[Dict[str, Any]], categories: Dict[str, str], items: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]:
+    """
+    The routing rules on their own (no database): which station makes each line. Shared by KOT printing and the
+    station kitchen screens, so a dish always shows on the screen of the station whose printer prints it.
+    `categories` maps item id -> lower-case section name.
+    """
+    if not stations:
+        return []
     default = next((s for s in stations if s.get("is_default")), stations[0])
 
     def station_for(item_id: str) -> Dict[str, Any]:
@@ -260,10 +271,16 @@ async def _fail(db, job: Dict[str, Any], error: str) -> None:
         })
 
 
-async def print_order(db, cafe_id: str, order: Dict[str, Any], *, reprint: bool = False) -> List[Dict[str, Any]]:
-    """One KOT per station for this order. Without `reprint` a station that already has its KOT is skipped."""
+async def print_order(db, cafe_id: str, order: Dict[str, Any], *, reprint: bool = False, round_no: int = 0) -> List[Dict[str, Any]]:
+    """
+    One KOT per station for this order. Without `reprint` a station that already has its KOT is skipped.
+    Lines a captain is holding (a later course) are left out until fired; each firing prints as its own round.
+    """
     settings = await get_settings(db, cafe_id)
     order_id = str(order["_id"])
+    order = {**order, "items": [i for i in order.get("items") or [] if not i.get("held")]}
+    if not order["items"]:
+        return []
     existing = await db.print_jobs.find_one({"cafe_id": cafe_id, "order_id": order_id, "kind": "kot", "kot_no": {"$ne": None}})
     kot_no = existing["kot_no"] if existing else None
     jobs = []
@@ -274,9 +291,10 @@ async def print_order(db, cafe_id: str, order: Dict[str, Any], *, reprint: bool 
             continue
         if kot_no is None:
             kot_no = await next_kot_no(db, cafe_id)
-        doc = kot.kot_doc(order, items, kind="kot", kot_no=kot_no, station=station.get("name") or "Kitchen",
+        name = station.get("name") or "Kitchen"
+        doc = kot.kot_doc(order, items, kind="kot", kot_no=kot_no, station=f"{name} · fire {round_no + 1}" if round_no else name,
                           reprint=reprint, show_prices=settings["show_prices"])
-        key = f"{order_id}:kot:{station['_id']}" + (f":reprint:{uuid.uuid4().hex}" if reprint else "")
+        key = f"{order_id}:kot:{station['_id']}" + (f":r{round_no}" if round_no else "") + (f":reprint:{uuid.uuid4().hex}" if reprint else "")
         job = await create_job(db, cafe_id, printer, doc, kind="kot", key=key, order_id=order_id, station=station,
                                copies=station.get("copies", 1), reprint=reprint)
         if job:

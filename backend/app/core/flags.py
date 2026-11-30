@@ -20,6 +20,14 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "label": "Fast counter billing: item short codes, quick search (initials, 'pnr tk'), 3* quantities, "
                  "F1-F4 quick settle, favourites and recent dishes",
     },
+    "kds.stations": {
+        "default": True,
+        "label": "Station kitchen screens: each station sees only its dishes and bumps them; pass screen; bump times",
+    },
+    "captain.mode": {
+        "default": True,
+        "label": "Captain mode: captains take orders at their tables and hold / fire courses",
+    },
 }
 
 _TTL = 15.0

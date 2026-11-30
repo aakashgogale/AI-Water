@@ -38,6 +38,9 @@ class StaffOrderLine(BaseModel):
     combo_picks: List[ComboPick] = Field(default_factory=list, max_length=6)
     quantity: int = Field(default=1, ge=1, le=50)
     note: Optional[str] = Field(default=None, max_length=200)
+    # Captain mode: the course (1 starters, 2 mains ...) and whether to hold it until the captain fires it.
+    course: Optional[int] = Field(default=None, ge=1, le=5)
+    hold: bool = False
 
 
 class StaffOrderQuote(BaseModel):
@@ -159,6 +162,16 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     priced = await price_ticket(db, cafe, data, strict=True)
+    if any(line.hold or line.course for line in data.items):
+        from app.modules.platform.entitlements import require_feature
+
+        await require_feature(db, cafe_id, "captain_mode")
+        # Same order as the request: pricing keeps the lines in order.
+        for snapshot, line in zip(priced["lines"], data.items):
+            if line.course:
+                snapshot["course"] = line.course
+            if line.hold:
+                snapshot["held"] = True
     order_id = ObjectId()
     token = await next_token(db, cafe_id, now) if data.order_type != "dine_in" else None
     staff = actor.get("name") or "Staff"

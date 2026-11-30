@@ -265,6 +265,8 @@ async def update_staff(
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A cafe must keep at least one active owner")
     if "name" in changes:
         changes["name"] = changes["name"].strip()
+    if "assigned_tables" in changes:
+        changes["assigned_tables"] = sorted({str(t).strip() for t in changes["assigned_tables"] or [] if str(t).strip()})
     if "permissions" in changes:
         if target.get("role") != UserRole.STAFF.value and changes.get("role") != UserRole.STAFF.value:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Owners always have access to everything")

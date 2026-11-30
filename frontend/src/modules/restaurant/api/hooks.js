@@ -79,6 +79,46 @@ export function useFlags() {
   return useQuery({ queryKey: ['panel', 'flags'], queryFn: () => panelFetch('/v1/flags', { noMock: true }), enabled: enabled(), staleTime: 60_000 });
 }
 
+// ------------------------------------------------------------------ Kitchen stations & captain (M10)
+/** Stations for the kitchen screens; errors (plan or switched off) leave the plain kitchen display. */
+export function useKdsStations() {
+  return useQuery({
+    queryKey: ['panel', 'kds', 'stations'],
+    queryFn: () => panelFetch('/v1/kds/stations', { noMock: true }),
+    enabled: enabled(),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useKdsBoard(stationId) {
+  return useQuery({
+    queryKey: ['panel', 'kds', 'board', stationId],
+    queryFn: () => panelFetch('/v1/kds/board', { noMock: true, query: { station_id: stationId } }),
+    enabled: enabled() && Boolean(stationId),
+    refetchInterval: 4_000,
+  });
+}
+
+export function useKdsStats() {
+  return useQuery({ queryKey: ['panel', 'kds', 'stats'], queryFn: () => panelFetch('/v1/kds/stats', { noMock: true }), enabled: enabled(), retry: false, refetchInterval: 60_000 });
+}
+
+export function useKdsBump() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/kds/orders/${v.orderId}/bump`, { method: 'POST', body: { station_id: v.stationId, status: v.status } }),
+    { invalidate: [['panel', 'kds'], ['panel', 'board']] }
+  );
+}
+
+/** Captain: send held dishes (one course, or all) to the kitchen. */
+export function useFireCourse() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/kds/orders/${v.orderId}/fire`, { method: 'POST', body: v.course ? { course: v.course } : {} }),
+    { invalidate: [['panel', 'kds'], ['panel', 'board'], ['panel', 'tables-live']], success: (r) => `Sent ${r.fired} dish${r.fired === 1 ? '' : 'es'} to the kitchen` }
+  );
+}
+
 export function useBoard() {
   return useQuery({
     queryKey: panelKeys.board,
