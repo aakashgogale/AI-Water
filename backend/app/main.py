@@ -53,6 +53,7 @@ from app.modules.orders.router import router as orders_router
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.event_bus import EventBus
+from app.modules.realtime import outbox as order_outbox
 from app.modules.realtime.router import get_ws_hub, router as realtime_router
 from app.modules.staff_calls.router import public_router as public_staff_calls_router
 from app.modules.staff_calls.router import router as staff_calls_router
@@ -82,6 +83,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_retention_daily(db), name="privacy-retention"),
         asyncio.create_task(run_campaign_dispatcher(db), name="campaign-dispatcher"),
         asyncio.create_task(printing_service.run_print_sweeper(db), name="kot-print-sweeper"),
+        # Publishes kitchen events left on orders by a request that stopped before publishing them.
+        asyncio.create_task(order_outbox.run_relay(db), name="order-outbox-relay"),
     ]
     # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
     EventBus(db).subscribe(printing_service.on_domain_event)

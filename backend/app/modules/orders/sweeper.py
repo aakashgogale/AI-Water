@@ -5,7 +5,7 @@ from app.logging import logger
 from app.modules.orders.models import OrderStatus
 from app.modules.orders.repository import OrderRepository
 from app.modules.platform.service import get_platform_settings, oid
-from app.modules.realtime.event_bus import EventBus
+from app.modules.realtime import outbox
 from app.timeutil import as_utc, utcnow
 
 SWEEP_INTERVAL_SECONDS = 60
@@ -36,7 +36,6 @@ async def expire_unpaid_orders(db) -> int:
         str(c["_id"]): int(c.get("auto_expire_unpaid_minutes") or platform_default) for c in cafes
     }
 
-    bus = EventBus(db)
     expired = 0
     for order in candidates:
         limit = limits.get(order["cafe_id"], platform_default)
@@ -49,6 +48,7 @@ async def expire_unpaid_orders(db) -> int:
             {"_id": 1})
         if paying:
             continue
+        entry = outbox.new_entry("order.status_changed", {"order_id": str(order["_id"]), "to_status": OrderStatus.EXPIRED.value})
         updated = await repo.atomic_transition_order(
             cafe_id=order["cafe_id"],
             order_id=str(order["_id"]),
@@ -56,12 +56,16 @@ async def expire_unpaid_orders(db) -> int:
             to_status=OrderStatus.EXPIRED,
             actor_type="sweeper",
             notes=f"Auto-expired after {limit} minutes without payment",
+            outbox_entry=entry,
         )
         if not updated:
             continue
         expired += 1
-        await bus.publish(
-            cafe_id=order["cafe_id"],
+        await outbox.dispatch(
+            db,
+            order["cafe_id"],
+            order["_id"],
+            entry,
             event_type="order.status_changed",
             data={
                 "order_id": str(order["_id"]),

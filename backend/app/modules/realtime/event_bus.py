@@ -1,8 +1,9 @@
 import asyncio
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 from app.logging import logger
 
 _PENDING_TASKS: set = set()
@@ -16,6 +17,7 @@ class DomainEvent:
         self.data = data
         self.seq = seq
         self.created_at = datetime.now(timezone.utc)
+        self.persisted = False  # stored in the event store (replayable on resume)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -52,7 +54,13 @@ class EventBus:
         )
         return counter.get("seq", 1)
 
-    async def publish(self, cafe_id: str, event_type: str, data: Dict[str, Any]) -> DomainEvent:
+    async def publish(
+        self, cafe_id: str, event_type: str, data: Dict[str, Any], event_id: Optional[str] = None
+    ) -> Optional[DomainEvent]:
+        """
+        Stores and fans out one event. `event_id` (an order outbox entry's id) makes publishing it again a no-op:
+        the event store keeps ids unique, so a retried publish returns None and nothing is sent twice.
+        """
         seq = await self._get_next_seq(cafe_id)
         event = DomainEvent(cafe_id=cafe_id, event_type=event_type, data=data, seq=seq)
 
@@ -64,8 +72,15 @@ class EventBus:
             "data": data,
             "created_at": event.created_at,
         }
+        if event_id:
+            event_doc["event_id"] = event_id
         try:
             await self.db.events.insert_one(event_doc)
+            event.persisted = True
+        except DuplicateKeyError as e:
+            if event_id and await self.db.events.find_one({"event_id": event_id}, {"_id": 1}):
+                return None  # already published (its seq number is simply skipped; clients resume by "greater than")
+            logger.error(f"Failed to persist event to store: {e}")
         except Exception as e:
             logger.error(f"Failed to persist event to store: {e}")
 

@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     MONGODB_URI: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "Waiter"
 
+    # Kitchen events (order placed, status changed, payment approved) are saved inside the order write and published
+    # from there, so a crash between saving and publishing can no longer lose a KOT. False = publish directly (old way).
+    ORDER_OUTBOX_ENABLED: bool = True
+
     # Redis (Optional in local dev / fallback)
     REDIS_URL: Optional[str] = "redis://localhost:6379/0"
     REDIS_ENABLED: bool = False
