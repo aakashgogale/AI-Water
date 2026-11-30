@@ -665,6 +665,15 @@ export function useLoyaltyWrite(success) {
   return usePanelMutation((v) => panelFetch(`/v1/loyalty${v.path}`, { method: v.method || 'POST', body: v.body }), { invalidate: [['panel', 'loyalty']], success });
 }
 
+// ------------------------------------------------------------------ front-of-house screens (M15)
+export function useScreens() {
+  return useQuery({ queryKey: ['panel', 'screens'], queryFn: () => panelFetch('/v1/screens', { noMock: true }), enabled: enabled(), refetchInterval: 30_000, retry: false });
+}
+/** { path, method?, body? } under /v1/screens. */
+export function useScreenWrite(success) {
+  return usePanelMutation((v) => panelFetch(`/v1/screens${v.path}`, { method: v.method || 'POST', body: v.body }), { invalidate: [['panel', 'screens']], success });
+}
+
 // ------------------------------------------------------------------ reservations and waitlist (M9)
 export function useReservationSettings() {
   return useQuery({ queryKey: ['panel', 'reservations', 'settings'], queryFn: () => panelFetch('/v1/reservations/settings', { noMock: true }), enabled: enabled(), retry: false });

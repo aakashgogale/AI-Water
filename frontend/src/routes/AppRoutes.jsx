@@ -12,6 +12,8 @@ const BookTablePage = reservationPage('BookTablePage');
 const BookingManagePage = reservationPage('BookingManagePage');
 const WaitlistJoinPage = reservationPage('WaitlistJoinPage');
 const WaitlistStatusPage = reservationPage('WaitlistStatusPage');
+// Front-of-house screens (M15): a TV / tablet pairs here, then shows the token board, menu board or kiosk.
+const ScreenPage = React.lazy(() => import('@/modules/screens/ScreenPage'));
 
 function RouteLoader() {
   return (
@@ -41,6 +43,7 @@ export function AppRoutes() {
         <Route path="/booking/:token" element={<BookingManagePage />} />
         <Route path="/waitlist/:slug" element={<WaitlistJoinPage />} />
         <Route path="/waiting/:token" element={<WaitlistStatusPage />} />
+        <Route path="/screen" element={<ScreenPage />} />
 
         {userRoutes}
         {restaurantRoutes}

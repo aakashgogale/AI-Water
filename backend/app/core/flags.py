@@ -36,6 +36,10 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "default": True,
         "label": "Table reservations and waitlist (each restaurant also switches it on in its own settings)",
     },
+    "screens.foh": {
+        "default": True,
+        "label": "Front-of-house screens: token display, menu board, kiosk and table buttons",
+    },
     "inventory.advanced": {
         "default": True,
         "label": "Advanced inventory: raw materials, multi-stage recipes, stock ledger with automatic deduction, food cost",

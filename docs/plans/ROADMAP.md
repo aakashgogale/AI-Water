@@ -56,13 +56,13 @@
 | 4.4 | Waitlist with estimated wait and "your table is ready", seat → table | ✅ (guests can also join from a link) |
 | 4.5 | Optional deposits; adapter interface for outside platforms (mocks) | 🟡 platform adapter + mock ✅; deposits ⏸ take money from guests: need your OK |
 
-## Section 5: Front-of-house screens (M15)
+## Section 5: Front-of-house screens (M15): branch `feature/m15-screens`
 | # | Sub-section | Status |
 |---|---|---|
-| 5.1 | Token display screen (preparing / ready) for any TV | ⬜ |
-| 5.2 | Digital menu board (live prices, time-slot schedules) | ⬜ |
-| 5.3 | Kiosk mode of the diner app (auto-reset, pay at kiosk or counter) | ⬜ |
-| 5.4 | Screen pairing and device tokens; wireless table-button adapter (mock) | ⬜ |
+| 5.1 | Token display screen (preparing / ready) for any TV | ✅ |
+| 5.2 | Digital menu board (live prices, time-slot schedules) | ✅ (sections follow their time slots) |
+| 5.3 | Kiosk mode of the diner app (auto-reset, pay at kiosk or counter) | ✅ counter or UPI QR; card / gateway at the kiosk later |
+| 5.4 | Screen pairing and device tokens; wireless table-button adapter (mock) | ✅ |
 
 ## Section 6: Expenses and P&L (M17)
 | # | Sub-section | Status |

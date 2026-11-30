@@ -144,13 +144,14 @@ async def next_token(db, cafe_id: str, now: datetime) -> int:
     return int(doc["seq"])
 
 
-async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, actor: Dict[str, str]) -> Dict[str, Any]:
+async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, actor: Dict[str, str], *, source: str = "staff") -> Dict[str, Any]:
+    """An order entered by staff (or placed at a kiosk: source \"kiosk\", actor the screen). Retry-safe by idempotency_key."""
     cafe_id = str(cafe["_id"])
     now = datetime.now(timezone.utc)
 
     # A double tap on "Place order" returns the order already created instead of making a second one.
     if data.idempotency_key:
-        existing = await db.orders.find_one({"cafe_id": cafe_id, "idempotency_key": data.idempotency_key, "source": "staff"})
+        existing = await db.orders.find_one({"cafe_id": cafe_id, "idempotency_key": data.idempotency_key, "source": source})
         if existing:
             return existing
 
@@ -191,8 +192,8 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
     kind_label = {"dine_in": "dine-in", "takeaway": "parcel", "phone": "phone order"}[data.order_type]
 
     history = [
-        {"status": "order:new", "actor_type": "staff", "actor_id": actor.get("id"), "actor_name": staff, "timestamp": now,
-         "notes": f"Entered at the counter by {staff} ({kind_label})"},
+        {"status": "order:new", "actor_type": source, "actor_id": actor.get("id"), "actor_name": staff, "timestamp": now,
+         "notes": f"Placed at the kiosk {staff} ({kind_label})" if source == "kiosk" else f"Entered at the counter by {staff} ({kind_label})"},
         # Staff took the order themselves, so it goes straight to the kitchen: no "accept" step, no ring.
         {"status": "order:preparing", "actor_type": "staff", "actor_id": actor.get("id"), "actor_name": staff, "timestamp": now,
          "notes": "Sent to the kitchen"},
@@ -219,7 +220,7 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         "pickup_time": (data.pickup_time or "").strip() or None,
         "session_id": secrets.token_hex(12),
         "public_token": secrets.token_urlsafe(18),
-        "source": "staff",
+        "source": source,
         "created_by": staff,
         "idempotency_key": data.idempotency_key,
         "order_status": "preparing",
@@ -260,7 +261,7 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         await give_back(db, cafe_id, doc["stock_lines"])
         # Two taps raced past the check above: hand back the order the first one made.
         if data.idempotency_key:
-            existing = await db.orders.find_one({"cafe_id": cafe_id, "idempotency_key": data.idempotency_key, "source": "staff"})
+            existing = await db.orders.find_one({"cafe_id": cafe_id, "idempotency_key": data.idempotency_key, "source": source})
             if existing:
                 return existing
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This UTR has already been used for another order")
@@ -289,5 +290,5 @@ def event_data(doc: Dict[str, Any]) -> Dict[str, Any]:
         "customer_name": doc.get("customer_name"),
         "session_id": doc.get("session_id"),
         "note": note_preview(doc),
-        "source": "staff",
+        "source": doc.get("source") or "staff",
     }

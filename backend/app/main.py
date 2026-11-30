@@ -59,6 +59,7 @@ from app.modules.loyalty.router import public_router as loyalty_public_router, r
 from app.modules.loyalty import service as loyalty_service
 from app.modules.reservations.router import public_router as reservations_public_router, router as reservations_router
 from app.modules.reservations import service as reservations_service
+from app.modules.screens.router import device_router as screens_device_router, public_router as screens_public_router, router as screens_router
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.event_bus import EventBus
@@ -204,6 +205,9 @@ app.include_router(loyalty_router)
 app.include_router(loyalty_public_router)
 app.include_router(reservations_router)
 app.include_router(reservations_public_router)
+app.include_router(screens_router)
+app.include_router(screens_public_router)
+app.include_router(screens_device_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

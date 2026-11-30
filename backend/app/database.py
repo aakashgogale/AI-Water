@@ -250,6 +250,13 @@ INDEX_SPECS: List[IndexSpec] = [
     ("reservation_locks", [("expires_at", 1)], {"expireAfterSeconds": 0}),
     ("waitlist", [("cafe_id", 1), ("client_ref", 1)], {"unique": True}),
     ("waitlist", [("cafe_id", 1), ("status", 1), ("joined_at", 1)], {}),
+    # Screens (M15): pairing codes expire; a device is found by its token's hash.
+    ("screen_pairings", [("code", 1)], {"unique": True}),
+    ("screen_pairings", [("poll_hash", 1)], {"unique": True}),
+    ("screen_pairings", [("expires_at", 1)], {"expireAfterSeconds": 0}),
+    ("screens", [("token_hash", 1)], {"unique": True}),
+    ("screens", [("cafe_id", 1), ("revoked", 1)], {}),
+    ("orders", [("cafe_id", 1), ("created_at", -1), ("token_no", 1)], {}),
     # Purchasing (M5b): vendor names, receipts and payments once per client reference, the vendor ledger.
     ("vendors", [("cafe_id", 1), ("name_lower", 1)], {"unique": True}),
     ("purchase_orders", [("cafe_id", 1), ("status", 1), ("_id", -1)], {}),
