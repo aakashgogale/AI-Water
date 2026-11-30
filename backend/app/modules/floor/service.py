@@ -13,6 +13,7 @@ from fastapi import HTTPException, status
 from pymongo import ReturnDocument
 
 from app.modules.orders.service import make_order_no, normalize_utr
+from app.modules.realtime import outbox
 from app.timeutil import as_utc
 
 ACTIVE = ["awaiting_payment", "new", "preparing", "ready", "served"]
@@ -211,6 +212,7 @@ async def settle_table(db, cafe_id: str, number: str, payments: List[Dict[str, A
 
     summary = ", ".join(f"₹{p['amount_paise'] / 100:.0f} {METHODS[p['method']]}" for p in clean)
     settled = []
+    announcements: Dict[str, Dict[str, Any]] = {}  # order id -> its payment.approved outbox entry
     for order, entries in _allocate(unpaid, clean, actor):
         methods = {e["method"] for e in entries}
         set_fields = {
@@ -221,14 +223,19 @@ async def settle_table(db, cafe_id: str, number: str, payments: List[Dict[str, A
         if order.get("order_status") == "awaiting_payment":
             set_fields["order_status"] = "new"  # paid at the table: the kitchen can start
         note = f"Paid at the table ({summary}) by {actor.get('name')}" if len(clean) > 1 else f"Paid by {summary.split(' ', 1)[1]} by {actor.get('name')}"
+        # The payment can release the order to the kitchen: its event is saved with the payment (see outbox.py).
+        entry = outbox.new_entry("payment.approved", {"order_id": str(order["_id"])})
         updated = await db.orders.find_one_and_update(
             {"_id": order["_id"], "payment_status": {"$nin": list(PAID) + ["submitted"]}, "order_status": {"$nin": ["cancelled", "expired"]}},
-            {"$set": set_fields, "$push": {"payments": {"$each": entries}, "status_history": _history("payment:paid", actor, note)}},
+            {"$set": set_fields, "$push": {"payments": {"$each": entries}, "status_history": _history("payment:paid", actor, note),
+                                          **outbox.push_entry(entry)}},
             return_document=ReturnDocument.AFTER,
         )
         if updated:
             settled.append(updated)
-    return {"settled": settled, "paid_paise": paid}
+            if entry:
+                announcements[str(updated["_id"])] = entry
+    return {"settled": settled, "paid_paise": paid, "outbox": announcements}
 
 
 async def clear_table(db, cafe_id: str, number: str, actor: Dict[str, str]) -> Dict[str, Any]:

@@ -5,6 +5,7 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 from app.modules.auth_tenancy.repository import TenantRepository
 from app.modules.orders.models import OrderStatus, PaymentStatus, StatusHistoryEntry
+from app.modules.realtime.outbox import with_entry
 
 
 class OrderRepository(TenantRepository):
@@ -63,10 +64,12 @@ class OrderRepository(TenantRepository):
         actor_id: Optional[str] = None,
         actor_name: Optional[str] = None,
         notes: Optional[str] = None,
+        outbox_entry: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         """
         Atomic Compare-and-Set: only succeeds if current order_status is in allowed_from_statuses.
-        Prevents race conditions between staff clicks and sweeper timeouts.
+        Prevents race conditions between staff clicks and sweeper timeouts. An `outbox_entry` is saved in the same
+        write, so the change and its announcement can never be separated.
         """
         try:
             oid = ObjectId(order_id) if ObjectId.is_valid(order_id) else order_id
@@ -97,7 +100,7 @@ class OrderRepository(TenantRepository):
 
         updated = await self.collection.find_one_and_update(
             filter_query,
-            update_doc,
+            with_entry(update_doc, outbox_entry),
             return_document=ReturnDocument.AFTER,
         )
         if updated and to_status in (OrderStatus.CANCELLED, OrderStatus.EXPIRED):
@@ -152,8 +155,9 @@ class OrderRepository(TenantRepository):
         is_approved: bool,
         verified_by: str,
         rejection_reason: Optional[str] = None,
+        outbox_entry: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
-        """Staff verification of manual UPI payment."""
+        """Staff verification of manual UPI payment. An `outbox_entry` is saved with the verification."""
         try:
             oid = ObjectId(order_id) if ObjectId.is_valid(order_id) else order_id
         except Exception:
@@ -194,7 +198,7 @@ class OrderRepository(TenantRepository):
 
         updated = await self.collection.find_one_and_update(
             filter_query,
-            update_doc,
+            with_entry(update_doc, outbox_entry),
             return_document=ReturnDocument.AFTER,
         )
         # Approval releases an order that was waiting for this payment to the kitchen. An order already being

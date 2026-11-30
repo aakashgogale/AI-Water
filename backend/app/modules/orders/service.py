@@ -25,6 +25,7 @@ from app.modules.orders.models import (
 )
 from app.modules.orders.repository import OrderRepository
 from app.modules.platform.service import ordering_paused
+from app.modules.realtime import outbox
 from app.logging import logger
 
 UTR_PATTERN = re.compile(r"^[A-Za-z0-9]{6,22}$")
@@ -50,6 +51,19 @@ def note_preview(order: Dict[str, Any], limit: int = 80) -> Optional[str]:
     if with_notes:
         return f"Notes on {with_notes} dish{'es' if with_notes > 1 else ''}"
     return None
+
+
+def created_event_data(order: Dict[str, Any]) -> Dict[str, Any]:
+    """The `order.created` payload for an order placed from a table QR session (what panels and the printer hear)."""
+    return {
+        "order_id": str(order["_id"]),
+        "table_number": order.get("table_number"),
+        "total_paise": order.get("total_paise"),
+        "order_status": order.get("order_status"),
+        "payment_status": order.get("payment_status"),
+        "session_id": order.get("session_id"),
+        "note": note_preview(order),
+    }
 
 
 def normalize_utr(utr: Optional[str]) -> Optional[str]:
@@ -193,6 +207,11 @@ class OrderService:
                 "participants": [p["name"] for p in group.get("participants") or []],
             }
 
+        # The kitchen hears about the order from this entry, saved in the same write as the order (see outbox.py).
+        entry = outbox.new_entry("order.created", created_event_data(order_doc))
+        if entry:
+            order_doc["outbox"] = [entry]
+
         order_doc["stock_lines"] = await reserve_stock(self.order_repo.db, cafe_id, order_doc["items"])
         try:
             await self.order_repo.insert_one(cafe_id, order_doc)
@@ -255,9 +274,11 @@ class OrderService:
         actor_id: Optional[str] = None,
         actor_name: Optional[str] = None,
         notes: Optional[str] = None,
+        outbox_entry: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """
-        Validates allowed order transitions and executes atomic compare-and-set.
+        Validates allowed order transitions and executes atomic compare-and-set. `outbox_entry` (the event that
+        announces the change) is saved in the same write.
         """
         allowed_transitions: Dict[OrderStatus, List[OrderStatus]] = {
             OrderStatus.AWAITING_PAYMENT: [OrderStatus.NEW, OrderStatus.CANCELLED, OrderStatus.EXPIRED],
@@ -283,6 +304,7 @@ class OrderService:
             actor_id=actor_id,
             actor_name=actor_name,
             notes=notes,
+            outbox_entry=outbox_entry,
         )
 
         if not updated:
@@ -331,6 +353,7 @@ class OrderService:
         is_approved: bool,
         staff_user_id: str,
         rejection_reason: Optional[str] = None,
+        outbox_entry: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         updated = await self.order_repo.verify_payment(
             cafe_id=cafe_id,
@@ -338,6 +361,7 @@ class OrderService:
             is_approved=is_approved,
             verified_by=staff_user_id,
             rejection_reason=rejection_reason,
+            outbox_entry=outbox_entry,
         )
         if not updated:
             raise ValueError("Payment cannot be verified (order not in submitted state or already processed)")

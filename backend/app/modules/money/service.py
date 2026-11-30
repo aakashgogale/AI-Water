@@ -204,10 +204,14 @@ async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = N
         "attempt_id": payment["id"][-8:], "method": "online", "amount_paise": int(payment.get("amount") or ledger["amount_paise"]),
         "utr": None, "gateway_payment_id": payment["id"], "submitted_at": now, "verified_by": "razorpay", "verified_at": now,
     }
+    from app.modules.realtime import outbox
+
+    # The payment can release the order to the kitchen: its event is saved with the payment (see outbox.py).
+    entry = outbox.new_entry("payment.approved", {"order_id": ledger["order_id"], "method": "online"})
     updated = await db.orders.find_one_and_update(
         {"_id": order_oid, "payment_status": {"$nin": ["paid", "verified"]}},
         {"$set": {"payment_status": "paid", "payment_method": "online", "updated_at": now},
-         "$push": {"payments": attempt, "status_history": history}},
+         "$push": {"payments": attempt, "status_history": history, **outbox.push_entry(entry)}},
         return_document=True,
     )
     if not updated:
@@ -223,6 +227,8 @@ async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = N
         # The guest paid, but the order had already been closed (expired while their UPI app was open, or
         # cancelled). Nothing will be made, so the money goes straight back to them through Razorpay.
         from app.modules.orders.unavailable import refund_late_payment
+
+        await outbox.discard(db, order_oid, entry)  # not a kitchen event: announced as payment.after_close below
 
         await db.orders.update_one({"_id": order_oid}, {
             "$set": {"paid_after_close": True},
@@ -248,10 +254,11 @@ async def record_capture(db, payment: Dict[str, Any], cafe_id: Optional[str] = N
     elif updated:
         if updated.get("order_status") == "awaiting_payment":
             await db.orders.update_one({"_id": order_oid, "order_status": "awaiting_payment"}, {"$set": {"order_status": "new"}})
-        from app.modules.realtime.event_bus import EventBus
-
-        await EventBus(db).publish(
-            cafe_id=updated["cafe_id"],
+        await outbox.dispatch(
+            db,
+            updated["cafe_id"],
+            order_oid,
+            entry,
             event_type="payment.approved",
             data={"order_id": ledger["order_id"], "session_id": updated.get("session_id"), "order_status": updated.get("order_status"),
                   "payment_status": "paid", "method": "online"},

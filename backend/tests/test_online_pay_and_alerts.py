@@ -172,6 +172,10 @@ async def test_pay_first_order_confirms_itself_after_checkout(client, world, gat
     assert body["paymentStatus"] == "paid" and body["orderStatus"] == "new" and body["prepEstimateMinutes"] >= 3
     saved = await db.orders.find_one({"_id": ObjectId(order["id"])})
     assert saved["payments"][-1]["verified_by"] == "razorpay"  # no UTR, no staff check
+    # The kitchen heard about the payment through the order outbox: published once, nothing left on the order.
+    assert not saved.get("outbox")
+    approved = await db.events.find({"event_type": "payment.approved", "data.order_id": order["id"]}).to_list(5)
+    assert len(approved) == 1 and approved[0].get("event_id")
 
 
 @pytest.mark.asyncio
@@ -320,6 +324,9 @@ async def test_a_payment_after_the_order_expired_is_flagged_for_staff(client, wo
     assert refund["amount_paise"] == payment["amount"] and gateway.refunded == [("pay_late", payment["amount"])]
     event = await db.events.find_one({"event_type": "payment.after_close", "data.order_id": order["id"]})
     assert event["data"]["refund_status"] == "processed"
+    # Not a kitchen event: the outbox entry saved with the payment was dropped, so the relay never sends it later.
+    assert not saved.get("outbox")
+    assert await db.events.count_documents({"event_type": "payment.approved", "data.order_id": order["id"]}) == 0
     # Razorpay sends the payment again (another event): no second refund.
     again = await _deliver(client, view["webhook_path"], view["webhook_secret"], "order.paid", payment, "evt_late2")
     assert again.status_code == 200 and gateway.refunded == [("pay_late", payment["amount"])]

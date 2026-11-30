@@ -23,6 +23,7 @@ from bson import ObjectId
 from pymongo import ReturnDocument
 
 from app.logging import logger
+from app.modules.realtime import outbox
 from app.modules.menu.stock import tomorrow_ist
 
 REMOVABLE = ("awaiting_payment", "new", "preparing", "ready")
@@ -288,6 +289,9 @@ async def mark_unavailable(
     }
     if refund:
         push["refunds"] = refund
+    # Taking off the last dish cancels the order (the kitchen voids its KOT): that event is saved with the change.
+    entry = outbox.new_entry("order.status_changed", {"order_id": str(order["_id"]), "to_status": "cancelled"}) if cancelled else None
+    push.update(outbox.push_entry(entry))
     updated = await db.orders.find_one_and_update(
         {"_id": order["_id"], "order_status": {"$in": list(REMOVABLE)}, "payment_status": order.get("payment_status"),
          "updated_at": order.get("updated_at")},
@@ -302,11 +306,11 @@ async def mark_unavailable(
         updated = await db.orders.find_one({"_id": order["_id"]})
     if sold_out in ("today", "until_back"):
         await _switch_off(db, cafe_id, sorted({str(r["item_id"]) for r in removed}), sold_out)
-    await _after_change(db, cafe, updated, removed, refund, cancelled)
+    await _after_change(db, cafe, updated, removed, refund, cancelled, entry)
     return updated
 
 
-async def _after_change(db, cafe, order, removed, refund, cancelled) -> None:
+async def _after_change(db, cafe, order, removed, refund, cancelled, entry=None) -> None:
     from app.modules.bills.service import BillService
     from app.modules.cafes.repository import CafeRepository
     from app.modules.orders.repository import OrderRepository
@@ -328,8 +332,8 @@ async def _after_change(db, cafe, order, removed, refund, cancelled) -> None:
     }
     await bus.publish(cafe_id=cafe_id, event_type="order.items_unavailable", data=data)
     if cancelled:
-        await bus.publish(cafe_id=cafe_id, event_type="order.status_changed",
-                          data={**data, "to_status": "cancelled"})
+        await outbox.dispatch(db, cafe_id, order["_id"], entry, event_type="order.status_changed",
+                              data={**data, "to_status": "cancelled"})
     note = guest_message(order, removed, refund, cancelled)
     await notify_guest_change(db, cafe_id, order_id, f"unavailable:{len(order.get('unavailable_items') or [])}", note)
 
