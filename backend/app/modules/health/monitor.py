@@ -132,6 +132,17 @@ async def evaluate(db, platform: Dict[str, Any], db_ok: bool, db_ms: Optional[in
         fired.append(_alert("outbox.stuck", "critical", f"{stuck} order event(s) not delivered to the kitchen",
                             "Orders were saved but their KOT / new-order alert has not gone out for over 2 minutes. "
                             "Check the outbox relay and server errors.", "/admin/health", "system"))
+    from app.core import jobs
+
+    queue = await jobs.stats(db)
+    if queue["dead_last_15_min"]:
+        fired.append(_alert("jobs.dead", "warning", f"{queue['dead_last_15_min']} background job(s) failed for good in 15 minutes",
+                            "They used up their retries. Inspect and replay them on the Jobs page.", "/admin/jobs", "system"))
+    if queue["oldest_waiting_seconds"] > 300:
+        fired.append(_alert("jobs.backlog", "critical" if queue["oldest_waiting_seconds"] > 1800 else "warning",
+                            f"Background jobs are {queue['oldest_waiting_seconds'] // 60} min behind",
+                            "Phone alerts and other background work are delayed. Check that the job workers are running.",
+                            "/admin/jobs", "system"))
     since15 = now - timedelta(minutes=15)
     server_errors = await db.error_events.count_documents({"source": "server", "created_at": {"$gte": since15}})
     if server_errors >= 5:

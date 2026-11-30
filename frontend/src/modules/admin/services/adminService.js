@@ -443,6 +443,26 @@ export const adminService = {
     }
   },
 
+  // ---- Background jobs (queue, dead jobs, leases)
+  getJobStats() {
+    return read('/v1/ops/jobs/stats', undefined, (data) => data, () => ({ by_type: {}, oldest_waiting_seconds: 0, dead: 0, dead_last_15_min: 0, breakers: [] }));
+  },
+  getJobs({ status, type, cursor, limit = 50 } = {}) {
+    return read('/v1/ops/jobs', { status, type, cursor, limit }, (data) => data, () => ({ items: [], next_cursor: null }));
+  },
+  getDeadJobs({ state = 'open', type, cursor, limit = 50 } = {}) {
+    return read('/v1/ops/dead-jobs', { state, type, cursor, limit }, (data) => data, () => ({ items: [], next_cursor: null }));
+  },
+  getLeases() {
+    return read('/v1/ops/leases', undefined, (data) => data, () => []);
+  },
+  replayDeadJob(id) {
+    return write(`/v1/ops/dead-jobs/${encodeURIComponent(id)}/replay`, 'POST');
+  },
+  discardDeadJob(id, reason) {
+    return write(`/v1/ops/dead-jobs/${encodeURIComponent(id)}/discard`, 'POST', { reason });
+  },
+
   // ---- Foods (moderation)
   getFoods() {
     return read('/v1/admin/foods', { limit: 500 }, (data) => {

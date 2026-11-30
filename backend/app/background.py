@@ -12,7 +12,10 @@ leaves them to a worker). The realtime tail always runs in API servers.
 import asyncio
 from typing import Callable, List, Tuple
 
+from app.config import settings
+from app.core import jobs
 from app.core.leases import run_singleton
+from app.modules.push import jobs as push_jobs  # noqa: F401  (registers the push.* job handlers)
 from app.modules.announcements.service import run_scheduler as run_announcement_scheduler
 from app.modules.billing.service import run_billing_sweeper
 from app.modules.briefs.scheduler import run_brief_scheduler
@@ -49,6 +52,8 @@ def start(db, *, singletons: bool, realtime_tail: bool) -> List[asyncio.Task]:
     if singletons:
         for name, loop in SINGLETONS:
             tasks.append(asyncio.create_task(run_singleton(db, name, lambda loop=loop: loop(db)), name=name))
+        # Job workers are not singletons: every background process runs some; each job is claimed by one of them.
+        tasks.append(asyncio.create_task(jobs.run_workers(db, settings.JOB_WORKERS), name="job-workers"))
     # KOTs print when an order reaches the kitchen, in whichever process published the event (an API request, or the
     # relay and sweepers in this process). Exactly once per published event.
     EventBus(db).subscribe(printing_service.on_domain_event)

@@ -106,6 +106,13 @@ class Settings(BaseSettings):
             raise ValueError("RUN_BACKGROUND must be 'all' or 'none'")
         return v
 
+    # Multi-document transactions (app/core/tx.py). Off until production's MongoDB is confirmed to be a replica set.
+    TRANSACTIONS_ENABLED: bool = False
+    # Job queue (app/core/jobs.py): workers per process running background work, and whether phone alerts go
+    # through it (False = the old fire-and-forget sending).
+    JOB_WORKERS: int = 4
+    JOBS_PUSH_ENABLED: bool = True
+
     # Redis (Optional in local dev / fallback)
     REDIS_URL: Optional[str] = "redis://localhost:6379/0"
     REDIS_ENABLED: bool = False

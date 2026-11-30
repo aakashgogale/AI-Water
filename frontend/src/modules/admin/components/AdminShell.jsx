@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
   HeartPulse,
+  ListChecks,
   HeartHandshake,
   Headset,
   Megaphone,
@@ -94,6 +95,7 @@ const ADMIN_NAV = [
     items: [
       { href: '/admin/settings', label: 'Platform Global Settings', icon: Settings, perm: 'settings.view' },
       { href: '/admin/health', label: 'Platform Health & Alerts', icon: HeartPulse, perm: 'health.view' },
+      { href: '/admin/jobs', label: 'Background Jobs', icon: ListChecks, perm: 'ops.view' },
       { href: '/admin/upi-lab', label: 'UPI Link Lab', icon: FlaskConical, perm: 'settings.view' },
       { href: '/admin/audit-logs', label: 'Audit Trail', icon: ScrollText, perm: 'audit.view' },
     ],

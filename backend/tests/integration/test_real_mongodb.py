@@ -109,3 +109,50 @@ async def test_twenty_servers_racing_for_a_lease_produce_exactly_one_holder(real
     assert sum(results) == 1
     [row] = await leases.holders(real_db)
     assert row["holder"] == f"server-{results.index(True)}"
+
+
+@pytest.mark.asyncio
+async def test_ten_workers_racing_never_take_the_same_job(real_db):
+    from app.core import jobs
+
+    for n in range(30):
+        await jobs.enqueue(real_db, "it.noop", {"n": n})
+    claimed = []
+
+    async def worker(i):
+        while True:
+            job = await jobs.claim(real_db, f"w{i}")
+            if job is None:
+                return
+            claimed.append(job["_id"])
+
+    await asyncio.gather(*(worker(i) for i in range(10)))
+    assert len(claimed) == 30 and len(set(claimed)) == 30
+
+
+@pytest.mark.asyncio
+async def test_a_job_queued_in_a_rolled_back_transaction_disappears_with_it(real_db, monkeypatch):
+    from app.config import settings
+    from app.core import jobs, tx
+
+    monkeypatch.setattr(settings, "TRANSACTIONS_ENABLED", True)
+    tx.reset_cache()
+    await real_db.create_collection("orders")
+    await real_db.create_collection("jobs")  # collections must exist before a transaction writes to them
+
+    async def place_order_then_fail(session):
+        await real_db.orders.insert_one({"_id": "o1"}, session=session)
+        await jobs.enqueue(real_db, "push.staff", {"order_id": "o1"}, session=session)
+        raise RuntimeError("payment check failed")
+
+    with pytest.raises(RuntimeError):
+        await tx.run_in_transaction(real_db, place_order_then_fail)
+    assert await real_db.orders.count_documents({}) == 0 and await real_db.jobs.count_documents({}) == 0
+
+    async def place_order(session):
+        await real_db.orders.insert_one({"_id": "o2"}, session=session)
+        return await jobs.enqueue(real_db, "push.staff", {"order_id": "o2"}, session=session)
+
+    assert await tx.run_in_transaction(real_db, place_order)
+    assert await real_db.orders.count_documents({}) == 1 and await real_db.jobs.count_documents({}) == 1
+    tx.reset_cache()

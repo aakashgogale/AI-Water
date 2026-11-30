@@ -63,9 +63,14 @@ def push_service_wire(monkeypatch):
     push_service.reset_key_cache()
 
 
-async def drain():
+async def drain(db=None):
     while event_bus._PENDING_TASKS:
         await asyncio.gather(*list(event_bus._PENDING_TASKS), return_exceptions=True)
+    # Alerts are queued as jobs: run them, as the job workers would.
+    if db is not None:
+        from app.core import jobs
+
+        await jobs.drain(db)
 
 
 async def _item(db, cafe_id):
@@ -89,7 +94,7 @@ async def test_new_order_reaches_the_phone_encrypted_and_signed(client, world, p
     assert res.json()["kinds"] == ["orders", "payments", "calls", "complaints"] and res.json()["mine"] is True
 
     placed = (await client.post("/v1/public/orders", json=order(await _item(db, world["cafe_a"])))).json()
-    await drain()
+    await drain(db)
     assert len(sent) == 1
     msg = sent[0]
     assert msg["url"] == phone.endpoint
@@ -136,18 +141,18 @@ async def test_alert_kinds_restaurants_and_dead_phones(client, world, push_servi
     assert (await db.push_subscriptions.find_one({"endpoint": calls_only.endpoint}))["kinds"] == ["calls"]
 
     await client.post("/v1/public/orders", json=order(item))
-    await drain()
+    await drain(db)
     assert [m["url"] for m in sent] == [everything.endpoint]     # calls-only phone and cafe B stay quiet
 
     # A counter (POS) order was typed by staff: nobody's phone buzzes for it.
     sent.clear()
     await client.post("/v1/pos/orders", json={"order_type": "takeaway", "items": [{"id": item}]}, headers=bearer(world["staff_a"]))
-    await drain()
+    await drain(db)
     assert sent == []
 
     # A table call reaches both cafe A phones that want calls.
     await event_bus.EventBus(db).publish(world["cafe_a"], "staff.called", {"id": "c1", "table_number": "3", "reason": "water"})
-    await drain()
+    await drain(db)
     assert sorted(m["url"] for m in sent) == sorted([calls_only.endpoint, everything.endpoint])
     assert calls_only.decrypt(next(m for m in sent if m["url"] == calls_only.endpoint)["body"])["title"] == "Table 3 wants water"
 
@@ -155,7 +160,7 @@ async def test_alert_kinds_restaurants_and_dead_phones(client, world, push_servi
     sent.clear()
     answers[everything.endpoint] = 410
     await client.post("/v1/public/orders", json=order(item))
-    await drain()
+    await drain(db)
     assert await db.push_subscriptions.find_one({"endpoint": everything.endpoint}) is None
 
     # Only real push services; and staff only see their own phones.
