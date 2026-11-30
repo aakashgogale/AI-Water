@@ -10,6 +10,14 @@ from app.core import leases
 from app.timeutil import utcnow
 
 
+async def _until(condition, timeout: float = 5.0) -> None:
+    """Waits for `condition()` (polling), so a slow, busy test machine cannot fail these tests by timing alone."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not condition():
+        assert asyncio.get_running_loop().time() < deadline, "condition not reached in time"
+        await asyncio.sleep(0.05)
+
+
 @pytest.mark.asyncio
 async def test_one_holder_at_a_time_and_takeover_after_expiry(async_db):
     assert await leases.acquire(async_db, "sweeper", 30, holder="server-a")
@@ -39,7 +47,8 @@ async def test_two_servers_run_the_loop_on_only_one_of_them(async_db):
 
     tasks = [asyncio.create_task(leases.run_singleton(async_db, "relay", loop_for(h), ttl_seconds=3, wait_seconds=0.1, holder=h))
              for h in ran]
-    await asyncio.sleep(0.6)
+    await _until(lambda: ran["server-a"] or ran["server-b"])
+    await asyncio.sleep(0.5)  # give the other server several chances to (wrongly) start it too
     assert (ran["server-a"] > 0) != (ran["server-b"] > 0), ran  # exactly one of them ran it
     winner = "server-a" if ran["server-a"] else "server-b"
     loser = "server-b" if winner == "server-a" else "server-a"
@@ -48,8 +57,7 @@ async def test_two_servers_run_the_loop_on_only_one_of_them(async_db):
     winner_task = tasks[list(ran).index(winner)]
     winner_task.cancel()
     await asyncio.gather(winner_task, return_exceptions=True)
-    await asyncio.sleep(0.5)
-    assert ran[loser] > 0
+    await _until(lambda: ran[loser] > 0)
     tasks[list(ran).index(loser)].cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
 
