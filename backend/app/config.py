@@ -71,6 +71,23 @@ class Settings(BaseSettings):
     # Public diner app base URL used when generating table QR links
     PUBLIC_APP_URL: str = "http://localhost:3000"
 
+    # Restaurant bills: the first IST day of the per-financial-year bill series (FY27-28/00001...). Until then the
+    # series in use keeps counting (no reset on 1 January). Must be a 1 April. See modules/bills/numbering.py.
+    BILL_FY_SERIES_START: str = "2027-04-01"
+
+    @field_validator("BILL_FY_SERIES_START")
+    @classmethod
+    def check_bill_fy_series_start(cls, v: str) -> str:
+        from datetime import date
+
+        try:
+            start = date.fromisoformat(str(v).strip())
+        except ValueError:
+            raise ValueError("BILL_FY_SERIES_START must be a date like 2027-04-01")
+        if (start.month, start.day) != (4, 1):
+            raise ValueError("BILL_FY_SERIES_START must be a 1 April: the Indian financial year starts then")
+        return start.isoformat()
+
     # Abuse protection (requests per window, per client)
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_LOGIN_PER_MINUTE: int = 10

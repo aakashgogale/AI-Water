@@ -4,10 +4,12 @@ from typing import Any, Dict
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 from app.modules.auth_tenancy.repository import TenantRepository
+from app.modules.bills.numbering import bill_series, format_bill_number
 from app.modules.cafes.repository import CafeRepository
 from app.modules.orders.place import place_label
 from app.modules.orders.repository import OrderRepository
 from app.modules.orders.totals import compute_totals
+from app.timeutil import utcnow
 
 
 class BillService(TenantRepository):
@@ -22,11 +24,8 @@ class BillService(TenantRepository):
         self.cafe_repo = cafe_repo
 
     async def _get_next_bill_number(self, cafe_id: str) -> str:
-        """Atomically increments sequential bill counter per cafe."""
-        now = datetime.now(timezone.utc)
-        # Financial year string (e.g. FY26)
-        year_str = f"FY{now.strftime('%y')}"
-        counter_key = f"bill_{year_str}"
+        """Atomically takes the next number in the cafe's current bill series (see bills/numbering.py)."""
+        counter_key, prefix = bill_series(utcnow())
 
         counter_doc = await self.db.counters.find_one_and_update(
             {"cafe_id": cafe_id, "key": counter_key},
@@ -35,7 +34,7 @@ class BillService(TenantRepository):
             return_document=ReturnDocument.AFTER,
         )
         seq_num = counter_doc.get("seq", 1)
-        return f"{year_str}-{seq_num:05d}"
+        return format_bill_number(prefix, seq_num)
 
     async def get_or_generate_bill(self, cafe_id: str, order_id: str) -> Dict[str, Any]:
         # Check if bill already exists
