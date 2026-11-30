@@ -48,6 +48,7 @@ function formFromCafe(cafe) {
     // "cafe@upi" was a sign-up placeholder, nobody's account: show it as not set.
     upi_id: cafe.upi_id && cafe.upi_id !== "cafe@upi" ? cafe.upi_id : "",
     upi_qr_url: cafe.upi_qr_url ?? null,
+    upi_pay_with: cafe.upi_pay_with ?? "link",
     payment_mode: cafe.payment_mode,
     auto_expire_unpaid_minutes: cafe.auto_expire_unpaid_minutes,
     upsell_level: cafe.upsell_level,
@@ -97,6 +98,20 @@ function changedFields(form, baseline) {
   const prev = normalise(baseline);
   return Object.fromEntries(Object.entries(next).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(prev[k])));
 }
+
+// How guests pay the restaurant's UPI. The one-tap link only works with a merchant UPI ID.
+const UPI_PAY_WITH = [
+  {
+    id: "link",
+    label: "Payment link",
+    desc: "Needs a merchant UPI ID. Guests tap their UPI app and the amount is filled in.",
+  },
+  {
+    id: "qr",
+    label: "Our QR code",
+    desc: "For a personal UPI ID (no merchant ID). Guests save your QR and scan it from their UPI app.",
+  },
+];
 
 const PAYMENT_MODES = [
   {
@@ -157,14 +172,17 @@ function SettingsForm({ cafe }) {
   const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
   // Empty is fine until one is saved (pay after needs none); once given it must be a real name@bank ID.
   const upiEmpty = !form.upi_id.trim();
-  const upiValid = upiEmpty ? !baseline.upi_id : /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
+  const qrMode = form.upi_pay_with === "qr";
+  // With "Our QR code" the UPI ID is optional (shown under the QR to copy); the QR itself is required.
+  const upiValid = upiEmpty ? qrMode || !baseline.upi_id : /^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(form.upi_id.trim());
+  const qrValid = !qrMode || Boolean(form.upi_qr_url);
   const nameValid = form.name.trim().length >= 2;
   // With Razorpay connected, guests pay inside the menu and the UPI ID is only a backup.
   const onlineActive = Boolean(usePaymentGateway().data?.active);
 
   const handleSave = (e) => {
     e.preventDefault();
-    if (!upiValid || !nameValid || !reviewUrlValid || !hoursValid) return;
+    if (!upiValid || !qrValid || !nameValid || !reviewUrlValid || !hoursValid) return;
     const patch = changedFields(form, baseline);
     if (!Object.keys(patch).length) return;
     update.mutate(
@@ -339,53 +357,75 @@ function SettingsForm({ cafe }) {
             </FormSection>
             <OnlinePaymentsSection />
             <FormSection
-              title="UPI ID"
+              title="UPI"
               description={
                 onlineActive
                   ? "Used when online payment is paused. While it is on, guests pay through Razorpay instead."
-                  : "Diners get a one-tap payment link for the exact bill amount and type the UTR; staff confirm it."
+                  : "Payments go straight to your account. Guests send the UTR or a screenshot, and staff confirm it."
               }
             >
-              <TextField
-                label="Merchant UPI ID"
-                required={form.payment_mode === "pay_now" && !onlineActive}
-                value={form.upi_id}
-                onChange={(e) => set("upi_id", e.target.value)}
-                placeholder="Q123456789@ybl"
-                error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example Q123456789@ybl.") : undefined}
-                hint={
-                  upiEmpty && form.payment_mode === "pay_now" && !onlineActive
-                    ? "Pay first needs online payment or a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
-                    : "Payments go directly to this account."
-                }
-              />
-              <div className="mt-4">
-                <ImageInput
-                  label="UPI QR code"
-                  hint="The QR your bank or UPI app gave you. Guests save it and scan it from their UPI app, which works even with a personal UPI ID. It must be the QR for the UPI ID above."
-                  value={form.upi_qr_url}
-                  onChange={(url) => set("upi_qr_url", url)}
-                  square
-                />
-              </div>
-              {upiValid && !upiEmpty && looksPersonalUpi(form.upi_id) ? (
-                form.upi_qr_url ? (
-                  <Callout tone="amber" title="Personal UPI ID: guests will pay with your QR" className="mt-3">
-                    UPI apps refuse one-tap payment links to personal UPI IDs, so guests should scan your QR code instead (they save
-                    it and pick it from the gallery in their UPI app). For one-tap payments, get a merchant UPI ID free from{" "}
-                    {MERCHANT_UPI_SOURCES}.
-                  </Callout>
-                ) : (
-                  <Callout tone="red" title="This looks like a personal UPI ID" className="mt-3">
-                    UPI apps refuse payment links to personal UPI IDs, so guests won't be able to pay with the link. Upload your UPI QR
-                    code above so they can scan it instead, or use a merchant UPI ID. You can get one free from {MERCHANT_UPI_SOURCES}.
-                  </Callout>
-                )
+              <ChoiceGroup name="upi_pay_with" value={form.upi_pay_with} onChange={(v) => set("upi_pay_with", v)} options={UPI_PAY_WITH} columns={2} />
+              {qrMode ? (
+                <div className="mt-4 space-y-4">
+                  <ImageInput
+                    label="UPI QR code"
+                    hint="The QR your bank or UPI app gave you, for any UPI ID (a personal one works). Guests see it when they pay, save it and scan it from their UPI app."
+                    value={form.upi_qr_url}
+                    onChange={(url) => set("upi_qr_url", url)}
+                    square
+                  />
+                  {!form.upi_qr_url && (
+                    <Callout tone="red" title="Upload your QR code">
+                      Until you do, guests can't pay by UPI{form.payment_mode === "pay_now" ? " and orders go straight to the kitchen, to be paid after the meal" : ""}.
+                    </Callout>
+                  )}
+                  <TextField
+                    label="UPI ID (optional)"
+                    value={form.upi_id}
+                    onChange={(e) => set("upi_id", e.target.value)}
+                    placeholder="name@okaxis"
+                    error={!upiValid ? "Use the name@bank format, for example name@okaxis." : undefined}
+                    hint="Shown under your QR so guests can copy it. It must be the UPI ID of the QR above."
+                  />
+                </div>
               ) : (
-                <Callout tone="amber" title="Only merchant UPI IDs are supported" className="mt-3">
-                  The payment link works only with a business (merchant) UPI ID. UPI apps refuse links to personal UPI IDs after the
-                  guest enters their PIN. Get a merchant UPI ID free from {MERCHANT_UPI_SOURCES}: it's printed under the QR they give you.
-                </Callout>
+                <div className="mt-4">
+                  <TextField
+                    label="Merchant UPI ID"
+                    required={form.payment_mode === "pay_now" && !onlineActive}
+                    value={form.upi_id}
+                    onChange={(e) => set("upi_id", e.target.value)}
+                    placeholder="Q123456789@ybl"
+                    error={!upiValid ? (upiEmpty ? "Enter your UPI ID." : "Use the name@bank format, for example Q123456789@ybl.") : undefined}
+                    hint={
+                      upiEmpty && form.payment_mode === "pay_now" && !onlineActive
+                        ? "Pay first needs online payment or a UPI ID: until you add one, orders go straight to the kitchen and are paid after the meal."
+                        : "Payments go directly to this account."
+                    }
+                  />
+                  <div className="mt-4">
+                    <ImageInput
+                      label="UPI QR code (optional)"
+                      hint="Also shown to guests next to the payment link, for anyone who prefers to scan."
+                      value={form.upi_qr_url}
+                      onChange={(url) => set("upi_qr_url", url)}
+                      square
+                    />
+                  </div>
+                  {upiValid && !upiEmpty && looksPersonalUpi(form.upi_id) ? (
+                    <Callout tone="red" title="This looks like a personal UPI ID" className="mt-3">
+                      UPI apps refuse payment links to personal UPI IDs, so guests won't be able to pay with the link. Choose{" "}
+                      <b>Our QR code</b> above and upload your QR, or use a merchant UPI ID. You can get one free from{" "}
+                      {MERCHANT_UPI_SOURCES}.
+                    </Callout>
+                  ) : (
+                    <Callout tone="amber" title="Only merchant UPI IDs are supported" className="mt-3">
+                      The payment link works only with a business (merchant) UPI ID. UPI apps refuse links to personal UPI IDs after the
+                      guest enters their PIN. No merchant ID? Choose <b>Our QR code</b> above. Or get a merchant UPI ID free from{" "}
+                      {MERCHANT_UPI_SOURCES}: it's printed under the QR they give you.
+                    </Callout>
+                  )}
+                </div>
               )}
             </FormSection>
             {form.payment_mode === "pay_now" && (
@@ -512,7 +552,7 @@ function SettingsForm({ cafe }) {
               <Button onClick={() => setForm(baseline)} disabled={update.isPending}>
                 Discard
               </Button>
-              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !nameValid || !reviewUrlValid || !hoursValid}>
+              <Button type="submit" variant="primary" loading={update.isPending} disabled={!upiValid || !qrValid || !nameValid || !reviewUrlValid || !hoursValid}>
                 Save changes
               </Button>
             </div>

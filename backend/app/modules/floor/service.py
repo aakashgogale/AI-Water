@@ -294,7 +294,7 @@ async def open_bill_call(db, cafe_id: str, number: str) -> Optional[Dict[str, An
 
 async def guest_table_bill(db, cafe: Dict[str, Any], session) -> Dict[str, Any]:
     """The running bill for the guest's table visit: each round, what is paid, and what is left to pay."""
-    from app.modules.cafes.upi import cafe_upi_id, upi_details
+    from app.modules.cafes.upi import takes_upi, upi_details
     from app.modules.money.service import online_payments_ready
     from app.modules.platform.service import get_platform_settings
 
@@ -305,7 +305,7 @@ async def guest_table_bill(db, cafe: Dict[str, Any], session) -> Dict[str, Any]:
     confirming = [o for o in orders if o.get("payment_status") == "submitted"]
     to_pay = sum(int(o.get("total_paise") or 0) for o in orders if o.get("payment_status") not in PAID | {"submitted"})
     # Same rule as the menu: restaurants paid through the platform's online checkout don't show their own UPI ID.
-    upi = cafe_upi_id(cafe) if not online_payments_ready(cafe, await get_platform_settings(db)) else None
+    upi = takes_upi(cafe) if not online_payments_ready(cafe, await get_platform_settings(db)) else False
 
     def total(field: str) -> int:
         return sum(int(o.get(field) or 0) for o in orders)

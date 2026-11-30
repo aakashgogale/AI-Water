@@ -45,7 +45,7 @@ async function shrinkImage(file) {
  * in their UPI app (or tap it to show it full screen for someone else to scan). This works with personal UPI IDs,
  * which refuse the one-tap payment links.
  */
-function UpiQr({ upi, amount }) {
+function UpiQr({ upi, amount, primary = false }) {
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const src = assetUrl(upi.qr);
@@ -74,22 +74,31 @@ function UpiQr({ upi, amount }) {
 
   return (
     <>
-      <div className="flex items-center gap-3 rounded-xl border border-zinc-200 p-3">
+      {/* primary: the restaurant takes UPI only through this QR (no merchant UPI ID), so it leads the box. */}
+      <div className={primary ? 'flex flex-col items-center gap-3 rounded-xl border border-zinc-200 p-4 text-center' : 'flex items-center gap-3 rounded-xl border border-zinc-200 p-3'}>
         <button
           type="button"
           onClick={() => setOpen(true)}
           className="shrink-0 rounded-lg border border-zinc-100 bg-white p-1 cursor-zoom-in"
           aria-label="Show the QR code full screen"
         >
-          <img src={src} alt={`UPI QR code for ${upi.name}`} className="w-24 h-24 object-contain" />
+          <img src={src} alt={`UPI QR code for ${upi.name}`} className={primary ? 'w-44 h-44 object-contain' : 'w-24 h-24 object-contain'} />
         </button>
-        <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-xs font-semibold text-zinc-800">Or scan the QR to pay</p>
+        <div className={primary ? 'w-full space-y-2' : 'min-w-0 flex-1 space-y-2'}>
+          <p className={primary ? 'text-sm font-semibold text-zinc-900' : 'text-xs font-semibold text-zinc-800'}>
+            {primary ? 'Scan this QR to pay' : 'Or scan the QR to pay'}
+          </p>
           <p className="text-[11px] leading-4 text-zinc-500">
             Save it, then in your UPI app tap <strong>Scan</strong> and pick it from your gallery. Pay{' '}
             <strong className="text-zinc-800">₹{Number(amount || 0).toFixed(Number.isInteger(Number(amount)) ? 0 : 2)}</strong>.
           </p>
-          <Button size="sm" variant="outline" onClick={save} isLoading={saving} className="rounded-xl">
+          <Button
+            size="sm"
+            variant={primary ? 'primary' : 'outline'}
+            onClick={save}
+            isLoading={saving}
+            className={primary ? 'w-full rounded-xl' : 'rounded-xl'}
+          >
             <Download className="w-3.5 h-3.5" /> Save QR
           </Button>
         </div>
@@ -130,6 +139,8 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
   const fileInput = useRef(null);
 
   if (!order?.upi) return null;
+  // The restaurant has no merchant UPI ID and takes UPI by its QR code: the one-tap app links would be refused.
+  const qrOnly = order.upi.mode === 'qr' && Boolean(order.upi.qr);
 
   const copy = async () => {
     try {
@@ -205,6 +216,9 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
         </div>
       )}
 
+      {qrOnly && <UpiQr upi={order.upi} amount={order.totalAmount} primary />}
+
+      {!qrOnly && (
       <div className="grid grid-cols-4 gap-2">
         {APPS.map((app) => (
           <a
@@ -219,7 +233,9 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
           </a>
         ))}
       </div>
+      )}
 
+      {order.upi.payee && (
       <div className="flex items-center justify-between gap-2 rounded-xl bg-zinc-50 px-3 py-2">
         <span className="min-w-0 text-xs text-zinc-500">
           UPI ID <strong className="select-all font-semibold text-zinc-900">{order.upi.payee}</strong>
@@ -229,8 +245,9 @@ export function UpiPay({ order, onSubmitted, sendReference }) {
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
+      )}
 
-      {order.upi.qr && <UpiQr upi={order.upi} amount={order.totalAmount} />}
+      {order.upi.qr && !qrOnly && <UpiQr upi={order.upi} amount={order.totalAmount} />}
 
       <div className="space-y-1.5">
         <label htmlFor={`utr-${order.id}`} className="block text-xs font-medium text-zinc-600">
