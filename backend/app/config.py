@@ -43,6 +43,10 @@ class Settings(BaseSettings):
 
     # Security & Tokens
     SECRET_KEY: str = Field(default=INSECURE_DEFAULT_SECRET, description="JWT & session secret key")
+    # The key SECRET_KEY replaced, while rotating it (scripts/rotate_secret_key.py). Used ONLY to keep printed table
+    # QR codes working (each one must still match its table's stored token) and to read secrets stored under it until
+    # they are re-encrypted. Never accepted for logins, admin sign-in steps or diner sessions.
+    SECRET_KEY_PREVIOUS: Optional[str] = None
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 12  # 12 hours
     CUSTOMER_SESSION_EXPIRE_MINUTES: int = 60 * 4  # 4 hours
@@ -210,6 +214,8 @@ class Settings(BaseSettings):
             problems.append("SECRET_KEY is still the built-in insecure default; set a unique random value of at least 32 characters")
         elif len(self.SECRET_KEY) < 32:
             problems.append(f"SECRET_KEY is only {len(self.SECRET_KEY)} characters; use a unique random value of at least 32")
+        if self.SECRET_KEY_PREVIOUS and self.SECRET_KEY_PREVIOUS == self.SECRET_KEY:
+            problems.append("SECRET_KEY_PREVIOUS must be the old key, not the same as SECRET_KEY")
         if "*" in self.cors_origin_list:
             problems.append("CORS_ORIGINS must list explicit origins (no '*')")
         if problems:

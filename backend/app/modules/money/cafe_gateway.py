@@ -32,9 +32,14 @@ RECHECK_SECONDS = 8
 RECHECK_WINDOW = timedelta(hours=2)
 
 
-def _fernet() -> Fernet:
-    key = hashlib.sha256(f"cafe-gateway:{settings.SECRET_KEY}".encode()).digest()
+def _fernet(secret_key: Optional[str] = None) -> Fernet:
+    key = hashlib.sha256(f"cafe-gateway:{secret_key or settings.SECRET_KEY}".encode()).digest()
     return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _readers() -> list:
+    """Current key first; during a SECRET_KEY rotation also the previous one (see scripts/rotate_secret_key.py)."""
+    return [_fernet()] + ([_fernet(settings.SECRET_KEY_PREVIOUS)] if settings.SECRET_KEY_PREVIOUS else [])
 
 
 def encrypt(value: str) -> str:
@@ -44,11 +49,13 @@ def encrypt(value: str) -> str:
 def decrypt(token: Optional[str]) -> Optional[str]:
     if not token:
         return None
-    try:
-        return _fernet().decrypt(token.encode()).decode()
-    except (InvalidToken, ValueError):
-        # SECRET_KEY changed since the keys were saved: the owner has to connect again.
-        return None
+    for reader in _readers():
+        try:
+            return reader.decrypt(token.encode()).decode()
+        except (InvalidToken, ValueError):
+            continue
+    # SECRET_KEY changed since the keys were saved (and the old key is not set): the owner has to connect again.
+    return None
 
 
 def gateway_of(cafe: Optional[Dict[str, Any]]) -> Dict[str, Any]:

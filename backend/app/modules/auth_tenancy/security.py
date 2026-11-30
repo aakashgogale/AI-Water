@@ -56,13 +56,23 @@ def create_qr_token(cafe_id: str, table_id: str, table_number: str) -> str:
 
 
 def verify_qr_token(token: str) -> Dict[str, Any]:
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    """
+    A table QR is printed and stuck on the table, so it must survive a SECRET_KEY rotation: one signed with the
+    previous key is still accepted. That is safe because the caller also requires the token to equal the table's
+    stored qr_token, so a token forged with a leaked old key matches no table.
+    """
+    keys = [settings.SECRET_KEY] + ([settings.SECRET_KEY_PREVIOUS] if settings.SECRET_KEY_PREVIOUS else [])
+    error: Optional[Exception] = None
+    for key in keys:
+        try:
+            payload = jwt.decode(token, key, algorithms=[settings.JWT_ALGORITHM])
+        except JWTError as e:
+            error = e
+            continue
         if payload.get("type") != "table_qr":
             raise ValueError("Token is not a table QR token")
         return payload
-    except JWTError as e:
-        raise ValueError(f"Invalid QR token: {e}")
+    raise ValueError(f"Invalid QR token: {error}")
 
 
 def create_customer_session_token(

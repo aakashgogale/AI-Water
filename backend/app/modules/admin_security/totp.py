@@ -22,9 +22,14 @@ DRIFT_STEPS = 1  # accept the code before and after, for phone clocks a little o
 RECOVERY_CODE_COUNT = 10
 
 
-def _fernet() -> Fernet:
-    key = hashlib.sha256(f"admin-2fa:{settings.SECRET_KEY}".encode()).digest()
+def _fernet(secret_key: Optional[str] = None) -> Fernet:
+    key = hashlib.sha256(f"admin-2fa:{secret_key or settings.SECRET_KEY}".encode()).digest()
     return Fernet(base64.urlsafe_b64encode(key))
+
+
+def _readers() -> list:
+    """Current key first; during a SECRET_KEY rotation also the previous one (see scripts/rotate_secret_key.py)."""
+    return [_fernet()] + ([_fernet(settings.SECRET_KEY_PREVIOUS)] if settings.SECRET_KEY_PREVIOUS else [])
 
 
 def new_secret() -> str:
@@ -38,10 +43,12 @@ def encrypt_secret(secret: str) -> str:
 def decrypt_secret(token: Optional[str]) -> Optional[str]:
     if not token:
         return None
-    try:
-        return _fernet().decrypt(token.encode()).decode()
-    except (InvalidToken, ValueError):
-        return None
+    for reader in _readers():
+        try:
+            return reader.decrypt(token.encode()).decode()
+        except (InvalidToken, ValueError):
+            continue
+    return None
 
 
 def _code_at(secret: str, step: int) -> str:
