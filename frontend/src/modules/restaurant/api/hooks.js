@@ -665,6 +665,45 @@ export function useLoyaltyWrite(success) {
   return usePanelMutation((v) => panelFetch(`/v1/loyalty${v.path}`, { method: v.method || 'POST', body: v.body }), { invalidate: [['panel', 'loyalty']], success });
 }
 
+// ------------------------------------------------------------------ expenses and P&L (M17)
+export function useExpenseCategories() {
+  return useQuery({ queryKey: ['panel', 'expenses', 'categories'], queryFn: () => panelFetch('/v1/expenses/categories', { noMock: true }), enabled: enabled(), retry: false });
+}
+export function useExpenses(month) {
+  return useQuery({ queryKey: ['panel', 'expenses', 'list', month], queryFn: () => panelFetch('/v1/expenses', { noMock: true, query: { month } }), enabled: enabled(), retry: false });
+}
+export function useRecurringExpenses(on = true) {
+  return useQuery({ queryKey: ['panel', 'expenses', 'recurring'], queryFn: () => panelFetch('/v1/expenses/recurring', { noMock: true }), enabled: enabled() && on, retry: false });
+}
+export function usePnl(month, on = true) {
+  return useQuery({ queryKey: ['panel', 'expenses', 'pnl', month], queryFn: () => panelFetch('/v1/expenses/pnl', { noMock: true, query: { month } }), enabled: enabled() && on, retry: false });
+}
+export function usePnlTrend(on = true) {
+  return useQuery({ queryKey: ['panel', 'expenses', 'trend'], queryFn: () => panelFetch('/v1/expenses/pnl/trend', { noMock: true, query: { months: 12 } }), enabled: enabled() && on, retry: false });
+}
+/** { path, method?, body? } under /v1/expenses. */
+export function useExpenseWrite(success) {
+  return usePanelMutation((v) => panelFetch(`/v1/expenses${v.path}`, { method: v.method || 'POST', body: v.body }), { invalidate: [['panel', 'expenses']], success });
+}
+/** A receipt (photo or PDF, up to 10 MB); returns `{ url }`. */
+export function uploadDocumentRequest(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return panelFetch('/v1/uploads/document', { method: 'POST', formData, noMock: true });
+}
+/** Downloads a CSV the server builds (with the login's token) as a file. */
+export async function downloadCsv(path, query, filename) {
+  const blob = await panelFetch(path, { query, asBlob: true, noMock: true });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 // ------------------------------------------------------------------ front-of-house screens (M15)
 export function useScreens() {
   return useQuery({ queryKey: ['panel', 'screens'], queryFn: () => panelFetch('/v1/screens', { noMock: true }), enabled: enabled(), refetchInterval: 30_000, retry: false });

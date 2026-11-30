@@ -27,6 +27,7 @@ STAFF_PERMISSIONS: List[Tuple[str, str, str]] = [
     ("pause_ordering", "Pause ordering", "Turn 'Accepting orders' off and on."),
     ("inventory", "Inventory & recipes", "Raw materials, recipes, stock in, wastage and counts, food cost."),
     ("reservations", "Reservations & waitlist", "Table bookings, the waitlist at the door, seating guests and no-shows."),
+    ("expenses", "Expenses", "Add expenses with a receipt (petty cash, bills) and see the ones they added."),
     ("captain", "Captain (table-side orders)", "Take orders at the tables they are given, hold and fire courses, print and settle those tables' bills."),
 ]
 ALL_PERMISSIONS: List[str] = [key for key, _, _ in STAFF_PERMISSIONS]
@@ -59,6 +60,8 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         (_ANY, r"^/v1/loyalty", {"new_order", "payments", "captain"}),
         # Reservations: the host at the door (the Tables right opens it too); settings are owner-only in the route.
         ("GET", r"^/v1/reservations", {"reservations", "tables", "captain"}),
+        # Expenses: staff add theirs; categories, corrections, recurring, P&L and exports are owner-only in the routes.
+        (_ANY, r"^/v1/expenses", {"expenses"}),
         (_ANY, r"^/v1/reservations", {"reservations", "tables"}),
         # Tables and guests' requests (captains see the floor and their tables' bills)
         ("GET", r"^/v1/floor", {"tables", "captain"}),

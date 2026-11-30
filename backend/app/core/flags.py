@@ -40,6 +40,10 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "default": True,
         "label": "Front-of-house screens: token display, menu board, kiosk and table buttons",
     },
+    "expenses.pnl": {
+        "default": True,
+        "label": "Expenses with receipts, recurring expenses and the monthly profit & loss",
+    },
     "inventory.advanced": {
         "default": True,
         "label": "Advanced inventory: raw materials, multi-stage recipes, stock ledger with automatic deduction, food cost",

@@ -26,6 +26,7 @@ import {
   ReceiptText,
   ConciergeBell,
   CalendarClock,
+  Landmark,
   MonitorSmartphone,
   Crown,
   Warehouse,
@@ -163,6 +164,7 @@ const NAV = [
       },
       { href: '/restaurant/campaigns', label: 'Campaigns', icon: Send, ownerOnly: true, feature: 'whatsapp_campaigns' },
       { href: '/restaurant/loyalty', label: 'Loyalty', icon: Crown, ownerOnly: true, feature: 'loyalty' },
+      { href: '/restaurant/expenses', label: 'Expenses & P&L', icon: Landmark, perm: 'expenses', feature: 'expenses' },
     ],
   },
   {

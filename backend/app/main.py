@@ -59,6 +59,8 @@ from app.modules.loyalty.router import public_router as loyalty_public_router, r
 from app.modules.loyalty import service as loyalty_service
 from app.modules.reservations.router import public_router as reservations_public_router, router as reservations_router
 from app.modules.reservations import service as reservations_service
+from app.modules.expenses.router import router as expenses_router
+from app.modules.expenses import service as expenses_service
 from app.modules.screens.router import device_router as screens_device_router, public_router as screens_public_router, router as screens_router
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
@@ -98,6 +100,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(loyalty_service.run_sweeper(db), name="loyalty-sweeper"),
         # Reservations: confirmations and reminders on WhatsApp, no-shows, finished tables, stale waitlist entries.
         asyncio.create_task(reservations_service.run_sweeper(db), name="reservations-sweeper"),
+        # Expenses: each recurring expense (rent, salaries ...) is created once when its month or week arrives.
+        asyncio.create_task(expenses_service.run_sweeper(db), name="recurring-expenses"),
     ]
     # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
     EventBus(db).subscribe(printing_service.on_domain_event)
@@ -208,6 +212,7 @@ app.include_router(reservations_public_router)
 app.include_router(screens_router)
 app.include_router(screens_public_router)
 app.include_router(screens_device_router)
+app.include_router(expenses_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

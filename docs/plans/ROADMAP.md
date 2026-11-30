@@ -64,12 +64,12 @@
 | 5.3 | Kiosk mode of the diner app (auto-reset, pay at kiosk or counter) | ✅ counter or UPI QR; card / gateway at the kiosk later |
 | 5.4 | Screen pairing and device tokens; wireless table-button adapter (mock) | ✅ |
 
-## Section 6: Expenses and P&L (M17)
+## Section 6: Expenses and P&L (M17): branch `feature/m17-expenses-pnl`
 | # | Sub-section | Status |
 |---|---|---|
-| 6.1 | Expense categories, expenses with receipts, recurring expenses | ⬜ |
-| 6.2 | P&L: sales − food cost (from inventory) − expenses, by month | ⬜ |
-| 6.3 | Export CSV / XLSX | ⬜ |
+| 6.1 | Expense categories, expenses with receipts, recurring expenses | ✅ |
+| 6.2 | P&L: sales − food cost (from inventory) − expenses, by month | ✅ (+ 12-month trend) |
+| 6.3 | Export CSV / XLSX | ✅ CSV (opens in Excel); native .xlsx later if wanted |
 
 ## Section 7: Core POS parity (from the PetPooja list)
 | # | Sub-section | Status |
