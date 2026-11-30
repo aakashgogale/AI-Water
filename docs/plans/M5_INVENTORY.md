@@ -88,3 +88,35 @@
 The master prompt asks for the 10,000-order run with duplicate events *through the database*. That's covered at the
 maths level (10,000) and through the database at 60 × 3. The full 10,000-order database run belongs in the load-test
 harness (Phase 0, parked).
+
+---
+
+# M5b: Purchasing (branch `feature/m5b-purchasing`, stacked on M5a)
+
+## What was built
+| Piece | Notes |
+|---|---|
+| **Vendors** | Name (unique per restaurant), phone, GSTIN (validated), address; what you owe each one |
+| **Purchase orders** | Draft → **Send** (copies a message to paste on WhatsApp) → part received → received; cancel anything not fully received. The same dish on two lines is merged. A retried create returns the first (`client_ref`) |
+| **Goods received** | With or without a PO: bill number and date, lines (quantity + amount), tax. Stock goes up at the price paid (moving average); the vendor's balance goes up by the bill total. **Safe to retry and crash-proof:** the receipt is saved first under a unique client reference; each stock posting and the vendor invoice have their own keys, so a resend finishes the same receipt and posts nothing twice. PO quantities are recomputed from all receipts |
+| **Vendor ledger and payments** | Invoices (+) and payments (−); outstanding per vendor and in total. **Payments are owner-only**, idempotent and audit-logged |
+| **AI purchase-bill scan** | A photo of the supplier's bill becomes a **draft** on screen. Every number is re-validated; lines are matched to your ingredients by name, and a doubtful match is flagged ("Choose the ingredient"), not guessed. A unit that doesn't fit (litres of sugar) is flagged, and so are totals that don't add up. **Nothing is saved until a person presses Save**. Rate-limited per restaurant and logged with the other AI calls |
+| **Reports** | Count differences (quantity and ₹), dead stock (in stock, unused for 14 days, with its value), purchases by vendor with what is still owed |
+
+## How to test
+1. **Inventory → Vendors → Add vendor** (try a wrong GSTIN: refused).
+2. **Purchases → New order:** milk 20 L ₹1,200, sugar 5 kg ₹250. Press **Send**; the message is copied.
+3. **Receive** 12 L now: the order shows *Part received*. Receive the rest: *Received*. Milk stock rises at the price
+   paid.
+4. **Receive goods → Scan bill photo:** the lines are filled in for you to check. Unknown items ask you to choose.
+5. **Vendors:** the amount owed shows. **Pay** (owner) brings it down.
+6. **Reports:** count differences, dead stock, purchases by vendor.
+
+## Tests
+`tests/test_purchasing.py`, 6 tests:
+- a PO in two deliveries, with merge, retry, draft refused and status changes;
+- receipt retries, and finishing a receipt left by a crash;
+- payments owner-only and posted once, GSTIN and duplicate-name checks;
+- the bill scan making a draft only, with matched, unmatched and unit-mismatch lines;
+- reports and tenant isolation;
+- word-matching rules.

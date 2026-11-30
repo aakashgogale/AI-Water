@@ -34,6 +34,7 @@ import {
   TR,
   TextField,
 } from '../components/ui';
+import { PurchasingReports, Purchases, Vendors } from './PurchasingPanels';
 
 /**
  * Advanced inventory (M5): raw materials and semi-finished preps, recipes per dish / size / add-on, stock in,
@@ -46,6 +47,8 @@ const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bough
 const TABS = [
   { value: 'ingredients', label: 'Ingredients' },
   { value: 'recipes', label: 'Recipes' },
+  { value: 'purchases', label: 'Purchases' },
+  { value: 'vendors', label: 'Vendors' },
   { value: 'ledger', label: 'Ledger' },
   { value: 'reports', label: 'Reports' },
 ];
@@ -95,6 +98,8 @@ export function InventoryView() {
           <Segmented className="mb-4" value={tab} onChange={setTab} options={TABS} label="Inventory section" />
           {tab === 'ingredients' && <Ingredients />}
           {tab === 'recipes' && <Recipes />}
+          {tab === 'purchases' && <Purchases />}
+          {tab === 'vendors' && <Vendors />}
           {tab === 'ledger' && <Ledger />}
           {tab === 'reports' && <Reports />}
         </>
@@ -383,6 +388,7 @@ function Reports() {
           </TBody></Table>
         )}
       </Card>
+      <PurchasingReports />
     </div>
   );
 }

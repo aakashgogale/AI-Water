@@ -229,6 +229,15 @@ INDEX_SPECS: List[IndexSpec] = [
     ("stock_movements", [("cafe_id", 1), ("ref.order_id", 1)], {}),
     ("stock_movements", [("cafe_id", 1), ("kind", 1), ("at", -1)], {}),
     ("orders", [("cafe_id", 1), ("updated_at", -1)], {}),
+    # Purchasing (M5b): vendor names, receipts and payments once per client reference, the vendor ledger.
+    ("vendors", [("cafe_id", 1), ("name_lower", 1)], {"unique": True}),
+    ("purchase_orders", [("cafe_id", 1), ("status", 1), ("_id", -1)], {}),
+    ("purchase_orders", [("cafe_id", 1), ("client_ref", 1)], {"unique": True, "partialFilterExpression": {"client_ref": _STRING}}),
+    ("goods_receipts", [("cafe_id", 1), ("client_ref", 1)], {"unique": True}),
+    ("goods_receipts", [("cafe_id", 1), ("po_id", 1)], {}),
+    ("goods_receipts", [("cafe_id", 1), ("received_at", -1)], {}),
+    ("vendor_ledger", [("cafe_id", 1), ("key", 1)], {"unique": True}),
+    ("vendor_ledger", [("cafe_id", 1), ("vendor_id", 1), ("at", -1)], {}),
     # Daily summary deliveries: one per restaurant and day, claimed before sending.
     ("brief_deliveries", [("cafe_id", 1), ("date", 1)], {"unique": True}),
 ]

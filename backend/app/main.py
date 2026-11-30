@@ -53,6 +53,7 @@ from app.modules.orders.router import router as orders_router
 from app.modules.flags.router import router as flags_router
 from app.modules.kds.router import router as kds_router
 from app.modules.inventory.router import router as inventory_router
+from app.modules.inventory.purchasing_router import router as purchasing_router
 from app.modules.inventory import service as inventory_service
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
@@ -189,6 +190,7 @@ app.include_router(health_router)
 app.include_router(flags_router)
 app.include_router(kds_router)
 app.include_router(inventory_router)
+app.include_router(purchasing_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

@@ -138,6 +138,16 @@ export function useInventoryReport(name, query, on = true) {
 export function useStockMovements(on = true) {
   return useQuery({ queryKey: [...INV, 'movements'], queryFn: () => invGet('/movements', { limit: 100 }), enabled: enabled() && on, retry: false });
 }
+/** Any inventory read (vendors, purchase orders, receipts...). */
+export function useInventoryData(path, query, on = true) {
+  return useQuery({ queryKey: [...INV, 'data', path, query], queryFn: () => invGet(path, query), enabled: enabled() && on, retry: false });
+}
+/** Photo of a supplier's bill -> a draft receipt to check (nothing is saved). */
+export function scanPurchaseBill(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return panelFetch('/v1/inventory/receipts/scan', { method: 'POST', formData, noMock: true });
+}
 /** Every inventory write: settings, ingredients, recipes, stock in/out, rebuild. `v` = {path, method, body}. */
 export function useInventoryWrite(success) {
   return usePanelMutation((v) => panelFetch(`/v1/inventory${v.path}`, { method: v.method || 'POST', body: v.body, query: v.query }), {
