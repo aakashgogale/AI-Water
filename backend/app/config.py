@@ -48,6 +48,10 @@ class Settings(BaseSettings):
     CUSTOMER_SESSION_EXPIRE_MINUTES: int = 60 * 4  # 4 hours
     WS_TICKET_EXPIRE_SECONDS: int = 60
 
+    # Printed under "BILL OF SUPPLY" on composition-scheme restaurants' bills (bills/document.py). Wording awaits the
+    # CA's confirmation (docs/compliance/CA_QUESTIONS.md, section B): change it here, no release needed.
+    BILL_COMPOSITION_DECLARATION: str = "Composition taxable person, not eligible to collect tax on supplies"
+
     # CORS: comma separated origins, or "*" (development only)
     CORS_ORIGINS: str = "*"
 

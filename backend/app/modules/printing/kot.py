@@ -217,12 +217,16 @@ def bill_doc(
     gst_rate = float(gst_rate_percent)
     cgst = gst_paise // 2
     when = (as_utc(created_at) or utcnow()).astimezone(IST)
+    from app.modules.bills.document import document_for  # local import: bills -> orders -> printing would loop
+
+    document = document_for(cafe, gst_paise)
     return {
         "kind": "bill",
         "cafe_name": cafe.get("name") or "Restaurant",
         "cafe_lines": cafe_lines,
         "gstin": tax.get("gstin"),
-        "title": "TAX INVOICE" if tax.get("gstin") and gst_paise else "BILL",
+        "title": document["title"],
+        "declaration": document["declaration"],
         "bill_no": bill_no,
         "date": when.strftime("%d %b %Y %I:%M %p"),
         "place": place,
@@ -250,6 +254,8 @@ def bill_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
     if doc.get("gstin"):
         rows.append(("normal_c", f"GSTIN: {doc['gstin']}"))
     rows.append(("bold_c", doc.get("title") or "BILL"))
+    if doc.get("declaration"):
+        rows.append(("normal_c", doc["declaration"]))
     rows.append(("rule", ""))
     label = f"Bill {doc['bill_no']}" if doc.get("bill_no") else "Table bill"
     rows.append(("pair", f"{label}\x1f{doc['date']}"))

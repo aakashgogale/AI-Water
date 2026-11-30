@@ -963,4 +963,6 @@ async def get_public_bill(
         "tax": round(bill["tax_breakdown"]["total_tax_paise"] / 100, 2),
         "total": round(bill["total_paise"] / 100, 2),
         "payment_status": order.get("payment_status"),
+        "title": bill.get("title"),
+        "declaration": bill.get("declaration"),
     }

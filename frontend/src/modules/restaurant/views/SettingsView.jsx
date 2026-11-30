@@ -409,9 +409,9 @@ function SettingsForm({ cafe }) {
           <div className="divide-y divide-border px-5">
             <FormSection title="GST" description="Turn on if your restaurant is registered for GST.">
               <ToggleRow label="Charge GST on bills" checked={form.tax_config.gst_enabled} onChange={(v) => setTax({ gst_enabled: v })} />
-              {form.tax_config.gst_enabled && (
+              {(form.tax_config.gst_enabled || form.tax_config.is_composition_scheme) && (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <TextField
+                  {!form.tax_config.is_composition_scheme && <TextField
                     label="GST rate (%)"
                     type="number"
                     step="0.5"
@@ -419,7 +419,7 @@ function SettingsForm({ cafe }) {
                     value={form.tax_config.gst_rate_percent}
                     onChange={(e) => setTax({ gst_rate_percent: Number(e.target.value) || 0 })}
                     hint={`Split as ${form.tax_config.gst_rate_percent / 2}% CGST and ${form.tax_config.gst_rate_percent / 2}% SGST.`}
-                  />
+                  />}
                   <TextField
                     label="GSTIN"
                     optional
@@ -437,6 +437,12 @@ function SettingsForm({ cafe }) {
                 checked={form.tax_config.is_composition_scheme}
                 onChange={(v) => setTax({ is_composition_scheme: v })}
               />
+              {form.tax_config.is_composition_scheme && (
+                <p className="text-sm text-muted">
+                  No GST is added to your bills while this is on, even if "Charge GST on bills" is ticked. Bills print as
+                  "Bill of Supply" with the composition declaration.
+                </p>
+              )}
             </FormSection>
             <FormSection title="Service charge" description="Added before GST. Use 0 for no service charge.">
               <TextField

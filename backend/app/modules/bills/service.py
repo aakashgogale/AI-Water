@@ -6,6 +6,7 @@ from pymongo import ReturnDocument
 from app.modules.auth_tenancy.repository import TenantRepository
 from app.modules.cafes.repository import CafeRepository
 from app.modules.orders.place import place_label
+from app.modules.bills.document import document_for
 from app.modules.orders.repository import OrderRepository
 from app.modules.orders.totals import compute_totals
 
@@ -93,9 +94,13 @@ class BillService(TenantRepository):
         total_tax_paise = gst_paise + sc_paise
 
         now = datetime.now(timezone.utc)
+        document = document_for(cafe, gst_paise)
         bill_doc: Dict[str, Any] = {
             "cafe_id": cafe_id,
             "cafe_name": cafe.get("name", "Cafe"),
+            "document_type": document["type"],
+            "title": document["title"],
+            "declaration": document["declaration"],
             "bill_number": bill_number,
             "order_id": order_id,
             "table_number": order.get("table_number", "1"),
@@ -129,6 +134,9 @@ def render_bill_html(bill: Dict[str, Any]) -> str:
         for i in bill.get("items", [])
     )
     tax = bill.get("tax_breakdown", {})
+    # Bills issued before the document type was stored: a GST bill with a GSTIN was a tax invoice.
+    title = bill.get("title") or ("TAX INVOICE" if bill.get("gstin") and tax.get("cgst_paise") else "BILL")
+    declaration = f"<p style=\"text-align:center;font-size:0.85em\">{escape(str(bill['declaration']))}</p>" if bill.get("declaration") else ""
     created = bill.get("created_at")
     when = created.strftime("%Y-%m-%d %H:%M") if hasattr(created, "strftime") else ""
     gstin = f"<br>GSTIN: {escape(str(bill['gstin']))}" if bill.get("gstin") else ""
@@ -148,6 +156,7 @@ def render_bill_html(bill: Dict[str, Any]) -> str:
 </head>
 <body onload="window.print()">
     <h2>{escape(str(bill.get('cafe_name', '')))}</h2>
+    <h3>{escape(title)}</h3>{declaration}
     <h3>{escape(str(bill.get('place_label') or ('Table #' + str(bill.get('table_number', '')))))}</h3>
     <p>Bill: {escape(str(bill.get('bill_number', '')))}<br>Date: {when}{gstin}</p>
     <div class="divider"></div>
