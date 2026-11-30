@@ -20,4 +20,5 @@ backend/.env
 frontend/.env.local
 
 # Secrets: never commit an environment file anywhere in the project
-config.bat
+.env
+.env.local
