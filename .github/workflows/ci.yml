@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Read-only token: CI never needs to write to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs first and reads files only. Every job that runs repository code (tests, builds) waits for it, so injected
+  # code like the Nov 2026 attack (padded hidden code, "node init &&" in build scripts) never executes in CI.
+  injection-guard:
+    name: Code injection guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tools/ci/check_injection.py .
+
+  backend:
+    name: Backend lint + tests (Python ${{ matrix.python }})
+    needs: injection-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 is what production runs (backend/.python-version); 3.12 is what developers run locally.
+        python: ["3.13", "3.12"]
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ENVIRONMENT: test
+      RATE_LIMIT_ENABLED: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint (ruff, rules in backend/ruff.toml)
+        run: ruff check . ../tools
+      - name: Unit tests (mongomock)
+        run: python -m pytest -q -p no:cacheprovider
+
+  frontend:
+    name: Frontend tests + build
+    needs: injection-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # --ignore-scripts: dependencies' install scripts never run in CI.
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
