@@ -229,6 +229,15 @@ INDEX_SPECS: List[IndexSpec] = [
     ("stock_movements", [("cafe_id", 1), ("ref.order_id", 1)], {}),
     ("stock_movements", [("cafe_id", 1), ("kind", 1), ("at", -1)], {}),
     ("orders", [("cafe_id", 1), ("updated_at", -1)], {}),
+    # Loyalty (M8): one account and one referral code per guest per restaurant; the points ledger; OTPs expire.
+    ("loyalty_accounts", [("cafe_id", 1), ("phone", 1)], {"unique": True}),
+    ("loyalty_accounts", [("cafe_id", 1), ("referral_code", 1)], {"unique": True}),
+    ("loyalty_accounts", [("cafe_id", 1), ("balance", -1)], {}),
+    ("loyalty_ledger", [("cafe_id", 1), ("key", 1)], {"unique": True}),
+    ("loyalty_ledger", [("cafe_id", 1), ("phone", 1), ("at", -1)], {}),
+    ("loyalty_ledger", [("cafe_id", 1), ("order_id", 1)], {}),
+    ("loyalty_otps", [("cafe_id", 1), ("phone", 1)], {"unique": True}),
+    ("loyalty_otps", [("expires_at", 1)], {"expireAfterSeconds": 0}),
     # Purchasing (M5b): vendor names, receipts and payments once per client reference, the vendor ledger.
     ("vendors", [("cafe_id", 1), ("name_lower", 1)], {"unique": True}),
     ("purchase_orders", [("cafe_id", 1), ("status", 1), ("_id", -1)], {}),

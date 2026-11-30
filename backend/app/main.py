@@ -55,6 +55,8 @@ from app.modules.kds.router import router as kds_router
 from app.modules.inventory.router import router as inventory_router
 from app.modules.inventory.purchasing_router import router as purchasing_router
 from app.modules.inventory import service as inventory_service
+from app.modules.loyalty.router import public_router as loyalty_public_router, router as loyalty_router
+from app.modules.loyalty import service as loyalty_service
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.event_bus import EventBus
@@ -89,11 +91,14 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(printing_service.run_print_sweeper(db), name="kot-print-sweeper"),
         # Advanced inventory: brings orders' stock deductions up to date if an event was missed.
         asyncio.create_task(inventory_service.run_sweeper(db), name="inventory-sweeper"),
+        # Loyalty: points for orders whose event was missed, and points lapsing after the restaurant's limit.
+        asyncio.create_task(loyalty_service.run_sweeper(db), name="loyalty-sweeper"),
     ]
     # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
     EventBus(db).subscribe(printing_service.on_domain_event)
     # Advanced inventory: an order change updates its stock deduction (idempotent; the sweeper is the safety net).
     EventBus(db).subscribe(inventory_service.on_domain_event)
+    EventBus(db).subscribe(loyalty_service.on_domain_event)
     for task in background:
         register_task(task.get_name(), task)  # the health page alerts if one of these stops
     try:
@@ -191,6 +196,8 @@ app.include_router(flags_router)
 app.include_router(kds_router)
 app.include_router(inventory_router)
 app.include_router(purchasing_router)
+app.include_router(loyalty_router)
+app.include_router(loyalty_public_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

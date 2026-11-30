@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { posQuoteRequest, useCafe, useCombosAvailable, useCreateStaffOrder, useFlags, useFullMenu, useTables } from '../api/hooks';
+import { loyaltyGuest, posQuoteRequest, useCafe, useCombosAvailable, useCreateStaffOrder, useFlags, useFullMenu, useTables } from '../api/hooks';
 import { buildIndex, parseQuery, readRecent, rememberRecent, searchItems } from '../lib/posSearch';
 import { PrintBillButton } from '../components/PrintBillButton';
 import { errorMessage } from '../api/client';
@@ -132,6 +132,10 @@ export function NewOrderView() {
   const [pickupTime, setPickupTime] = React.useState('');
   const [note, setNote] = React.useState('');
   const [dealCode, setDealCode] = React.useState('');
+  // Loyalty: the guest's mobile, the points to use (the server checks the balance and the rules), a friend's code.
+  const [loyaltyPhone, setLoyaltyPhone] = React.useState('');
+  const [redeemPoints, setRedeemPoints] = React.useState(0);
+  const [referralCode, setReferralCode] = React.useState('');
   const [lines, setLines] = React.useState([]);
   const [payMethod, setPayMethod] = React.useState('');
   const [cashReceived, setCashReceived] = React.useState('');
@@ -266,6 +270,9 @@ export function NewOrderView() {
     setPickupTime('');
     setNote('');
     setDealCode('');
+    setLoyaltyPhone('');
+    setRedeemPoints(0);
+    setReferralCode('');
     setPayMethod('');
     setCashReceived('');
     setUtr('');
@@ -310,7 +317,10 @@ export function NewOrderView() {
     setQuoting(true);
     const t = setTimeout(async () => {
       try {
-        const q = await posQuoteRequest({ items: requestItems, deal_code: appliedCode || undefined });
+        const q = await posQuoteRequest({
+          items: requestItems, deal_code: appliedCode || undefined,
+          ...(redeemPoints ? { loyalty_phone: loyaltyPhone, redeem_points: redeemPoints } : {}),
+        });
         if (seq === quoteSeq.current) {
           setQuote(q);
           setQuoteError('');
@@ -322,7 +332,7 @@ export function NewOrderView() {
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [requestItems, appliedCode]);
+  }, [requestItems, appliedCode, redeemPoints, loyaltyPhone]);
 
   const fresh = quote && !quoting && quote.lines?.length === lines.length;
   const total = fresh ? quote.total_paise : lines.reduce((s, l) => s + estimate(l), 0);
@@ -352,6 +362,9 @@ export function NewOrderView() {
         items: requestItems,
         payment_method: payMethod || undefined,
         utr: payMethod === 'manual_upi' ? utr.trim() || undefined : undefined,
+        loyalty_phone: loyaltyPhone.trim() || undefined,
+        redeem_points: redeemPoints || undefined,
+        referral_code: referralCode.trim() || undefined,
         idempotency_key: ticketKey,
       },
       {
@@ -685,6 +698,16 @@ export function NewOrderView() {
                     </span>
                   </div>
                   {quote?.deal_error && appliedCode && <p className="mt-1 text-xs text-tone-red-fg">{quote.deal_error}</p>}
+                  <PosLoyalty
+                    phone={loyaltyPhone || customerPhone}
+                    setPhone={setLoyaltyPhone}
+                    billPaise={quote ? quote.subtotal_paise - (quote.discount_paise - (quote.loyalty_discount_paise || 0)) : 0}
+                    redeemPoints={redeemPoints}
+                    setRedeemPoints={setRedeemPoints}
+                    referralCode={referralCode}
+                    setReferralCode={setReferralCode}
+                    quote={quote}
+                  />
 
                   <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for the kitchen (optional)" maxLength={300} className="min-h-[44px]" wrapperClassName="mt-2" />
 
@@ -736,6 +759,55 @@ export function NewOrderView() {
       </div>
 
       <OptionsPicker item={picking} menuById={menuById} onClose={() => { pendingQty.current = 1; setPicking(null); }} onAdd={(opts) => { addLine(picking, opts, pendingQty.current); pendingQty.current = 1; setPicking(null); }} />
+    </div>
+  );
+}
+
+/** Loyalty at the counter: look the guest up, use points (within the rules), add a friend's code for a first visit. */
+function PosLoyalty({ phone, setPhone, billPaise, redeemPoints, setRedeemPoints, referralCode, setReferralCode, quote }) {
+  const [guest, setGuest] = React.useState(null);
+  const [error, setError] = React.useState('');
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  const check = async () => {
+    setError('');
+    try {
+      setGuest(await loyaltyGuest(digits, billPaise));
+      setPhone(digits);
+    } catch (err) {
+      setGuest(null);
+      setError(err?.status === 402 || err?.status === 404 ? '' : errorMessage(err));
+    }
+  };
+  if (!guest && !digits && !error) {
+    return (
+      <div className="mt-2 flex gap-2">
+        <Input value={phone || ''} onChange={(e) => setPhone(e.target.value)} placeholder="Guest mobile for points" inputMode="tel" maxLength={14} aria-label="Guest mobile for points" />
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 rounded-lg border border-border/70 p-2 text-xs">
+      <div className="flex gap-2">
+        <Input value={phone || ''} onChange={(e) => { setPhone(e.target.value); setGuest(null); setRedeemPoints(0); }} placeholder="Guest mobile" inputMode="tel" maxLength={14} className="h-8" />
+        <Button size="sm" disabled={digits.length < 10} onClick={check}>Points</Button>
+      </div>
+      {error && <p className="mt-1 text-tone-red-fg">{error}</p>}
+      {guest && guest.enabled && (
+        <div className="mt-1.5 space-y-1">
+          <p className="text-text-muted">{guest.balance} points (worth {formatCurrency(guest.value_paise)})</p>
+          {guest.max_redeem_points > 0 && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={redeemPoints > 0} onChange={(e) => setRedeemPoints(e.target.checked ? guest.max_redeem_points : 0)} />
+              Use {guest.max_redeem_points} points on this bill
+            </label>
+          )}
+          {quote?.loyalty_error && redeemPoints > 0 && <p className="text-tone-red-fg">{quote.loyalty_error}</p>}
+          {quote?.loyalty_discount_paise > 0 && <p className="font-semibold text-tone-green-fg">Points: −{formatCurrency(quote.loyalty_discount_paise)}</p>}
+          {guest.balance === 0 && (
+            <Input value={referralCode} onChange={(e) => setReferralCode(e.target.value.toUpperCase())} placeholder="Friend's code (first visit)" maxLength={10} className="h-8" />
+          )}
+        </div>
+      )}
     </div>
   );
 }

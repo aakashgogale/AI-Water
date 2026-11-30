@@ -42,19 +42,20 @@ FEATURES: Dict[str, Dict[str, Any]] = {
     "kds_stations": {"label": "Station kitchen screens (bar, tandoor ...), pass screen and bump times", "type": "bool"},
     "captain_mode": {"label": "Captain mode: table-side orders with courses", "type": "bool"},
     "inventory_advanced": {"label": "Advanced inventory: raw materials, recipes, stock ledger, food cost", "type": "bool"},
+    "loyalty": {"label": "Loyalty points and referrals", "type": "bool"},
 }
 
 # Matches what each plan's card promises; platform admins change them on the Plans page.
 DEFAULTS: Dict[str, Dict[str, Any]] = {
     "free": {"max_tables": 8, "max_staff": 3, "ai_waiter": False, "ai_messages_per_month": 0, "ai_menu_tools": False,
              "storefront_design": False, "deals": False, "combos": True, "guest_crm": False, "advanced_analytics": False, "whatsapp_daily_report": False,
-             "whatsapp_campaigns": False, "campaign_messages_per_month": 0, "pos_fast_billing": True, "kds_stations": False, "captain_mode": False, "inventory_advanced": False},
+             "whatsapp_campaigns": False, "campaign_messages_per_month": 0, "pos_fast_billing": True, "kds_stations": False, "captain_mode": False, "inventory_advanced": False, "loyalty": False},
     "pro": {"max_tables": 25, "max_staff": 15, "ai_waiter": True, "ai_messages_per_month": 3000, "ai_menu_tools": True,
             "storefront_design": True, "deals": True, "combos": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
-            "whatsapp_campaigns": True, "campaign_messages_per_month": 1000, "pos_fast_billing": True, "kds_stations": True, "captain_mode": True, "inventory_advanced": True},
+            "whatsapp_campaigns": True, "campaign_messages_per_month": 1000, "pos_fast_billing": True, "kds_stations": True, "captain_mode": True, "inventory_advanced": True, "loyalty": True},
     "enterprise": {"max_tables": 100, "max_staff": 0, "ai_waiter": True, "ai_messages_per_month": 0, "ai_menu_tools": True,
                    "storefront_design": True, "deals": True, "combos": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
-                   "whatsapp_campaigns": True, "campaign_messages_per_month": 0, "pos_fast_billing": True, "kds_stations": True, "captain_mode": True, "inventory_advanced": True},
+                   "whatsapp_campaigns": True, "campaign_messages_per_month": 0, "pos_fast_billing": True, "kds_stations": True, "captain_mode": True, "inventory_advanced": True, "loyalty": True},
 }
 _UNKNOWN_PLAN = DEFAULTS["free"]
 _TTL = 15.0

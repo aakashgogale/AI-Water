@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { LoyaltyCard } from '../components/LoyaltyCard';
 import { ArrowLeft, ChevronRight, Bell, Droplets, Utensils, Receipt, ReceiptText, ShoppingCart, Leaf, Check, AlertCircle } from 'lucide-react';
 import { useUserSession } from '../context/UserSessionContext';
 import { useUserCart } from '../context/UserCartContext';
@@ -197,6 +198,10 @@ export function ProfilePage() {
             <p className="text-xs text-zinc-500">Sent to the kitchen as a note with each order.</p>
             <DietaryPreferences showHeading={false} exclude={['veg_only']} />
           </div>
+        </div>
+
+        <div className="mt-4">
+          <LoyaltyCard phone={session.phone} />
         </div>
 
         <BottomNav />

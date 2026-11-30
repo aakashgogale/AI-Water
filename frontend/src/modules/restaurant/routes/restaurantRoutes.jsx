@@ -25,6 +25,7 @@ import { MenuHealthView } from '../views/MenuHealthView';
 import { NewOrderView } from '../views/NewOrderView';
 import { StockView } from '../views/StockView';
 import { InventoryView } from '../views/InventoryView';
+import { LoyaltyView } from '../views/LoyaltyView';
 import { SettingsView } from '../views/SettingsView';
 import { PrintersView } from '../views/PrintersView';
 import { BillingView } from '../views/BillingView';
@@ -77,6 +78,7 @@ export const restaurantRoutes = (
       <Route path="menu-health" element={<PlanGate feature="ai_menu_tools" mode="banner"><MenuHealthView /></PlanGate>} />
       <Route path="stock" element={<StockView />} />
       <Route path="inventory" element={<InventoryView />} />
+      <Route path="loyalty" element={<LoyaltyView />} />
       <Route path="menu/import" element={<PlanGate feature="ai_menu_tools"><MenuImportUploadView /></PlanGate>} />
       <Route path="menu/import/:id" element={<MenuImportReviewView />} />
       <Route path="web-design" element={<PlanGate feature="storefront_design"><StorefrontDesignerView /></PlanGate>} />

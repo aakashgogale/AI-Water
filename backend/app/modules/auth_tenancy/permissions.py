@@ -54,6 +54,8 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         ("POST", r"^/v1/kds/orders/[^/]+/fire$", {"orders", "captain", "new_order"}),
         (_ANY, r"^/v1/kds", {"orders"}),
         (_ANY, r"^/v1/inventory", {"inventory"}),
+        # Loyalty: the counter, captains and cashiers look guests up (rules, members and adjustments are owner-only).
+        (_ANY, r"^/v1/loyalty", {"new_order", "payments", "captain"}),
         # Tables and guests' requests (captains see the floor and their tables' bills)
         ("GET", r"^/v1/floor", {"tables", "captain"}),
         (_ANY, r"^/v1/floor", {"tables"}),

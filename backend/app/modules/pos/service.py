@@ -46,6 +46,9 @@ class StaffOrderLine(BaseModel):
 class StaffOrderQuote(BaseModel):
     items: List[StaffOrderLine] = Field(default_factory=list, max_length=80)
     deal_code: Optional[str] = Field(default=None, max_length=32)
+    # Loyalty: the guest's mobile and the points to use (checked against their balance and the restaurant's rules).
+    loyalty_phone: Optional[str] = Field(default=None, max_length=24)
+    redeem_points: int = Field(default=0, ge=0, le=10_000_000)
 
 
 class StaffOrderCreate(StaffOrderQuote):
@@ -59,6 +62,7 @@ class StaffOrderCreate(StaffOrderQuote):
     payment_method: Optional[Literal["cash", "manual_upi", "card"]] = None
     utr: Optional[str] = Field(default=None, max_length=30)
     idempotency_key: Optional[str] = Field(default=None, max_length=64)
+    referral_code: Optional[str] = Field(default=None, max_length=10)  # a new guest's friend's code
 
 
 def _service(db) -> OrderService:
@@ -106,11 +110,20 @@ async def price_ticket(db, cafe: Dict[str, Any], data: StaffOrderQuote, *, stric
         if deal_error and strict:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=deal_error)
 
-    totals = compute_totals(cafe, subtotal, discount)
+    from app.modules.loyalty.service import redemption_quote
+
+    loyalty_points, loyalty_discount, loyalty_error = await redemption_quote(
+        db, cafe_id, data.loyalty_phone or getattr(data, "customer_phone", None), data.redeem_points, subtotal - discount)
+    if loyalty_error and strict:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=loyalty_error)
+    totals = compute_totals(cafe, subtotal, discount + loyalty_discount)
     return {
         "lines": snapshots,
         "subtotal_paise": subtotal,
-        "discount_paise": discount,
+        "discount_paise": discount + loyalty_discount,
+        "loyalty_points": loyalty_points,
+        "loyalty_discount_paise": loyalty_discount,
+        "loyalty_error": loyalty_error,
         "deal_code": applied,
         "deal_error": deal_error,
         "tax_paise": totals["tax_paise"],
@@ -151,7 +164,7 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         if not table or not table.get("is_active", True):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Choose a table for a dine-in order.")
 
-    phone = clean_phone(data.customer_phone)
+    phone = clean_phone(data.customer_phone) or clean_phone(data.loyalty_phone)
     name = (data.customer_name or "").strip()
     if data.order_type == "phone" and (not name or not phone):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A phone order needs the customer's name and phone number.")
@@ -228,13 +241,22 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         "created_at": now,
         "updated_at": now,
     }
+    from app.modules.loyalty import service as loyalty
+
+    if priced["loyalty_points"]:
+        # Points are taken before the order is saved (never below zero) and given back if saving fails.
+        if not await loyalty.hold(db, cafe_id, phone, priced["loyalty_points"], str(order_id)):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The guest no longer has enough points")
+        doc["loyalty"] = {"points": priced["loyalty_points"], "discount_paise": priced["loyalty_discount_paise"]}
     try:
         doc["stock_lines"] = await reserve_stock(db, cafe_id, priced["lines"])
     except StockError as exc:
+        await loyalty.release(db, cafe_id, str(order_id))
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     try:
         await db.orders.insert_one(doc)
     except DuplicateKeyError:
+        await loyalty.release(db, cafe_id, str(order_id))
         await give_back(db, cafe_id, doc["stock_lines"])
         # Two taps raced past the check above: hand back the order the first one made.
         if data.idempotency_key:
@@ -249,6 +271,8 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
             {"$set": {"name": doc["customer_name"], "updated_at": now}, "$setOnInsert": {"created_at": now, "status": "active"}},
             upsert=True,
         )
+        if data.referral_code:
+            doc["referral_note"] = await loyalty.apply_referral(db, cafe_id, phone, data.referral_code) or "linked"
     return doc
 
 

@@ -25,6 +25,7 @@ import {
   Plus,
   ReceiptText,
   ConciergeBell,
+  Crown,
   Warehouse,
   PanelLeftClose,
   PanelLeftOpen,
@@ -158,6 +159,7 @@ const NAV = [
         ],
       },
       { href: '/restaurant/campaigns', label: 'Campaigns', icon: Send, ownerOnly: true, feature: 'whatsapp_campaigns' },
+      { href: '/restaurant/loyalty', label: 'Loyalty', icon: Crown, ownerOnly: true, feature: 'loyalty' },
     ],
   },
   {

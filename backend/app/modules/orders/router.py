@@ -105,6 +105,10 @@ class PublicOrderCreate(BaseModel):
     special_instructions: Optional[str] = Field(default=None, max_length=300)
     marketing_consent: Optional[bool] = None
     deal_code: Optional[str] = Field(default=None, max_length=32)
+    # Loyalty: the token from verifying the phone by OTP, the points to use, and a friend's referral code.
+    loyalty_token: Optional[str] = Field(default=None, max_length=2048)
+    redeem_points: int = Field(default=0, ge=0, le=10_000_000)
+    referral_code: Optional[str] = Field(default=None, max_length=10)
     # The diner app's random id for this phone, so the Growth funnel can tell which visits ended in an order.
     visitor_id: Optional[str] = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,64}$")
 
@@ -670,8 +674,21 @@ async def create_public_table_order(
         discount = deal_discount(deal, subtotal) if deal else 0
         applied_code = deal["code"] if discount else None
 
-    totals = compute_totals(cafe, subtotal, discount)
     phone = clean_phone(data.phone)
+    loyalty_points = 0
+    if data.redeem_points:
+        from app.modules.loyalty.router import read_guest_token
+        from app.modules.loyalty.service import redemption_quote
+
+        token = read_guest_token(data.loyalty_token)
+        if token["cafe_id"] != cafe_id or (phone and phone != token["phone"]):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Use the phone number you verified for your points")
+        phone = token["phone"]
+        loyalty_points, loyalty_discount, problem = await redemption_quote(db, cafe_id, phone, data.redeem_points, subtotal - discount)
+        if problem:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
+        discount += loyalty_discount
+    totals = compute_totals(cafe, subtotal, discount)
     guest = (data.guest_name or "Guest").strip() or "Guest"
     now = datetime.now(timezone.utc)
 
@@ -743,14 +760,25 @@ async def create_public_table_order(
         order_doc["stock_lines"] = await reserve_stock(db, cafe_id, snapshots)
     except StockError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    from app.modules.loyalty import service as loyalty
+
+    if loyalty_points:
+        if not await loyalty.hold(db, cafe_id, phone, loyalty_points, str(order_id)):
+            await give_back(db, cafe_id, order_doc["stock_lines"])
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="You no longer have enough points")
+        order_doc["loyalty"] = {"points": loyalty_points, "discount_paise": loyalty_discount}
     try:
         await db.orders.insert_one(order_doc)
     except DuplicateKeyError:
+        await loyalty.release(db, cafe_id, str(order_id))
         await give_back(db, cafe_id, order_doc["stock_lines"])
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This UTR has already been used for another order")
     except Exception:
+        await loyalty.release(db, cafe_id, str(order_id))
         await give_back(db, cafe_id, order_doc["stock_lines"])
         raise
+    if phone and data.referral_code:
+        await loyalty.apply_referral(db, cafe_id, phone, data.referral_code, data.visitor_id)
 
     if session:
         await CartRepository(db).clear_cart(cafe_id, effective_cart_id or session.session_id)

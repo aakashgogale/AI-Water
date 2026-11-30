@@ -90,6 +90,11 @@ class Settings(BaseSettings):
     MONGODB_URI: str = "mongodb://localhost:27017"
     MONGODB_DB_NAME: str = "Waiter"
 
+    # Loyalty (M8): approved WhatsApp templates for the guest's sign-in code ({{1}} code) and the points-lapsing reminder
+    # ({{1}} restaurant, {{2}} points, {{3}} their value).
+    WHATSAPP_OTP_TEMPLATE: str = "loyalty_otp"
+    WHATSAPP_LOYALTY_TEMPLATE: str = "loyalty_points_expiring"
+
     # Redis (Optional in local dev / fallback)
     REDIS_URL: Optional[str] = "redis://localhost:6379/0"
     REDIS_ENABLED: bool = False

@@ -650,6 +650,21 @@ export function useChangeStock() {
 // ------------------------------------------------------------------ POS (staff-entered orders)
 
 /** Live price of a ticket being built (lines, deal, GST, service charge, total). Nothing is saved. */
+/** A guest's points at the counter (and the most they can use on a bill of `billPaise`). */
+export function loyaltyGuest(phone, billPaise = 0) {
+  return panelFetch(`/v1/loyalty/guests/${encodeURIComponent(phone)}`, { noMock: true, query: { bill_paise: Math.max(0, billPaise || 0) } });
+}
+
+export function useLoyaltyRules() {
+  return useQuery({ queryKey: ['panel', 'loyalty', 'rules'], queryFn: () => panelFetch('/v1/loyalty/settings', { noMock: true }), enabled: enabled(), retry: false });
+}
+export function useLoyaltyMembers() {
+  return useQuery({ queryKey: ['panel', 'loyalty', 'members'], queryFn: () => panelFetch('/v1/loyalty/members', { noMock: true }), enabled: enabled(), retry: false });
+}
+export function useLoyaltyWrite(success) {
+  return usePanelMutation((v) => panelFetch(`/v1/loyalty${v.path}`, { method: v.method || 'POST', body: v.body }), { invalidate: [['panel', 'loyalty']], success });
+}
+
 export function posQuoteRequest(body) {
   return panelFetch('/v1/pos/quote', { method: 'POST', body });
 }

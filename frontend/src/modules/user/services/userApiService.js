@@ -218,11 +218,11 @@ export function getTableSessionId() {
   }
 }
 
-async function request(path, { method = 'GET', body, query, session = false, signal, raw = false } = {}) {
+async function request(path, { method = 'GET', body, query, session = false, signal, raw = false, headers: extra } = {}) {
   const url = new URL(`${env.NEXT_PUBLIC_API_BASE_URL}${path}`, window.location.origin);
   Object.entries(query ?? {}).forEach(([k, v]) => v != null && v !== '' && url.searchParams.set(k, String(v)));
 
-  const headers = {};
+  const headers = { ...(extra || {}) };
   // A FormData body (file upload) sets its own multipart Content-Type; everything else is JSON.
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
@@ -257,6 +257,42 @@ async function request(path, { method = 'GET', body, query, session = false, sig
 
 const slugify = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const normalize = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+// ------------------------------------------------------------------ loyalty (M8)
+// The token from verifying the phone by OTP lives for this tab only (30 minutes on the server).
+const LOYALTY_KEY = (slug) => `ht_loyalty_${slug || getActiveCafe() || ''}`;
+export function loyaltyToken(slug) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(LOYALTY_KEY(slug)) || 'null');
+    return saved && saved.expires > Date.now() ? saved.token : null;
+  } catch {
+    return null;
+  }
+}
+export const loyaltyApi = {
+  program: (slug = getActiveCafe()) => request('/v1/public/loyalty/program', { query: { cafe_slug: slug } }).catch(() => ({ enabled: false })),
+  sendCode: (phone, slug = getActiveCafe()) => request('/v1/public/loyalty/otp', { method: 'POST', body: { cafe_slug: slug, phone } }),
+  async verify(phone, code, slug = getActiveCafe()) {
+    const res = await request('/v1/public/loyalty/verify', { method: 'POST', body: { cafe_slug: slug, phone, code } });
+    try {
+      sessionStorage.setItem(LOYALTY_KEY(slug), JSON.stringify({ token: res.token, phone, expires: Date.now() + res.expires_in * 1000 - 30_000 }));
+    } catch {
+      // storage unavailable: the guest verifies again next time
+    }
+    return res;
+  },
+  me: (slug = getActiveCafe()) => request('/v1/public/loyalty/me', { headers: { 'X-Loyalty-Token': loyaltyToken(slug) || '' } }),
+  useReferral: (code, slug = getActiveCafe()) =>
+    request('/v1/public/loyalty/referral', { method: 'POST', body: { code, visitor_id: visitorId() }, headers: { 'X-Loyalty-Token': loyaltyToken(slug) || '' } }),
+  verifiedPhone(slug = getActiveCafe()) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(LOYALTY_KEY(slug)) || 'null');
+      return saved && saved.expires > Date.now() ? saved.phone : null;
+    } catch {
+      return null;
+    }
+  },
+};
 
 export function assetUrl(path) {
   if (!path) return null;
@@ -812,6 +848,10 @@ export const userApiService = {
         special_instructions: payload.specialInstructions || undefined,
         deal_code: payload.dealCode || undefined,
         visitor_id: visitorId(),
+        // Loyalty: points to use need the phone verified by OTP (the token), sent with the verified phone.
+        loyalty_token: payload.redeemPoints ? loyaltyToken(slug) || undefined : undefined,
+        redeem_points: payload.redeemPoints || undefined,
+        referral_code: payload.referralCode || undefined,
       },
     });
 

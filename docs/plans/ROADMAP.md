@@ -37,15 +37,15 @@
 | 2.8 | AI purchase-bill scan into a draft you review | ✅ | same |
 | 2.9 | Reports: count variance, dead stock, purchases by vendor | ✅ | same |
 
-## Section 3: Loyalty and referrals (M8)
+## Section 3: Loyalty and referrals (M8): branch `feature/m8-loyalty`
 | # | Sub-section | Status |
 |---|---|---|
-| 3.1 | Points ledger with earn rules (per ₹, per visit, dish multipliers), expiry, minimum and maximum redemption | ⬜ |
-| 3.2 | Redemption at QR, POS and captain, through pricing, idempotent | ⬜ |
-| 3.3 | Referral codes, rewards for both sides, fraud guards (same phone or device) | ⬜ |
-| 3.4 | Guest balance and history in the diner app (phone OTP) | ⬜ |
-| 3.5 | WhatsApp triggers: points earned, expiring, birthday, win-back (existing consent, quiet hours, caps) | ⬜ |
-| 3.6 | Prepaid wallet top-ups through the restaurant's own gateway | ⬜ |
+| 3.1 | Points ledger with earn rules (per ₹, per visit, dish multipliers), expiry, minimum and maximum redemption | ✅ |
+| 3.2 | Redemption at QR, POS and captain, through pricing, idempotent | ✅ |
+| 3.3 | Referral codes, rewards for both sides, fraud guards (same phone or device) | ✅ (own code, first visit only, monthly cap; device check later) |
+| 3.4 | Guest balance and history in the diner app (phone OTP) | ✅ |
+| 3.5 | WhatsApp triggers: points earned, expiring, birthday, win-back (existing consent, quiet hours, caps) | 🟡 expiring reminder ✅; birthday / win-back need birthdays and segments |
+| 3.6 | Prepaid wallet top-ups through the restaurant's own gateway | ⏸ RBI prepaid-instrument question for the CA |
 
 ## Section 4: Reservations and waitlist (M9)
 | # | Sub-section | Status |

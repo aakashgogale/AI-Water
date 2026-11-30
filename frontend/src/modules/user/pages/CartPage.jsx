@@ -9,6 +9,7 @@ import { BrandLogo, UpiBadge } from '../components/PaymentLogos';
 import { UpiPay } from '../components/UpiPay';
 import { OnlinePay } from '../components/OnlinePay';
 import { NotifyMeButton } from '../components/OrderAlerts';
+import { LoyaltyCard } from '../components/LoyaltyCard';
 import { EmptyState } from '@/shared/components/EmptyState';
 import { Modal } from '@/shared/components/Modal';
 import { Button } from '@/shared/components/Button';
@@ -294,6 +295,7 @@ export function CartPage() {
   const noCharges = charges && !charges.gstPercent && !charges.serviceChargePercent;
   // Only send a code the server will accept; below the minimum it would be rejected.
   const dealCodeToSend = appliedDeal && estimatedDiscount > 0 ? appliedDeal.code : undefined;
+  const [redeemPoints, setRedeemPoints] = useState(0); // loyalty points the guest chose to use (checked again by the server)
 
   // A saved code whose deal has since expired or been removed is dropped instead of failing at checkout.
   useEffect(() => {
@@ -357,6 +359,7 @@ export function CartPage() {
           undefined,
         marketingConsent: hasValidPhone ? marketingConsent : undefined,
         dealCode: dealCodeToSend,
+        redeemPoints: redeemPoints || undefined,
       });
       resetAfterOrder();
       if (isInGroup) refreshGroupState();
@@ -782,6 +785,10 @@ export function CartPage() {
               }}
             />
           </div>
+
+          {hasValidPhone && (
+            <LoyaltyCard compact phone={phoneDigits} payablePaise={Math.round((cartTotal - estimatedDiscount) * 100)} onChange={setRedeemPoints} />
+          )}
 
           {onlineAvailable && (
             <PayGroup title="Pay now">
