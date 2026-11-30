@@ -32,6 +32,8 @@ class MenuRepository(TenantRepository):
 
     async def create_item(self, cafe_id: str, item_data: Dict[str, Any]) -> str:
         doc = dict(item_data)
+        if not doc.get("short_code"):
+            doc.pop("short_code", None)  # no code: leave the field out (the unique index covers codes only)
         doc["created_at"] = datetime.now(timezone.utc)
         doc["updated_at"] = doc["created_at"]
         return await self.insert_one(cafe_id, doc)

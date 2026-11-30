@@ -4,6 +4,8 @@ import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Banknote,
+  History,
+  Star,
   CheckCircle2,
   Clock,
   CreditCard,
@@ -24,7 +26,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { posQuoteRequest, useCombosAvailable, useCreateStaffOrder, useFullMenu, useTables } from '../api/hooks';
+import { posQuoteRequest, useCombosAvailable, useCreateStaffOrder, useFlags, useFullMenu, useTables } from '../api/hooks';
+import { buildIndex, parseQuery, readRecent, rememberRecent, searchItems } from '../lib/posSearch';
 import { PrintBillButton } from '../components/PrintBillButton';
 import { errorMessage } from '../api/client';
 import { orderNo, orderPlace } from '../lib/order-flow';
@@ -101,6 +104,13 @@ export function NewOrderView() {
   const { data: tables } = useTables();
   const create = useCreateStaffOrder();
   const searchRef = React.useRef(null);
+  const { data: flags } = useFlags();
+  // Fast billing (codes, initials, 3* quantities, F1-F4): on unless switched off for this restaurant.
+  const fast = flags?.['pos.fast_billing'] !== false;
+  const [active, setActive] = React.useState(0); // highlighted search result: arrow keys move it, Enter adds it
+  const [settleWith, setSettleWith] = React.useState(0); // F1-F4 pressed: place the order once its price is ready
+  const [recentIds, setRecentIds] = React.useState(readRecent);
+  const pendingQty = React.useRef(1); // "3*" typed before a dish that opens the size / add-on picker
 
   const [search, setSearch] = React.useState('');
   const [category, setCategory] = React.useState('all');
@@ -134,12 +144,20 @@ export function NewOrderView() {
   );
   const menuById = React.useMemo(() => new Map((menu?.items ?? []).map((i) => [i.id, i])), [menu]);
   const categories = React.useMemo(() => menuCategories(menu).filter((c) => c.is_active !== false && items.some((i) => i.category === c.name)), [menu, items]);
+  const searchIndex = React.useMemo(() => buildIndex(items), [items]);
+  const { quantity: typedQty, query: typedQuery } = parseQuery(search);
   const shown = React.useMemo(() => {
+    const inCategory = (i) => category === 'all' || i.category === category;
+    if (fast) return typedQuery ? searchItems(searchIndex, typedQuery, 200).filter(inCategory) : items.filter(inCategory);
     const q = search.trim().toLowerCase();
-    return items.filter(
-      (i) => (category === 'all' || i.category === category) && (!q || i.name.toLowerCase().includes(q) || (i.category || '').toLowerCase().includes(q))
-    );
-  }, [items, category, search]);
+    return items.filter((i) => inCategory(i) && (!q || i.name.toLowerCase().includes(q) || (i.category || '').toLowerCase().includes(q)));
+  }, [items, searchIndex, category, search, typedQuery, fast]);
+  React.useEffect(() => setActive(0), [search, category]);
+  const favourites = React.useMemo(() => items.filter((i) => i.pos_favourite).slice(0, 12), [items]);
+  const recent = React.useMemo(() => {
+    const live = new Set(items.map((i) => i.id));
+    return recentIds.filter((id) => live.has(id)).map((id) => menuById.get(id)).slice(0, 8);
+  }, [recentIds, items, menuById]);
   const categoryCounts = React.useMemo(() => {
     const counts = { all: items.length };
     items.forEach((item) => {
@@ -173,7 +191,7 @@ export function NewOrderView() {
   const activeTables = (tables ?? []).filter((t) => t.is_active !== false);
 
   // ------------------------------------------------------------------ ticket editing
-  const addLine = (item, { variant = null, addOns = [], comboPicks = [], lineNote = '' } = {}) => {
+  const addLine = (item, { variant = null, addOns = [], comboPicks = [], lineNote = '' } = {}, qty = 1) => {
     const line = {
       itemId: item.id,
       name: item.name,
@@ -183,21 +201,48 @@ export function NewOrderView() {
       addOns,
       comboPicks,
       note: lineNote,
-      quantity: 1,
+      quantity: Math.min(50, qty),
     };
     setLines((ls) => {
       const key = lineKey(line);
       const at = ls.findIndex((l) => lineKey(l) === key);
-      if (at >= 0) return ls.map((l, i) => (i === at ? { ...l, quantity: Math.min(50, l.quantity + 1) } : l));
+      if (at >= 0) return ls.map((l, i) => (i === at ? { ...l, quantity: Math.min(50, l.quantity + qty) } : l));
       return [...ls, line];
     });
+    setRecentIds(rememberRecent(item.id));
   };
 
-  const tapDish = (item) => {
-    if (item.is_available === false || isSoldOutByStock(item) || blockedSections.has(item.category)) return;
+  const tapDish = (item, qty = 1) => {
+    if (item.is_available === false || isSoldOutByStock(item) || blockedSections.has(item.category)) {
+      toast(`${item.name}: ${blockedSections.get(item.category) || 'sold out'}`, 'danger', 2500);
+      return;
+    }
     const needsChoice = item.is_combo && comboGroups(item, menuById).some((g) => g.options.length > 1);
-    if ((item.variants?.length ?? 0) > 0 || (item.add_ons?.length ?? 0) > 0 || needsChoice) setPicking(item);
-    else addLine(item);
+    if ((item.variants?.length ?? 0) > 0 || (item.add_ons?.length ?? 0) > 0 || needsChoice) {
+      pendingQty.current = qty;
+      setPicking(item);
+    } else addLine(item, {}, qty);
+  };
+
+  // Search box keys (fast billing): arrows pick a result, Enter adds it (with a typed "3*" quantity), Esc clears.
+  const onSearchKey = (e) => {
+    if (!fast) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActive((a) => Math.min(a + 1, Math.max(0, shown.length - 1)));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((a) => Math.max(a - 1, 0));
+    } else if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && typedQuery) {
+      e.preventDefault();
+      const item = shown[active];
+      if (item) {
+        tapDish(item, typedQty);
+        setSearch('');
+      }
+    } else if (e.key === 'Escape') {
+      setSearch('');
+    }
   };
 
   const setQty = (index, qty) =>
@@ -307,16 +352,35 @@ export function NewOrderView() {
     );
   };
 
-  // Keyboard: "/" searches the menu, Ctrl/⌘+Enter places the order.
+  // F1-F4 pressed: the order goes out as soon as the server has priced it (usually a fraction of a second).
+  React.useEffect(() => {
+    if (!settleWith) return;
+    if (create.isPending) return;
+    if (problem && (!quoting || !lines.length)) {
+      toast(problem, 'danger', 2500);
+      setSettleWith(0);
+    } else if (fresh && !problem) {
+      setSettleWith(0);
+      submit();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settleWith, fresh, problem, quoting, create.isPending]);
+
+  // Keyboard: "/" searches the menu, Ctrl/⌘+Enter places the order; fast billing adds F1-F4 to pay and place at once.
   React.useEffect(() => {
     const onKey = (e) => {
       const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      const quickPay = { F1: 'cash', F2: 'manual_upi', F3: 'card', F4: '' };
       if (e.key === '/' && !typing) {
         e.preventDefault();
         searchRef.current?.focus();
       } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         submit();
+      } else if (fast && !placed && e.key in quickPay) {
+        e.preventDefault();
+        setPayMethod(quickPay[e.key]);
+        setSettleWith(Date.now());
       }
     };
     window.addEventListener('keydown', onKey);
@@ -329,10 +393,17 @@ export function NewOrderView() {
         title="New order"
         description="Parcel, walk-in, phone or a table order taken by staff. It goes straight to the kitchen."
         actions={
-          <span className="hidden items-center gap-1.5 text-xs text-text-subtle xl:flex">
-            <Kbd>/</Kbd> search <Kbd className="ml-2">Ctrl</Kbd>
-            <Kbd>Enter</Kbd> place order
-          </span>
+          fast ? (
+            <span className="hidden flex-wrap items-center gap-1.5 text-xs text-text-subtle xl:flex">
+              <Kbd>/</Kbd> search <Kbd className="ml-2">↑↓</Kbd> <Kbd>Enter</Kbd> add <Kbd className="ml-2">3*</Kbd> quantity
+              <Kbd className="ml-2">F1</Kbd> Cash <Kbd>F2</Kbd> UPI <Kbd>F3</Kbd> Card <Kbd>F4</Kbd> Pay later
+            </span>
+          ) : (
+            <span className="hidden items-center gap-1.5 text-xs text-text-subtle xl:flex">
+              <Kbd>/</Kbd> search <Kbd className="ml-2">Ctrl</Kbd>
+              <Kbd>Enter</Kbd> place order
+            </span>
+          )
         }
       />
 
@@ -348,7 +419,8 @@ export function NewOrderView() {
                   ref={searchRef}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search dishes…"
+                  onKeyDown={onSearchKey}
+                  placeholder={fast ? 'Code, name or initials: 12, pt, pnr tk, 3*pt…' : 'Search dishes…'}
                   className="h-10 pl-9 pr-8"
                   aria-label="Search dishes"
                   autoFocus
@@ -407,6 +479,13 @@ export function NewOrderView() {
             </div>
           </div>
 
+          {fast && !typedQuery && (favourites.length > 0 || recent.length > 0) && (
+            <div className="mb-3 space-y-1.5">
+              <QuickRow icon={Star} label="Favourites" items={favourites} onPick={tapDish} />
+              <QuickRow icon={History} label="Recent" items={recent} onPick={tapDish} />
+            </div>
+          )}
+
           {menuLoading ? (
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
               {Array.from({ length: 9 }).map((_, i) => (
@@ -417,7 +496,7 @@ export function NewOrderView() {
             <EmptyState icon={<Search />} title={items.length ? 'No dishes match' : 'Your menu is empty'} description={items.length ? 'Try another word or section.' : 'Add dishes in Menu first.'} />
           ) : viewMode === 'grid' ? (
             <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-2 sm:gap-2.5">
-              {shown.map((item) => {
+              {shown.map((item, idx) => {
                 const blockedWhy = blockedSections.get(item.category);
                 const soldOut =
                   item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy) || (item.is_combo && item.combo_info?.problems?.length > 0);
@@ -432,7 +511,8 @@ export function NewOrderView() {
                     className={cn(
                       'group relative flex items-center gap-2 rounded-xl border bg-surface p-1.5 sm:p-2 text-left shadow-apple transition-all active:scale-[0.98]',
                       qty ? 'border-accent/60 ring-2 ring-accent/15' : 'border-border/70 hover:border-border-strong',
-                      soldOut && 'cursor-not-allowed opacity-50'
+                      soldOut && 'cursor-not-allowed opacity-50',
+                      fast && typedQuery && idx === active && 'ring-2 ring-accent'
                     )}
                   >
                     <span className="relative h-11 w-11 sm:h-12 sm:w-12 shrink-0 overflow-hidden rounded-lg bg-surface-alt flex items-center justify-center text-text-subtle">
@@ -447,6 +527,7 @@ export function NewOrderView() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="line-clamp-2 text-xs sm:text-[13px] font-semibold leading-tight text-text break-words">
+                        {fast && item.short_code && <ShortCode code={item.short_code} />}
                         {item.name}
                       </span>
                       <span className="mt-1 flex items-center justify-between gap-1 text-[11px] sm:text-xs tabular-nums text-text-muted">
@@ -471,7 +552,7 @@ export function NewOrderView() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-3 gap-2">
-              {shown.map((item) => {
+              {shown.map((item, idx) => {
                 const blockedWhy = blockedSections.get(item.category);
                 const soldOut =
                   item.is_available === false || isSoldOutByStock(item) || Boolean(blockedWhy) || (item.is_combo && item.combo_info?.problems?.length > 0);
@@ -486,11 +567,13 @@ export function NewOrderView() {
                     className={cn(
                       'group relative flex items-center justify-between gap-2 rounded-lg border bg-surface px-2.5 py-2 text-left shadow-apple transition-all active:scale-[0.98]',
                       qty ? 'border-accent/60 bg-accent/5 ring-1 ring-accent/20' : 'border-border/70 hover:border-border-strong',
-                      soldOut && 'cursor-not-allowed opacity-50'
+                      soldOut && 'cursor-not-allowed opacity-50',
+                      fast && typedQuery && idx === active && 'ring-2 ring-accent'
                     )}
                   >
                     <span className="flex min-w-0 items-center gap-1.5 flex-1">
                       <FoodTypeMark type={foodTypeOf(item)} className="shrink-0" />
+                      {fast && item.short_code && <ShortCode code={item.short_code} />}
                       <span className="truncate text-xs font-semibold text-text">{item.name}</span>
                       {!soldOut && isLowStock(item) && (
                         <span className="shrink-0 text-[10px] font-medium text-tone-amber-fg">({stockLeft(item)} left)</span>
@@ -640,7 +723,36 @@ export function NewOrderView() {
         </Card>
       </div>
 
-      <OptionsPicker item={picking} menuById={menuById} onClose={() => setPicking(null)} onAdd={(opts) => { addLine(picking, opts); setPicking(null); }} />
+      <OptionsPicker item={picking} menuById={menuById} onClose={() => { pendingQty.current = 1; setPicking(null); }} onAdd={(opts) => { addLine(picking, opts, pendingQty.current); pendingQty.current = 1; setPicking(null); }} />
+    </div>
+  );
+}
+
+function ShortCode({ code }) {
+  return (
+    <span className="mr-1 inline-flex shrink-0 rounded bg-surface-alt px-1 font-mono text-[10px] font-bold leading-4 text-text-muted">{code}</span>
+  );
+}
+
+/** One strip of quick picks (favourites or recent dishes): tap to add. */
+function QuickRow({ icon: Icon, label, items, onPick }) {
+  if (!items.length) return null;
+  return (
+    <div className="no-scrollbar -mx-1 flex items-center gap-1.5 overflow-x-auto px-1">
+      <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-text-subtle">
+        <Icon className="size-3.5" /> {label}
+      </span>
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => onPick(item)}
+          className="flex shrink-0 items-center rounded-full border border-border/70 bg-surface px-2.5 py-1 text-xs font-medium text-text hover:border-border-strong"
+        >
+          {item.short_code && <ShortCode code={item.short_code} />}
+          {item.name}
+        </button>
+      ))}
     </div>
   );
 }
@@ -813,6 +925,20 @@ function OptionsPicker({ item, menuById, onClose, onAdd }) {
 
 function Placed({ placed, onNew, onBoard, toast }) {
   const { order, change } = placed;
+  React.useEffect(() => {
+    const onKey = (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'p' || e.key === 'P') {
+        e.preventDefault();
+        document.getElementById('pos-print-bill')?.click();
+      } else if (e.key === 'n' || e.key === 'N') {
+        e.preventDefault();
+        onNew();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onNew]);
   const paid = order.payment_status === 'paid';
   return (
     <div className="flex flex-col items-center px-6 py-10 text-center">
@@ -839,7 +965,7 @@ function Placed({ placed, onNew, onBoard, toast }) {
           <Plus /> New order
         </Button>
         <div className="grid grid-cols-2 gap-2">
-          <PrintBillButton orderId={order.id} />
+          <PrintBillButton orderId={order.id} id="pos-print-bill" title="Print bill (P)" />
           <Button onClick={onBoard}>
             <Wallet /> Live orders
           </Button>

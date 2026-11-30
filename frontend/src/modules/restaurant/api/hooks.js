@@ -74,6 +74,11 @@ export function useCafe() {
   return useQuery({ queryKey: panelKeys.cafe, queryFn: () => panelFetch('/v1/cafes/me'), enabled: enabled(), refetchInterval: 60_000 });
 }
 
+/** Feature flags for this restaurant ({"pos.fast_billing": true, ...}); unknown or loading = default on the server. */
+export function useFlags() {
+  return useQuery({ queryKey: ['panel', 'flags'], queryFn: () => panelFetch('/v1/flags', { noMock: true }), enabled: enabled(), staleTime: 60_000 });
+}
+
 export function useBoard() {
   return useQuery({
     queryKey: panelKeys.board,
@@ -941,6 +946,14 @@ export function useSaveMenuItem() {
         : panelFetch('/v1/menu/items', { method: 'POST', body: v.data }),
     { invalidate: [panelKeys.menu] }
   );
+}
+
+/** Gives every dish without a counter short code the next free number (codes already set never change). */
+export function useAutoShortCodes() {
+  return usePanelMutation(() => panelFetch('/v1/menu/short-codes/auto', { method: 'POST' }), {
+    invalidate: [panelKeys.menu],
+    success: (res) => (res?.assigned ? `Gave ${res.assigned} dish${res.assigned === 1 ? '' : 'es'} a short code` : 'Every dish already has a short code'),
+  });
 }
 
 export function useDeleteMenuItem() {

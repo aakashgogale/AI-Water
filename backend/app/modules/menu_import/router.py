@@ -336,7 +336,7 @@ async def publish_menu_import(
             variants=variants,
             image_url=(doc.get("images") or {}).get(item["key"]) if item.get("use_image", True) else None,
             status="published",
-        ).model_dump(mode="json")
+        ).model_dump(mode="json", exclude={"short_code"})  # no counter code yet: leave the field out
         item_docs.append({**menu_item, "cafe_id": cafe_id, "import_id": str(doc["_id"]), "created_at": now, "updated_at": now})
 
     # Lock the draft so a double click cannot publish it twice.

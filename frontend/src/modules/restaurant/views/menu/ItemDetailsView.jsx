@@ -101,6 +101,8 @@ function formFrom(item, defaultCategory, preset, kitchen = 'both') {
     isRecommended: Boolean(item?.is_promoted),
     specialToday: Boolean(item?.special_today),
     specialNote: item?.special_note ?? '',
+    shortCode: item?.short_code ?? '',
+    posFavourite: Boolean(item?.pos_favourite),
     inStock: item ? item.is_available !== false : true,
     trackStock: Boolean(item?.track_stock),
     stock: item?.stock != null ? String(item.stock) : '',
@@ -238,6 +240,8 @@ export function ItemDetailsView() {
       is_promoted: form.isRecommended,
       special_today: form.specialToday,
       special_note: form.specialToday ? form.specialNote.trim() : '',
+      short_code: form.shortCode.trim().toUpperCase(),
+      pos_favourite: form.posFavourite,
       is_available: form.inStock,
       ...stockFields(form, item),
       status: form.live ? 'published' : 'draft',
@@ -546,6 +550,25 @@ export function ItemDetailsView() {
                   Add size
                 </Button>
               </div>
+            </FormSection>
+
+            <FormSection stacked title="Counter billing">
+              <TextField
+                label="Short code"
+                optional
+                value={form.shortCode}
+                maxLength={6}
+                onChange={(e) => set({ shortCode: e.target.value.replace(/[^0-9a-z]/gi, '').toUpperCase() })}
+                placeholder="e.g. 12 or PT"
+                hint="Type it on New order to add this dish in one go. Letters or digits, unique in your menu. Guests never see it."
+                className="max-w-[180px] font-mono"
+              />
+              <SwitchRow
+                title="Counter favourite"
+                description="Pinned in the Favourites strip on New order, for dishes you bill all day."
+                checked={form.posFavourite}
+                onChange={(v) => set({ posFavourite: v })}
+              />
             </FormSection>
 
             <FormSection stacked title="Availability">

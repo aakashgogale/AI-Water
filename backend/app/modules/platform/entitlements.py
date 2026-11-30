@@ -38,19 +38,20 @@ FEATURES: Dict[str, Dict[str, Any]] = {
     "whatsapp_daily_report": {"label": "Daily report on WhatsApp", "type": "bool"},
     "whatsapp_campaigns": {"label": "WhatsApp campaigns to guests", "type": "bool"},
     "campaign_messages_per_month": {"label": "Campaign messages per month", "type": "int"},
+    "pos_fast_billing": {"label": "Fast counter billing (short codes, quick search, quick settle)", "type": "bool"},
 }
 
 # Matches what each plan's card promises; platform admins change them on the Plans page.
 DEFAULTS: Dict[str, Dict[str, Any]] = {
     "free": {"max_tables": 8, "max_staff": 3, "ai_waiter": False, "ai_messages_per_month": 0, "ai_menu_tools": False,
              "storefront_design": False, "deals": False, "combos": True, "guest_crm": False, "advanced_analytics": False, "whatsapp_daily_report": False,
-             "whatsapp_campaigns": False, "campaign_messages_per_month": 0},
+             "whatsapp_campaigns": False, "campaign_messages_per_month": 0, "pos_fast_billing": True},
     "pro": {"max_tables": 25, "max_staff": 15, "ai_waiter": True, "ai_messages_per_month": 3000, "ai_menu_tools": True,
             "storefront_design": True, "deals": True, "combos": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
-            "whatsapp_campaigns": True, "campaign_messages_per_month": 1000},
+            "whatsapp_campaigns": True, "campaign_messages_per_month": 1000, "pos_fast_billing": True},
     "enterprise": {"max_tables": 100, "max_staff": 0, "ai_waiter": True, "ai_messages_per_month": 0, "ai_menu_tools": True,
                    "storefront_design": True, "deals": True, "combos": True, "guest_crm": True, "advanced_analytics": True, "whatsapp_daily_report": True,
-                   "whatsapp_campaigns": True, "campaign_messages_per_month": 0},
+                   "whatsapp_campaigns": True, "campaign_messages_per_month": 0, "pos_fast_billing": True},
 }
 _UNKNOWN_PLAN = DEFAULTS["free"]
 _TTL = 15.0

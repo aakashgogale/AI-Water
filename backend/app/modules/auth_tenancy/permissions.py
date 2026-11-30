@@ -57,7 +57,7 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         (_ANY, r"^/v1/(admin/)?menu/deals", {"deals"}),
         ("PATCH", r"^/v1/menu/items/[^/]+$", {"menu_edit", "menu_availability"}),  # which fields: see the endpoint
         (_ANY, r"^/v1/stock", {"menu_edit", "menu_availability"}),
-        ("POST", r"^/v1/menu/(items|categories|imports)", {"menu_edit"}),
+        ("POST", r"^/v1/menu/(items|categories|imports|short-codes)", {"menu_edit"}),
         ("PUT", r"^/v1/menu/imports", {"menu_edit"}),
         ("DELETE", r"^/v1/menu/imports", {"menu_edit"}),
         ("GET", r"^/v1/menu/imports", {"menu_edit"}),

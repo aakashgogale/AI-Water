@@ -80,7 +80,7 @@ def normalize_public_item(doc: Dict[str, Any]) -> Dict[str, Any]:
     if is_sold_out(item):
         item["is_available"] = False
     item["stock_left"] = stock_left(item) if is_low(item) else None
-    for private in ("track_stock", "stock", "stock_low_at", "stock_daily", "stock_reset_day"):
+    for private in ("track_stock", "stock", "stock_low_at", "stock_daily", "stock_reset_day", "short_code", "pos_favourite"):
         item.pop(private, None)
     return item
 

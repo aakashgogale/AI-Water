@@ -1,9 +1,25 @@
+import re
 from datetime import datetime
 from enum import Enum
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.modules.cafes.hours import TimeSlot
+
+
+SHORT_CODE_RE = re.compile(r"^[A-Z0-9]{1,6}$")
+
+
+def clean_short_code(value):
+    """A counter short code: 1-6 letters or digits, stored upper-case; blank means none."""
+    if value is None:
+        return None
+    code = str(value).strip().upper()
+    if not code:
+        return None
+    if not SHORT_CODE_RE.match(code):
+        raise ValueError("Short code: 1 to 6 letters or digits, e.g. 12 or PT")
+    return code
 
 
 class AllergenType(str, Enum):
@@ -111,6 +127,15 @@ class MenuItemBase(BaseModel):
     # Today's special: the IST day (YYYY-MM-DD) it is the special, set by the server, so it ends at midnight.
     special_on: Optional[str] = Field(default=None, max_length=10)
     special_note: str = Field(default="", max_length=60)  # e.g. "Chef's pick" or "Only till 4 pm"
+    # Counter billing (never shown to diners): a short code typed at the counter ("12", "PT"), unique per restaurant,
+    # and a pin to keep the dish in the counter's favourites strip.
+    short_code: Optional[str] = Field(default=None, max_length=6)
+    pos_favourite: bool = False
+
+    @field_validator("short_code", mode="before")
+    @classmethod
+    def clean_short_code(cls, v):
+        return clean_short_code(v)
 
 
 class MenuItemCreate(MenuItemBase):
@@ -146,6 +171,13 @@ class MenuItemUpdate(BaseModel):
     special_note: Optional[str] = Field(default=None, max_length=60)
     # True: sold out for the rest of today only; the dish is back on by itself tomorrow (IST).
     sold_out_today: Optional[bool] = None
+    short_code: Optional[str] = Field(default=None, max_length=6)  # "" clears it
+    pos_favourite: Optional[bool] = None
+
+    @field_validator("short_code", mode="before")
+    @classmethod
+    def clean_short_code(cls, v):
+        return "" if v == "" else clean_short_code(v)
 
 
 class MenuItemResponse(MenuItemBase):

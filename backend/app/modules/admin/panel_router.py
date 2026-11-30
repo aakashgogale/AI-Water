@@ -344,7 +344,7 @@ async def list_admin_menu(
     query = {"cafe_id": scope} if scope else {}
     if scope:
         await apply_daily_restock(db, scope)
-    items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=1000)
+    items = await db.menu_items.find(query).sort("created_at", -1).to_list(length=5000)
     categories = await db.menu_categories.find(query).sort("sort_order", 1).to_list(length=200)
     deals = await db.deals.find(query).sort("created_at", -1).to_list(length=200)
     from app.modules.menu import combos as combo_rules

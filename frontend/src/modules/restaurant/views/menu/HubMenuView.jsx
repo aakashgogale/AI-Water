@@ -2,11 +2,11 @@
 
 import * as React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Lightbulb, LayoutList, Package, Pencil, Plus, ScanText, Search, Sparkles, Star, UtensilsCrossed, X } from 'lucide-react';
+import { Hash, Lightbulb, LayoutList, Package, Pencil, Plus, ScanText, Search, Sparkles, Star, UtensilsCrossed, X } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../../api/client';
-import { useAccess, useCafe, useComboIdeas, useCombosAvailable, useFullMenu, useMenuImports, useSaveMenuItem } from '../../api/hooks';
+import { useAccess, useAutoShortCodes, useCafe, useComboIdeas, useCombosAvailable, useFlags, useFullMenu, useMenuImports, useSaveMenuItem } from '../../api/hooks';
 import {
   Badge,
   Button,
@@ -60,6 +60,8 @@ export function HubMenuView() {
   const [query, setQuery] = React.useState('');
   const [addingCategory, setAddingCategory] = React.useState(false);
   const combos = useCombosAvailable();
+  const autoCodes = useAutoShortCodes();
+  const { data: flags } = useFlags();
   const [ideasOpen, setIdeasOpen] = React.useState(false);
   const { data: importDrafts } = useMenuImports();
   const pendingImport = (importDrafts ?? [])[0];
@@ -106,6 +108,16 @@ export function HubMenuView() {
               <ScanText />
               Import from photo
             </ButtonLink>
+            {flags?.['pos.fast_billing'] !== false && (
+              <Button
+                onClick={() => autoCodes.mutate()}
+                loading={autoCodes.isPending}
+                title="Give every dish without one a short code for fast billing on New order (1, 2, 3 ...). Codes you set are kept."
+              >
+                <Hash />
+                Short codes
+              </Button>
+            )}
             {isOwner && (
               <Button onClick={() => setAddingCategory(true)}>
                 <Plus />

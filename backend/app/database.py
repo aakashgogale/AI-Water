@@ -75,6 +75,8 @@ INDEX_SPECS: List[IndexSpec] = [
     ("menu_items", [("cafe_id", 1), ("is_available", 1)], {}),
     ("menu_items", [("cafe_id", 1), ("category_id", 1), ("sort_order", 1)], {}),
     ("menu_items", [("status", 1), ("created_at", -1)], {}),
+    # Counter short codes: unique within a restaurant (two restaurants may both use "12").
+    ("menu_items", [("cafe_id", 1), ("short_code", 1)], {"unique": True, "partialFilterExpression": {"short_code": _STRING}}),
     ("menu_categories", [("cafe_id", 1), ("sort_order", 1)], {}),
     ("menu_imports", [("cafe_id", 1), ("status", 1), ("created_at", -1)], {}),
     ("deals", [("cafe_id", 1), ("is_active", 1)], {}),

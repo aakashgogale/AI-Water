@@ -2,6 +2,7 @@ import re
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 from app.modules.platform.entitlements import feature_enabled, gate
 from app.database import get_database
@@ -247,7 +248,11 @@ async def create_menu_item(
     doc["special_on"] = today_ist() if doc.pop("special_today", None) else None
     doc = await _combo_fields(db, current_user, doc)
     await _check_pure_veg(db, current_user.cafe_id, doc)
-    item_id = await menu_repo.create_item(current_user.cafe_id, doc)
+    await _check_code_free(db, current_user.cafe_id, doc.get("short_code"))
+    try:
+        item_id = await menu_repo.create_item(current_user.cafe_id, doc)
+    except DuplicateKeyError:
+        raise _code_taken(doc.get("short_code"))
     await CafeRepository(db).bump_cache_version(current_user.cafe_id)
 
     item_doc = await menu_repo.get_item(current_user.cafe_id, item_id)
@@ -295,12 +300,78 @@ async def update_menu_item(
             if current is not None and current.get("stock") is None:
                 upd_dict["stock"] = upd_dict.get("stock_daily") or 0
 
-    if not await menu_repo.update_item(current_user.cafe_id, item_id, upd_dict):
+    clear_code = "short_code" in upd_dict and not upd_dict["short_code"]
+    if clear_code:
+        upd_dict.pop("short_code")
+    elif upd_dict.get("short_code"):
+        await _check_code_free(db, current_user.cafe_id, upd_dict["short_code"], item_id)
+    try:
+        updated = await menu_repo.update_item(current_user.cafe_id, item_id, upd_dict)
+        if updated and clear_code:  # removed, not stored as empty (the unique index covers codes only)
+            await db.menu_items.update_one({"_id": ObjectId(item_id) if ObjectId.is_valid(item_id) else item_id,
+                                            "cafe_id": current_user.cafe_id}, {"$unset": {"short_code": ""}})
+    except DuplicateKeyError:
+        raise _code_taken(upd_dict.get("short_code"))
+    if not updated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Menu item not found")
 
     await CafeRepository(db).bump_cache_version(current_user.cafe_id)
     updated_doc = await menu_repo.get_item(current_user.cafe_id, item_id)
     return MenuItemResponse(**normalize_item(updated_doc))
+
+
+async def _check_code_free(db, cafe_id: str, code, item_id=None) -> None:
+    """409 when another dish of this restaurant already has `code` (the unique index also guards a same-moment race)."""
+    if not code:
+        return
+    query = {"cafe_id": cafe_id, "short_code": code}
+    if item_id:
+        query["_id"] = {"$ne": ObjectId(item_id) if ObjectId.is_valid(item_id) else item_id}
+    if await db.menu_items.find_one(query, {"_id": 1}):
+        raise _code_taken(code)
+
+
+def _code_taken(code) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT,
+                         detail=f"Short code {code} is already used by another dish. Pick another one.")
+
+
+@router.post("/menu/short-codes/auto")
+async def auto_assign_short_codes(
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF)),
+    db=Depends(get_database),
+):
+    """
+    Gives every dish without a counter short code the next free number (1, 2, 3 ...), section by section in menu
+    order. Codes already set are never changed, so running it again only fills dishes added since.
+    """
+    await gate(db, current_user, "pos_fast_billing")
+    cafe_id = current_user.cafe_id
+    sections = {c.get("name"): i for i, c in enumerate(
+        await db.menu_categories.find({"cafe_id": cafe_id}, {"name": 1}).sort("sort_order", 1).to_list(500))}
+    items = await db.menu_items.find({"cafe_id": cafe_id}, {"short_code": 1, "category": 1, "sort_order": 1, "name": 1}).to_list(10_000)
+    taken = {str(i["short_code"]) for i in items if i.get("short_code")}
+    missing = sorted((i for i in items if not i.get("short_code")),
+                     key=lambda i: (sections.get(i.get("category"), 10_000), i.get("sort_order") or 0, (i.get("name") or "").lower()))
+    assigned, number = 0, 0
+    for item in missing:
+        number += 1
+        while str(number) in taken:
+            number += 1
+        try:
+            res = await db.menu_items.update_one(
+                {"_id": item["_id"], "cafe_id": cafe_id, "$or": [{"short_code": None}, {"short_code": {"$exists": False}}]},
+                {"$set": {"short_code": str(number)}},
+            )
+        except DuplicateKeyError:  # someone typed this code meanwhile: skip it
+            taken.add(str(number))
+            continue
+        if res.modified_count:
+            taken.add(str(number))
+            assigned += 1
+    if assigned:
+        await CafeRepository(db).bump_cache_version(cafe_id)
+    return {"assigned": assigned, "dishes_with_codes": len(taken)}
 
 
 @router.post("/menu/categories", response_model=MenuCategoryResponse)
