@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from app.background import start as start_background, stop as stop_background
 from app.config import settings
 from app.database import close_mongodb_connection, connect_to_mongodb, get_database, init_db_indexes
 from app.logging import logger, request_id_ctx, setup_logging
@@ -16,26 +17,19 @@ from app.modules.admin_security.router import router as admin_security_router
 from app.modules.billing.router import router as billing_router
 from app.modules.money.router import router as money_router
 from app.modules.health.errors import init_sentry, record_exception
-from app.modules.health.monitor import register_task, run_monitor
 from app.modules.health.router import router as health_router
 from app.modules.restaurant_health.router import router as restaurant_health_router
 from app.modules.support.router import router as support_router
 from app.modules.announcements.router import router as announcements_router
-from app.modules.announcements.service import run_scheduler as run_announcement_scheduler
 from app.modules.privacy.router import router as privacy_router
-from app.modules.privacy.service import run_retention_daily
-from app.modules.billing.service import run_billing_sweeper
 from app.modules.ai_waiter.router import router as ai_waiter_router
 from app.modules.auth_tenancy.router import router as auth_router
 from app.modules.briefs.router import router as briefs_router
-from app.modules.briefs.scheduler import run_brief_scheduler
 from app.modules.campaigns.router import router as campaigns_router
-from app.modules.campaigns.service import run_campaign_dispatcher
 from app.modules.feedback.router import router as feedback_router
 from app.modules.dayclose.router import router as dayclose_router
 from app.modules.menu_health.router import router as menu_health_router
 from app.modules.pos.router import router as pos_router
-from app.modules.printing import service as printing_service
 from app.modules.printing.router import agent_router as print_agent_router, router as printing_router
 from app.modules.menu.stock_router import router as stock_router
 from app.modules.floor.router import public_router as guest_table_bill_router, router as floor_router
@@ -50,11 +44,8 @@ from app.modules.customers.router import router as customers_router
 from app.modules.menu.router import router as menu_router
 from app.modules.menu_import.router import router as menu_import_router
 from app.modules.orders.router import router as orders_router
-from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
-from app.modules.realtime.event_bus import EventBus
-from app.modules.realtime import outbox as order_outbox
-from app.modules.realtime.router import get_ws_hub, router as realtime_router
+from app.modules.realtime.router import router as realtime_router
 from app.modules.staff_calls.router import public_router as public_staff_calls_router
 from app.modules.staff_calls.router import router as staff_calls_router
 from app.modules.uploads.router import check_storage, router as uploads_router
@@ -73,29 +64,12 @@ async def lifespan(app: FastAPI):
     # Says in the log where uploads go, and names a wrong R2 bucket before the first upload fails.
     await asyncio.to_thread(check_storage)
 
-    background = [
-        asyncio.create_task(run_sweeper(db), name="unpaid-order-sweeper"),
-        asyncio.create_task(run_billing_sweeper(db), name="billing-sweeper"),
-        asyncio.create_task(get_ws_hub().tail_event_store(db), name="realtime-event-tail"),
-        asyncio.create_task(run_brief_scheduler(db), name="daily-summary-scheduler"),
-        asyncio.create_task(run_monitor(db), name="health-monitor"),
-        asyncio.create_task(run_announcement_scheduler(db), name="announcement-scheduler"),
-        asyncio.create_task(run_retention_daily(db), name="privacy-retention"),
-        asyncio.create_task(run_campaign_dispatcher(db), name="campaign-dispatcher"),
-        asyncio.create_task(printing_service.run_print_sweeper(db), name="kot-print-sweeper"),
-        # Publishes kitchen events left on orders by a request that stopped before publishing them.
-        asyncio.create_task(order_outbox.run_relay(db), name="order-outbox-relay"),
-    ]
-    # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
-    EventBus(db).subscribe(printing_service.on_domain_event)
-    for task in background:
-        register_task(task.get_name(), task)  # the health page alerts if one of these stops
+    # Sweepers, schedulers and the outbox relay hold leases, so each runs on one server however many are running.
+    background = start_background(db, singletons=settings.RUN_BACKGROUND == "all", realtime_tail=True)
     try:
         yield
     finally:
-        for task in background:
-            task.cancel()
-        await asyncio.gather(*background, return_exceptions=True)
+        await stop_background(background)
         logger.info("Shutting down HelloTable backend")
         await close_mongodb_connection()
 

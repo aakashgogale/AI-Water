@@ -99,3 +99,13 @@ async def test_an_event_saved_by_another_server_reaches_this_servers_sockets(rea
         tail.cancel()
         await asyncio.gather(tail, return_exceptions=True)
         EventBus._subscribers.remove(hub.handle_domain_event)
+
+
+@pytest.mark.asyncio
+async def test_twenty_servers_racing_for_a_lease_produce_exactly_one_holder(real_db):
+    from app.core import leases
+
+    results = await asyncio.gather(*(leases.acquire(real_db, "race", 30, holder=f"server-{i}") for i in range(20)))
+    assert sum(results) == 1
+    [row] = await leases.holders(real_db)
+    assert row["holder"] == f"server-{results.index(True)}"
