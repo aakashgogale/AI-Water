@@ -294,6 +294,19 @@ export const loyaltyApi = {
   },
 };
 
+// ------------------------------------------------------------------ reservations and waitlist (M9)
+// Public pages reached from a link (no table session). The booking and waitlist links carry their own token.
+export const reservationsApi = {
+  info: (slug) => request('/v1/public/reservations/info', { query: { cafe_slug: slug } }),
+  slots: (slug, date, party) => request('/v1/public/reservations/availability', { query: { cafe_slug: slug, date, party } }),
+  book: (body) => request('/v1/public/reservations', { method: 'POST', body }),
+  booking: (token) => request(`/v1/public/reservations/manage/${encodeURIComponent(token)}`),
+  cancel: (token) => request(`/v1/public/reservations/manage/${encodeURIComponent(token)}/cancel`, { method: 'POST' }),
+  joinWaitlist: (body) => request('/v1/public/waitlist', { method: 'POST', body }),
+  waitStatus: (token) => request(`/v1/public/waitlist/${encodeURIComponent(token)}`),
+  leaveWaitlist: (token) => request(`/v1/public/waitlist/${encodeURIComponent(token)}/cancel`, { method: 'POST' }),
+};
+
 export function assetUrl(path) {
   if (!path) return null;
   return path.startsWith('/uploads') ? `${env.NEXT_PUBLIC_API_BASE_URL}${path}` : path;

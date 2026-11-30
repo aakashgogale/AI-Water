@@ -238,6 +238,18 @@ INDEX_SPECS: List[IndexSpec] = [
     ("loyalty_ledger", [("cafe_id", 1), ("order_id", 1)], {}),
     ("loyalty_otps", [("cafe_id", 1), ("phone", 1)], {"unique": True}),
     ("loyalty_otps", [("expires_at", 1)], {"expireAfterSeconds": 0}),
+    # Reservations (M9): one booking per client reference; a table is held by one booking per 15-minute step.
+    ("reservations", [("cafe_id", 1), ("client_ref", 1)], {"unique": True}),
+    ("reservations", [("cafe_id", 1), ("code", 1)], {"unique": True}),
+    ("reservations", [("cafe_id", 1), ("start_at", 1)], {}),
+    ("reservations", [("cafe_id", 1), ("phone", 1), ("status", 1)], {}),
+    ("reservations", [("cafe_id", 1), ("status", 1), ("start_at", 1)], {}),
+    ("reservation_locks", [("cafe_id", 1), ("table", 1), ("at", 1)], {"unique": True}),
+    ("reservation_locks", [("cafe_id", 1), ("owner", 1)], {}),
+    ("reservation_locks", [("cafe_id", 1), ("at", 1)], {}),
+    ("reservation_locks", [("expires_at", 1)], {"expireAfterSeconds": 0}),
+    ("waitlist", [("cafe_id", 1), ("client_ref", 1)], {"unique": True}),
+    ("waitlist", [("cafe_id", 1), ("status", 1), ("joined_at", 1)], {}),
     # Purchasing (M5b): vendor names, receipts and payments once per client reference, the vendor ledger.
     ("vendors", [("cafe_id", 1), ("name_lower", 1)], {"unique": True}),
     ("purchase_orders", [("cafe_id", 1), ("status", 1), ("_id", -1)], {}),

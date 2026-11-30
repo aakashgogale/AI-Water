@@ -665,6 +665,38 @@ export function useLoyaltyWrite(success) {
   return usePanelMutation((v) => panelFetch(`/v1/loyalty${v.path}`, { method: v.method || 'POST', body: v.body }), { invalidate: [['panel', 'loyalty']], success });
 }
 
+// ------------------------------------------------------------------ reservations and waitlist (M9)
+export function useReservationSettings() {
+  return useQuery({ queryKey: ['panel', 'reservations', 'settings'], queryFn: () => panelFetch('/v1/reservations/settings', { noMock: true }), enabled: enabled(), retry: false });
+}
+export function useReservations(date) {
+  return useQuery({
+    queryKey: ['panel', 'reservations', 'day', date],
+    queryFn: () => panelFetch('/v1/reservations', { noMock: true, query: { date } }),
+    enabled: enabled() && Boolean(date),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+}
+export function useReservationSlots(date, party, on = true) {
+  return useQuery({
+    queryKey: ['panel', 'reservations', 'slots', date, party],
+    queryFn: () => panelFetch('/v1/reservations/availability', { noMock: true, query: { date, party } }),
+    enabled: enabled() && on && Boolean(date) && party > 0,
+    retry: false,
+  });
+}
+export function useWaitlist(on = true) {
+  return useQuery({ queryKey: ['panel', 'reservations', 'waitlist'], queryFn: () => panelFetch('/v1/reservations/waitlist', { noMock: true }), enabled: enabled() && on, refetchInterval: 20_000, retry: false });
+}
+/** Every reservations write: { path, method?, body? }. `success` may be a function of the result (to show warnings). */
+export function useReservationWrite(success) {
+  return usePanelMutation((v) => panelFetch(`/v1/reservations${v.path}`, { method: v.method || 'POST', body: v.body }), {
+    invalidate: [['panel', 'reservations']],
+    success,
+  });
+}
+
 export function posQuoteRequest(body) {
   return panelFetch('/v1/pos/quote', { method: 'POST', body });
 }

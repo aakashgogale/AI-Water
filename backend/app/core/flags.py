@@ -32,6 +32,10 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "default": True,
         "label": "Loyalty points and referrals (each restaurant also switches it on in its own settings)",
     },
+    "reservations.booking": {
+        "default": True,
+        "label": "Table reservations and waitlist (each restaurant also switches it on in its own settings)",
+    },
     "inventory.advanced": {
         "default": True,
         "label": "Advanced inventory: raw materials, multi-stage recipes, stock ledger with automatic deduction, food cost",

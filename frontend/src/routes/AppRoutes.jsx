@@ -6,6 +6,12 @@ import { adminRoutes } from '@/modules/admin/routes/adminRoutes';
 import { Spinner } from '@/shared/components/Spinner';
 
 const BillPage = React.lazy(() => import('@/modules/user/pages/BillPage'));
+// Reservations (M9): the booking link, the guest's booking, and the waitlist.
+const reservationPage = (name) => React.lazy(() => import('@/modules/user/pages/ReservationPages').then((m) => ({ default: m[name] })));
+const BookTablePage = reservationPage('BookTablePage');
+const BookingManagePage = reservationPage('BookingManagePage');
+const WaitlistJoinPage = reservationPage('WaitlistJoinPage');
+const WaitlistStatusPage = reservationPage('WaitlistStatusPage');
 
 function RouteLoader() {
   return (
@@ -31,6 +37,10 @@ export function AppRoutes() {
         {/* 3 Isolated Architectural Modules */}
         {/* The bill link a restaurant sends on WhatsApp: opens on any phone, no table session needed. */}
         <Route path="/bill/:orderId" element={<BillPage />} />
+        <Route path="/book/:slug" element={<BookTablePage />} />
+        <Route path="/booking/:token" element={<BookingManagePage />} />
+        <Route path="/waitlist/:slug" element={<WaitlistJoinPage />} />
+        <Route path="/waiting/:token" element={<WaitlistStatusPage />} />
 
         {userRoutes}
         {restaurantRoutes}

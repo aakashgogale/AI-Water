@@ -47,14 +47,14 @@
 | 3.5 | WhatsApp triggers: points earned, expiring, birthday, win-back (existing consent, quiet hours, caps) | 🟡 expiring reminder ✅; birthday / win-back need birthdays and segments |
 | 3.6 | Prepaid wallet top-ups through the restaurant's own gateway | ⏸ RBI prepaid-instrument question for the CA |
 
-## Section 4: Reservations and waitlist (M9)
+## Section 4: Reservations and waitlist (M9): branch `feature/m9-reservations`
 | # | Sub-section | Status |
 |---|---|---|
-| 4.1 | Bookings from a booking link / widget, staff phone entry, walk-ins | ⬜ |
-| 4.2 | Table / slot capacity rules, turn times, no-show tracking | ⬜ |
-| 4.3 | Confirmations and reminders on WhatsApp | ⬜ |
-| 4.4 | Waitlist with estimated wait and "your table is ready", seat → table | ⬜ |
-| 4.5 | Optional deposits; adapter interface for outside platforms (mocks) | ⬜ |
+| 4.1 | Bookings from a booking link / widget, staff phone entry, walk-ins | ✅ |
+| 4.2 | Table / slot capacity rules, turn times, no-show tracking | ✅ (tables held per 15-minute step: never double-booked) |
+| 4.3 | Confirmations and reminders on WhatsApp | ✅ |
+| 4.4 | Waitlist with estimated wait and "your table is ready", seat → table | ✅ (guests can also join from a link) |
+| 4.5 | Optional deposits; adapter interface for outside platforms (mocks) | 🟡 platform adapter + mock ✅; deposits ⏸ take money from guests: need your OK |
 
 ## Section 5: Front-of-house screens (M15)
 | # | Sub-section | Status |

@@ -25,6 +25,7 @@ import {
   Plus,
   ReceiptText,
   ConciergeBell,
+  CalendarClock,
   Crown,
   Warehouse,
   PanelLeftClose,
@@ -109,6 +110,7 @@ const NAV = [
       { href: '/restaurant/captain', label: 'Captain', icon: ConciergeBell, perm: 'captain' },
       { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber', perm: 'tables' },
       { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid, perm: 'tables' },
+      { href: '/restaurant/reservations', label: 'Reservations', icon: CalendarClock, perm: ['reservations', 'tables'], feature: 'reservations' },
       {
         label: 'Payments',
         icon: CreditCard,

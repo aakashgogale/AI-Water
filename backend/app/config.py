@@ -94,6 +94,11 @@ class Settings(BaseSettings):
     # ({{1}} restaurant, {{2}} points, {{3}} their value).
     WHATSAPP_OTP_TEMPLATE: str = "loyalty_otp"
     WHATSAPP_LOYALTY_TEMPLATE: str = "loyalty_points_expiring"
+    # Reservations (M9): booking confirmed and reminder ({{1}} restaurant, {{2}} date and time, {{3}} guests, {{4}} link),
+    # and the waitlist's "your table is ready" ({{1}} name, {{2}} restaurant).
+    WHATSAPP_BOOKING_TEMPLATE: str = "table_booking_confirmed"
+    WHATSAPP_BOOKING_REMINDER_TEMPLATE: str = "table_booking_reminder"
+    WHATSAPP_WAITLIST_TEMPLATE: str = "waitlist_table_ready"
 
     # Redis (Optional in local dev / fallback)
     REDIS_URL: Optional[str] = "redis://localhost:6379/0"
