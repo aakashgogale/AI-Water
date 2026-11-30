@@ -25,6 +25,7 @@ import {
   Plus,
   ReceiptText,
   ConciergeBell,
+  Warehouse,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -126,6 +127,7 @@ const NAV = [
         tabs: [
           { href: '/restaurant/menu', label: 'Dishes', title: 'Menu', perm: MENU_ANY },
           { href: '/restaurant/stock', label: 'Stock', title: 'Stock', icon: Boxes, perm: MENU_ANY },
+          { href: '/restaurant/inventory', label: 'Inventory', title: 'Inventory & recipes', icon: Warehouse, perm: 'inventory' },
           { href: '/restaurant/menu-health', label: 'Menu health', title: 'Menu health', icon: HeartPulse, perm: 'menu_edit' },
         ],
       },

@@ -25,6 +25,7 @@ STAFF_PERMISSIONS: List[Tuple[str, str, str]] = [
     ("reviews", "Guest reviews", "Read guest feedback and handle complaints."),
     ("printers", "Printers", "Set up and test KOT and bill printers."),
     ("pause_ordering", "Pause ordering", "Turn 'Accepting orders' off and on."),
+    ("inventory", "Inventory & recipes", "Raw materials, recipes, stock in, wastage and counts, food cost."),
     ("captain", "Captain (table-side orders)", "Take orders at the tables they are given, hold and fire courses, print and settle those tables' bills."),
 ]
 ALL_PERMISSIONS: List[str] = [key for key, _, _ in STAFF_PERMISSIONS]
@@ -52,6 +53,7 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         # Kitchen station screens; firing a held course is also for captains and the counter.
         ("POST", r"^/v1/kds/orders/[^/]+/fire$", {"orders", "captain", "new_order"}),
         (_ANY, r"^/v1/kds", {"orders"}),
+        (_ANY, r"^/v1/inventory", {"inventory"}),
         # Tables and guests' requests (captains see the floor and their tables' bills)
         ("GET", r"^/v1/floor", {"tables", "captain"}),
         (_ANY, r"^/v1/floor", {"tables"}),

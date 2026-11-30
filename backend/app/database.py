@@ -220,6 +220,15 @@ INDEX_SPECS: List[IndexSpec] = [
     ("dish_events", [("cafe_id", 1), ("item_id", 1), ("type", 1), ("visitor_id", 1), ("day", 1)], {"unique": True}),
     ("dish_events", [("cafe_id", 1), ("created_at", -1)], {}),
     ("dish_events", [("created_at", 1)], {"expireAfterSeconds": 60 * 60 * 24 * 400}),
+    # Advanced inventory (M5): one name per restaurant, one recipe per target, the stock ledger (one movement per key).
+    ("ingredients", [("cafe_id", 1), ("name_lower", 1)], {"unique": True}),
+    ("recipes", [("cafe_id", 1), ("target", 1)], {"unique": True}),
+    ("recipe_versions", [("cafe_id", 1), ("target", 1), ("version", -1)], {}),
+    ("stock_movements", [("cafe_id", 1), ("key", 1)], {"unique": True}),
+    ("stock_movements", [("cafe_id", 1), ("ingredient_id", 1), ("at", -1)], {}),
+    ("stock_movements", [("cafe_id", 1), ("ref.order_id", 1)], {}),
+    ("stock_movements", [("cafe_id", 1), ("kind", 1), ("at", -1)], {}),
+    ("orders", [("cafe_id", 1), ("updated_at", -1)], {}),
     # Daily summary deliveries: one per restaurant and day, claimed before sending.
     ("brief_deliveries", [("cafe_id", 1), ("date", 1)], {"unique": True}),
 ]

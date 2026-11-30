@@ -28,6 +28,10 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "default": True,
         "label": "Captain mode: captains take orders at their tables and hold / fire courses",
     },
+    "inventory.advanced": {
+        "default": True,
+        "label": "Advanced inventory: raw materials, multi-stage recipes, stock ledger with automatic deduction, food cost",
+    },
 }
 
 _TTL = 15.0

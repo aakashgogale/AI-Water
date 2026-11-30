@@ -119,6 +119,33 @@ export function useFireCourse() {
   );
 }
 
+// ------------------------------------------------------------------ Advanced inventory (M5)
+const INV = ['panel', 'inventory'];
+const invGet = (path, query) => panelFetch(`/v1/inventory${path}`, { noMock: true, query });
+
+export function useInventorySettings() {
+  return useQuery({ queryKey: [...INV, 'settings'], queryFn: () => invGet('/settings'), enabled: enabled(), retry: false });
+}
+export function useIngredients(on = true) {
+  return useQuery({ queryKey: [...INV, 'ingredients'], queryFn: () => invGet('/ingredients'), enabled: enabled() && on, retry: false });
+}
+export function useRecipes(on = true) {
+  return useQuery({ queryKey: [...INV, 'recipes'], queryFn: () => invGet('/recipes'), enabled: enabled() && on, retry: false });
+}
+export function useInventoryReport(name, query, on = true) {
+  return useQuery({ queryKey: [...INV, 'report', name, query], queryFn: () => invGet(`/reports/${name}`, query), enabled: enabled() && on, retry: false });
+}
+export function useStockMovements(on = true) {
+  return useQuery({ queryKey: [...INV, 'movements'], queryFn: () => invGet('/movements', { limit: 100 }), enabled: enabled() && on, retry: false });
+}
+/** Every inventory write: settings, ingredients, recipes, stock in/out, rebuild. `v` = {path, method, body}. */
+export function useInventoryWrite(success) {
+  return usePanelMutation((v) => panelFetch(`/v1/inventory${v.path}`, { method: v.method || 'POST', body: v.body, query: v.query }), {
+    invalidate: [INV],
+    success,
+  });
+}
+
 export function useBoard() {
   return useQuery({
     queryKey: panelKeys.board,

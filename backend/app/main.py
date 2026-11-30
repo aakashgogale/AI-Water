@@ -52,6 +52,8 @@ from app.modules.menu_import.router import router as menu_import_router
 from app.modules.orders.router import router as orders_router
 from app.modules.flags.router import router as flags_router
 from app.modules.kds.router import router as kds_router
+from app.modules.inventory.router import router as inventory_router
+from app.modules.inventory import service as inventory_service
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.event_bus import EventBus
@@ -84,9 +86,13 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_retention_daily(db), name="privacy-retention"),
         asyncio.create_task(run_campaign_dispatcher(db), name="campaign-dispatcher"),
         asyncio.create_task(printing_service.run_print_sweeper(db), name="kot-print-sweeper"),
+        # Advanced inventory: brings orders' stock deductions up to date if an event was missed.
+        asyncio.create_task(inventory_service.run_sweeper(db), name="inventory-sweeper"),
     ]
     # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
     EventBus(db).subscribe(printing_service.on_domain_event)
+    # Advanced inventory: an order change updates its stock deduction (idempotent; the sweeper is the safety net).
+    EventBus(db).subscribe(inventory_service.on_domain_event)
     for task in background:
         register_task(task.get_name(), task)  # the health page alerts if one of these stops
     try:
@@ -182,6 +188,7 @@ app.include_router(money_router)
 app.include_router(health_router)
 app.include_router(flags_router)
 app.include_router(kds_router)
+app.include_router(inventory_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

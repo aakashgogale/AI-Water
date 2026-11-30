@@ -1,0 +1,390 @@
+'use client';
+
+import * as React from 'react';
+import { AlertTriangle, ArrowDownToLine, Boxes, ClipboardCheck, Plus, Trash2 } from 'lucide-react';
+import { formatCurrency } from '@/shared/lib/formatCurrency';
+import { usePanelAuth } from '../api/client';
+import {
+  useFullMenu,
+  useIngredients,
+  useInventoryReport,
+  useInventorySettings,
+  useInventoryWrite,
+  useRecipes,
+  useStockMovements,
+} from '../api/hooks';
+import {
+  Badge,
+  Button,
+  Callout,
+  Card,
+  CardHeader,
+  Drawer,
+  EmptyState,
+  PageHeader,
+  Segmented,
+  Select,
+  Skeleton,
+  StatTile,
+  Table,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  TextField,
+} from '../components/ui';
+
+/**
+ * Advanced inventory (M5): raw materials and semi-finished preps, recipes per dish / size / add-on, stock in,
+ * wastage and counts, the stock ledger, and food cost. Simple mode (portions per dish) stays on the Stock page.
+ */
+
+const UNITS = { g: ['g', 'kg'], ml: ['ml', 'l'], pcs: ['pcs', 'dozen'] };
+const BASE_LABEL = { g: 'weight (g / kg)', ml: 'volume (ml / L)', pcs: 'count (pieces)' };
+const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bought', wastage: 'Wasted', count: 'Count fix', adjustment: 'Adjusted' };
+const TABS = [
+  { value: 'ingredients', label: 'Ingredients' },
+  { value: 'recipes', label: 'Recipes' },
+  { value: 'ledger', label: 'Ledger' },
+  { value: 'reports', label: 'Reports' },
+];
+const pct = (bp) => (bp == null ? '—' : `${(bp / 100).toFixed(1)}%`);
+// avg_cost_mp is millipaise per base unit: show it per kg / L / piece.
+const unitCost = (ing) => {
+  const per = ing.base === 'pcs' ? 1 : 1000;
+  return ing.avg_cost_mp ? `${formatCurrency(Math.round((ing.avg_cost_mp * per) / 1000))} / ${ing.base === 'g' ? 'kg' : ing.base === 'ml' ? 'L' : 'pc'}` : '—';
+};
+const newRef = () => (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`);
+
+export function InventoryView() {
+  const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
+  const settings = useInventorySettings();
+  const write = useInventoryWrite();
+  const [tab, setTab] = React.useState('ingredients');
+  const advanced = settings.data?.mode === 'advanced';
+  const blocked = settings.isError;
+
+  if (settings.isLoading) return <Skeleton className="h-64 rounded-card" />;
+  if (blocked) {
+    return (
+      <div>
+        <PageHeader title="Inventory" description="Raw materials, recipes and food cost." />
+        <EmptyState icon={<Boxes />} title="Advanced inventory is not on your plan" description="Upgrade to track raw materials and recipes. Portions per dish stay on the Stock page." />
+      </div>
+    );
+  }
+  return (
+    <div>
+      <PageHeader
+        title="Inventory"
+        description="Raw materials and recipes: every order takes what its dishes use, automatically. Portions per dish stay on the Stock page."
+        actions={isOwner && (
+          <Button onClick={() => write.mutate({ path: '/settings', method: 'PUT', body: { mode: advanced ? 'simple' : 'advanced' } })} loading={write.isPending}>
+            {advanced ? 'Switch back to Simple' : 'Switch to Advanced'}
+          </Button>
+        )}
+      />
+      {!advanced ? (
+        <Callout tone="blue" title="You are on Simple inventory">
+          Simple: count portions per dish (Stock page). Advanced adds raw materials (milk, flour, paneer…), recipes for every dish, size and
+          add-on, automatic deduction on every order, purchases, wastage, counts and food cost. Switching keeps all your data.
+        </Callout>
+      ) : (
+        <>
+          <Segmented className="mb-4" value={tab} onChange={setTab} options={TABS} label="Inventory section" />
+          {tab === 'ingredients' && <Ingredients />}
+          {tab === 'recipes' && <Recipes />}
+          {tab === 'ledger' && <Ledger />}
+          {tab === 'reports' && <Reports />}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ ingredients
+
+function Ingredients() {
+  const { data, isLoading } = useIngredients();
+  const [adding, setAdding] = React.useState(false);
+  const [acting, setActing] = React.useState(null); // {ingredient, action: purchase|wastage|count}
+  const rows = data ?? [];
+  return (
+    <Card>
+      <CardHeader
+        title="Ingredients"
+        description="Raw materials and preps (gravy, dough…). Stock goes down by itself as orders come in."
+        actions={<Button variant="primary" onClick={() => setAdding(true)}><Plus /> Add ingredient</Button>}
+      />
+      {isLoading ? <Skeleton className="m-5 h-40" /> : rows.length === 0 ? (
+        <EmptyState icon={<Boxes />} title="No ingredients yet" description="Add milk, flour, paneer… then give your dishes recipes." />
+      ) : (
+        <Table>
+          <THead><TR><TH>Ingredient</TH><TH>In stock</TH><TH>Average cost</TH><TH /></TR></THead>
+          <TBody>
+            {rows.map((ing) => (
+              <TR key={ing.id}>
+                <TD>
+                  <span className="font-semibold text-text">{ing.name}</span>
+                  {ing.kind === 'prep' && <Badge className="ml-2">Prep</Badge>}
+                  {ing.category && <span className="block text-xs text-text-muted">{ing.category}</span>}
+                </TD>
+                <TD className="tabular-nums">
+                  {ing.on_hand_text}
+                  {ing.low && <Badge tone="red" className="ml-2"><AlertTriangle className="size-3" /> Low</Badge>}
+                </TD>
+                <TD className="tabular-nums text-text-muted">{unitCost(ing)}</TD>
+                <TD className="whitespace-nowrap text-right">
+                  {ing.kind === 'raw' && <Button size="sm" onClick={() => setActing({ ingredient: ing, action: 'purchase' })}><ArrowDownToLine /> Stock in</Button>}
+                  <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'wastage' })}><Trash2 /> Waste</Button>
+                  <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'count' })}><ClipboardCheck /> Count</Button>
+                </TD>
+              </TR>
+            ))}
+          </TBody>
+        </Table>
+      )}
+      <AddIngredient open={adding} onClose={() => setAdding(false)} />
+      <StockAction acting={acting} onClose={() => setActing(null)} />
+    </Card>
+  );
+}
+
+function AddIngredient({ open, onClose }) {
+  const write = useInventoryWrite('Ingredient added');
+  const [form, setForm] = React.useState({ name: '', kind: 'raw', base: 'g', category: '', min_level: '', par_level: '', level_unit: 'kg' });
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const save = () => write.mutate({ path: '/ingredients', body: { ...form, min_level: form.min_level || undefined, par_level: form.par_level || undefined } }, {
+    onSuccess: () => { setForm((f) => ({ ...f, name: '', category: '', min_level: '', par_level: '' })); onClose(); },
+  });
+  return (
+    <Drawer open={open} onOpenChange={(o) => !o && onClose()} title="Add ingredient" footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={write.isPending} disabled={!form.name.trim()} onClick={save}>Add</Button></>}>
+      <div className="grid gap-4">
+        <TextField label="Name" value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Milk, Paneer, Tomato gravy" />
+        <Select label="Type" value={form.kind} onChange={(e) => set({ kind: e.target.value })}>
+          <option value="raw">Raw material (bought)</option>
+          <option value="prep">Prep (made in the kitchen from other ingredients)</option>
+        </Select>
+        <Select label="Measured by" value={form.base} onChange={(e) => set({ base: e.target.value, level_unit: UNITS[e.target.value][1] })}>
+          {Object.entries(BASE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </Select>
+        <TextField label="Category" optional value={form.category} onChange={(e) => set({ category: e.target.value })} placeholder="Dairy, Vegetables…" />
+        <div className="grid grid-cols-3 gap-2">
+          <TextField label="Alert below" optional value={form.min_level} onChange={(e) => set({ min_level: e.target.value })} placeholder="2" />
+          <TextField label="Refill to" optional value={form.par_level} onChange={(e) => set({ par_level: e.target.value })} placeholder="10" />
+          <Select label="Unit" value={form.level_unit} onChange={(e) => set({ level_unit: e.target.value })}>
+            {UNITS[form.base].map((u) => <option key={u} value={u}>{u}</option>)}
+          </Select>
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
+const ACTION_COPY = {
+  purchase: { title: 'Stock in', button: 'Add to stock', hint: 'What you bought and what it cost: the average cost updates on its own.' },
+  wastage: { title: 'Record wastage', button: 'Record', hint: 'Spoiled, spilt, expired: taken out of stock with the reason.' },
+  count: { title: 'Count stock', button: 'Save count', hint: 'What is physically there now. The difference is recorded as a count fix.' },
+};
+
+function StockAction({ acting, onClose }) {
+  const write = useInventoryWrite();
+  const ing = acting?.ingredient;
+  const copy = ACTION_COPY[acting?.action] || ACTION_COPY.count;
+  const [form, setForm] = React.useState({ quantity: '', unit: '', rupees: '', reason: '' });
+  const [ref, setRef] = React.useState(newRef);
+  const [result, setResult] = React.useState(null);
+  React.useEffect(() => {
+    if (ing) {
+      setForm({ quantity: '', unit: UNITS[ing.base][1], rupees: '', reason: '' });
+      setRef(newRef());
+      setResult(null);
+    }
+  }, [ing, acting?.action]);
+  if (!ing) return null;
+  const body = { quantity: form.quantity, unit: form.unit, client_ref: ref };
+  if (acting.action === 'purchase') body.total_paise = Math.round(Number(form.rupees || 0) * 100);
+  if (acting.action === 'wastage') body.reason = form.reason;
+  const save = () => write.mutate({ path: `/ingredients/${ing.id}/${acting.action}`, body }, {
+    onSuccess: (res) => (acting.action === 'count' ? setResult(res) : onClose()),
+  });
+  return (
+    <Drawer open={Boolean(ing)} onOpenChange={(o) => !o && onClose()} title={`${copy.title}: ${ing.name}`} description={copy.hint}
+      footer={<><Button onClick={onClose}>{result ? 'Done' : 'Cancel'}</Button>{!result && <Button variant="primary" loading={write.isPending} disabled={!form.quantity} onClick={save}>{copy.button}</Button>}</>}>
+      <div className="grid gap-4">
+        <p className="text-sm text-text-muted">In stock now: <span className="font-semibold text-text">{ing.on_hand_text}</span></p>
+        <div className="grid grid-cols-[1fr_120px] gap-2">
+          <TextField label="Quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} inputMode="decimal" placeholder="e.g. 2.5" />
+          <Select label="Unit" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}>
+            {UNITS[ing.base].map((u) => <option key={u} value={u}>{u}</option>)}
+            {ing.pack_milli && <option value="pack">pack</option>}
+          </Select>
+        </div>
+        {acting.action === 'purchase' && <TextField label="Total paid (₹)" value={form.rupees} onChange={(e) => setForm({ ...form, rupees: e.target.value })} inputMode="decimal" placeholder="e.g. 600" />}
+        {acting.action === 'wastage' && <TextField label="Reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Spoiled, spilt, expired…" />}
+        {result && (
+          <Callout tone={result.variance_milli === 0 ? 'green' : 'amber'} title="Count saved">
+            Difference: {result.variance_text} ({formatCurrency(result.variance_paise)}). Stock is now {result.ingredient.on_hand_text}.
+          </Callout>
+        )}
+      </div>
+    </Drawer>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ recipes
+
+function Recipes() {
+  const { data: menu } = useFullMenu();
+  const { data: ingredients } = useIngredients();
+  const { data: recipes } = useRecipes();
+  const { data: costs } = useInventoryReport('dish-costs', undefined);
+  const [editing, setEditing] = React.useState(null); // {target, title, prep}
+  const byTarget = new Map((recipes ?? []).map((r) => [r.target, r]));
+  const costOf = new Map((costs ?? []).map((c) => [`${c.item_id}:${c.variant_id || ''}`, c]));
+  const targets = [];
+  (ingredients ?? []).filter((i) => i.kind === 'prep').forEach((p) => targets.push({ target: `prep:${p.id}`, title: p.name, sub: 'Prep', prep: p }));
+  (menu?.items ?? []).filter((i) => (i.status ?? 'published') !== 'archived').forEach((item) => {
+    targets.push({ target: `item:${item.id}`, title: item.name, sub: item.category, cost: costOf.get(`${item.id}:`) });
+    (item.variants ?? []).forEach((v) => targets.push({ target: `variant:${item.id}:${v.id}`, title: `${item.name} (${v.name})`, sub: 'Size', cost: costOf.get(`${item.id}:${v.id}`) }));
+    (item.add_ons ?? []).forEach((a) => targets.push({ target: `addon:${item.id}:${a.id}`, title: `${item.name} + ${a.name}`, sub: 'Add-on' }));
+  });
+  return (
+    <Card>
+      <CardHeader title="Recipes" description="What one portion uses. A size replaces the dish's recipe; an add-on is added on top. Preps are made in batches." />
+      <Table>
+        <THead><TR><TH>Dish / prep</TH><TH>Recipe</TH><TH>Cost</TH><TH>Food cost</TH><TH /></TR></THead>
+        <TBody>
+          {targets.map((t) => {
+            const r = byTarget.get(t.target);
+            return (
+              <TR key={t.target}>
+                <TD><span className="font-semibold text-text">{t.title}</span><span className="block text-xs text-text-muted">{t.sub}</span></TD>
+                <TD className="text-xs text-text-muted">{r ? `${r.lines.length} ingredient${r.lines.length === 1 ? '' : 's'}` : 'No recipe'}</TD>
+                <TD className="tabular-nums">{t.cost ? formatCurrency(t.cost.cost_paise) : '—'}</TD>
+                <TD className="tabular-nums">{t.cost ? pct(t.cost.food_cost_bp) : '—'}</TD>
+                <TD className="text-right"><Button size="sm" onClick={() => setEditing(t)}>{r ? 'Edit' : 'Add recipe'}</Button></TD>
+              </TR>
+            );
+          })}
+        </TBody>
+      </Table>
+      <RecipeEditor target={editing} recipe={editing && byTarget.get(editing.target)} ingredients={ingredients ?? []} onClose={() => setEditing(null)} />
+    </Card>
+  );
+}
+
+function RecipeEditor({ target, recipe, ingredients, onClose }) {
+  const write = useInventoryWrite('Recipe saved');
+  const byId = new Map(ingredients.map((i) => [i.id, i]));
+  const [lines, setLines] = React.useState([]);
+  const [wastage, setWastage] = React.useState('');
+  const [yieldQty, setYieldQty] = React.useState('');
+  React.useEffect(() => {
+    if (!target) return;
+    setLines((recipe?.lines ?? []).map((l) => ({ ingredient_id: l.ingredient_id, quantity: String(l.qty_milli / 1000), unit: byId.get(l.ingredient_id)?.base || 'g' })));
+    setWastage(recipe?.wastage_bp ? String(recipe.wastage_bp / 100) : '');
+    setYieldQty(recipe?.yield_milli ? String(recipe.yield_milli / 1000) : '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, recipe]);
+  if (!target) return null;
+  const choices = ingredients.filter((i) => !i.archived && (!target.prep || i.id !== target.prep.id));
+  const setLine = (n, patch) => setLines((ls) => ls.map((l, i) => (i === n ? { ...l, ...patch } : l)));
+  const save = () => write.mutate({
+    path: `/recipes/${encodeURIComponent(target.target)}`, method: 'PUT',
+    body: { lines: lines.filter((l) => l.ingredient_id && l.quantity), wastage_percent: wastage || undefined,
+            ...(target.prep ? { yield_quantity: yieldQty, yield_unit: target.prep.base } : {}) },
+  }, { onSuccess: onClose });
+  return (
+    <Drawer open onOpenChange={(o) => !o && onClose()} wide title={`Recipe: ${target.title}`} description={target.prep ? 'One batch of this prep: what goes in and how much it makes.' : 'One portion.'}
+      footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={write.isPending} onClick={save}>Save recipe</Button></>}>
+      <div className="grid gap-3">
+        {lines.map((l, n) => {
+          const ing = byId.get(l.ingredient_id);
+          return (
+            <div key={n} className="grid grid-cols-[1fr_90px_90px_auto] items-end gap-2">
+              <Select label={n === 0 ? 'Ingredient' : undefined} value={l.ingredient_id} onChange={(e) => setLine(n, { ingredient_id: e.target.value, unit: byId.get(e.target.value)?.base || 'g' })}>
+                <option value="">Choose…</option>
+                {choices.map((i) => <option key={i.id} value={i.id}>{i.name}{i.kind === 'prep' ? ' (prep)' : ''}</option>)}
+              </Select>
+              <TextField label={n === 0 ? 'Quantity' : undefined} value={l.quantity} onChange={(e) => setLine(n, { quantity: e.target.value })} inputMode="decimal" />
+              <Select label={n === 0 ? 'Unit' : undefined} value={l.unit} onChange={(e) => setLine(n, { unit: e.target.value })}>
+                {(UNITS[ing?.base] || ['g']).map((u) => <option key={u} value={u}>{u}</option>)}
+              </Select>
+              <Button aria-label="Remove line" onClick={() => setLines((ls) => ls.filter((_, i) => i !== n))}><Trash2 /></Button>
+            </div>
+          );
+        })}
+        <Button onClick={() => setLines((ls) => [...ls, { ingredient_id: '', quantity: '', unit: 'g' }])}><Plus /> Add ingredient</Button>
+        <div className="grid grid-cols-2 gap-2">
+          <TextField label="Wastage %" optional value={wastage} onChange={(e) => setWastage(e.target.value)} hint="Extra taken for trimming, spills (e.g. 5)." inputMode="decimal" />
+          {target.prep && <TextField label={`One batch makes (${target.prep.base})`} value={yieldQty} onChange={(e) => setYieldQty(e.target.value)} inputMode="decimal" />}
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ ledger & reports
+
+function Ledger() {
+  const { data, isLoading } = useStockMovements();
+  const rows = data?.items ?? [];
+  return (
+    <Card>
+      <CardHeader title="Stock ledger" description="Every movement, newest first. Nothing is ever edited: corrections are new lines." />
+      {isLoading ? <Skeleton className="m-5 h-40" /> : rows.length === 0 ? <EmptyState icon={<Boxes />} title="No movements yet" /> : (
+        <Table>
+          <THead><TR><TH>When</TH><TH>Ingredient</TH><TH>What</TH><TH>Quantity</TH><TH>By / for</TH></TR></THead>
+          <TBody>
+            {rows.map((m) => (
+              <TR key={m.id}>
+                <TD className="whitespace-nowrap text-xs text-text-muted">{new Date(m.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</TD>
+                <TD className="font-semibold text-text">{m.name}</TD>
+                <TD>{KIND_LABEL[m.kind] || m.kind}</TD>
+                <TD className={m.qty_milli < 0 ? 'tabular-nums text-tone-red-fg' : 'tabular-nums text-tone-green-fg'}>{m.qty_milli > 0 ? '+' : ''}{m.qty_text}</TD>
+                <TD className="text-xs text-text-muted">{m.ref?.order_no || m.ref?.reason || m.ref?.note || m.by || ''}</TD>
+              </TR>
+            ))}
+          </TBody>
+        </Table>
+      )}
+    </Card>
+  );
+}
+
+function Reports() {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const weekAgo = new Date(Date.now() - 6 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const { data: todayCost } = useInventoryReport('food-cost', { start: today, end: today });
+  const { data: weekCost } = useInventoryReport('food-cost', { start: weekAgo, end: today });
+  const { data: low } = useInventoryReport('low-stock', undefined);
+  const { data: used } = useInventoryReport('consumption', { start: weekAgo, end: today });
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <StatTile label="Food cost today" value={pct(todayCost?.food_cost_bp)} sub={todayCost ? `${formatCurrency(todayCost.cost_paise)} on ${formatCurrency(todayCost.sales_paise)} sales` : ''} />
+        <StatTile label="Food cost, last 7 days" value={pct(weekCost?.food_cost_bp)} sub={weekCost ? `${formatCurrency(weekCost.cost_paise)} on ${formatCurrency(weekCost.sales_paise)} sales` : ''} />
+      </div>
+      <Card>
+        <CardHeader title="Running low" description="Below the alert level, with how much to buy to get back to the refill level." />
+        {(low ?? []).length === 0 ? <p className="px-5 pb-5 text-sm text-text-muted">Nothing is running low.</p> : (
+          <Table><THead><TR><TH>Ingredient</TH><TH>In stock</TH><TH>Buy</TH></TR></THead><TBody>
+            {low.map((r) => <TR key={r.id}><TD className="font-semibold">{r.name}</TD><TD>{r.on_hand_text}</TD><TD>{r.suggest_text}</TD></TR>)}
+          </TBody></Table>
+        )}
+      </Card>
+      <Card>
+        <CardHeader title="Used in the last 7 days" description="Sold (net of cancellations) and wasted." />
+        {(used ?? []).length === 0 ? <p className="px-5 pb-5 text-sm text-text-muted">No usage yet.</p> : (
+          <Table><THead><TR><TH>Ingredient</TH><TH>How</TH><TH>Quantity</TH></TR></THead><TBody>
+            {used.map((r) => <TR key={`${r.ingredient_id}-${r.kind}`}><TD className="font-semibold">{r.name}</TD><TD>{KIND_LABEL[r.kind] || r.kind}</TD><TD>{r.used_text}</TD></TR>)}
+          </TBody></Table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export default InventoryView;
