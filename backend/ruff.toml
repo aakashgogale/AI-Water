@@ -1,0 +1,7 @@
+# Lint rules CI enforces on every PR. Start with real bugs only (syntax errors, undefined names, broken
+# comparisons); tighten step by step once the codebase is clean for each new rule.
+target-version = "py312"
+line-length = 140
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]
