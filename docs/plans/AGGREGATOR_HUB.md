@@ -149,3 +149,25 @@
   mismatches): every planted mismatch is flagged, and nothing else.
 - Menu publish: the diff matches what is sent; one-tap sold out reaches every enabled channel; inventory auto
   sold-out propagates.
+
+## 10. Built (approved H1–H6 as recommended)
+
+| PR | Branch | What |
+|---|---|---|
+| 0 | `feature/aggregator-hub` | Job queue (phase-0) and KOT outbox merged into the stack (H1); feature sweepers now lease-held in `app/background.py`; kiosk orders use the outbox |
+| 1 | `feature/aggregator-hub` | Channel registry, adapter interface + mocks, idempotent webhook intake, per-channel queue lanes and breakers, platform cancellations, Channels page |
+| 2 | `feature/hub-inbox` | Inbox: accept with prep time, reject, ready, rider OTP pick-up, auto-accept rules, overload watcher (raise prep / pause and resume) |
+| 3 | `feature/hub-menu-sync` | Per-platform price rules, diff preview, publish (snapshot on success), sold out everywhere (one tap or any dish going off) |
+| 4 | `feature/hub-phone-delivery` | Caller lookup, saved addresses with consent, one-tap repeat, own riders with a link, third-party delivery mock |
+| 5 | `feature/hub-reconciliation` | Payout import, seven mismatch flags, dispute pack, profit per order and per dish after commission |
+| 6 | `feature/hub-growth` | Parcel-bag QR (WhatsApp + offer code) and commission vs direct-savings dashboard |
+
+**Open:**
+- Real Swiggy / Zomato / ONDC adapters need partner access (fields marked `TODO(verify)`).
+- A direct online-ordering web page for delivery (the "website" channel), so the bag QR can open a menu instead
+  of WhatsApp.
+- PDF dispute summary (CSV only today).
+- Rider photo proof.
+- Caller-ID integration.
+- The 200-order test runs on the mock database; a run on a real replica set (harness on `phase-0`) is still to do.
+- `test_privacy` flakes in full runs only (passes alone): to investigate.
