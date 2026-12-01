@@ -356,12 +356,15 @@ async def stock_count(ingredient_id: str, data: Movement, user: StaffUserRespons
 
 
 @router.get("/movements")
-async def movements(ingredient_id: Optional[str] = None, cursor: Optional[str] = None, limit: int = Query(default=50, ge=1, le=200),
-                    user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+async def movements(ingredient_id: Optional[str] = None, kind: Optional[str] = Query(default=None, max_length=20), cursor: Optional[str] = None,
+                    limit: int = Query(default=50, ge=1, le=200), user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """The ledger, newest first; `kind` narrows it (e.g. wastage). Each line carries its value at the cost when posted."""
     await _on(db, user)
     query = {"cafe_id": user.cafe_id}
     if ingredient_id:
         query["ingredient_id"] = ingredient_id
+    if kind:
+        query["kind"] = kind
     if cursor:
         if not ObjectId.is_valid(cursor):
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid cursor")
@@ -370,6 +373,7 @@ async def movements(ingredient_id: Optional[str] = None, cursor: Optional[str] =
     bases = {str(i["_id"]): (i.get("name"), i.get("base") or "g") async for i in db.ingredients.find({"cafe_id": user.cafe_id}, {"name": 1, "base": 1})}
     items = [{"id": str(r["_id"]), "ingredient_id": r["ingredient_id"], "name": bases.get(r["ingredient_id"], ("?", "g"))[0],
               "kind": r["kind"], "qty_milli": r["qty_milli"], "qty_text": show(r["qty_milli"], bases.get(r["ingredient_id"], ("?", "g"))[1]),
+              "value_paise": abs(int(r["qty_milli"])) * int(r.get("cost_mp") or 0) // 1_000_000,
               "ref": r.get("ref") or {}, "at": r.get("at"), "by": r.get("by")} for r in rows]
     return {"items": items, "next_cursor": items[-1]["id"] if len(items) == limit else None}
 

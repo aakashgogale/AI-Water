@@ -2,9 +2,10 @@
 
 import * as React from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowDownToLine, Boxes, ClipboardCheck, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { usePanelAuth } from '../api/client';
+import { panelFetch, usePanelAuth } from '../api/client';
 import {
   useFullMenu,
   useIngredients,
@@ -50,14 +51,17 @@ const UNITS = { g: ['g', 'kg'], ml: ['ml', 'l'], pcs: ['pcs', 'dozen'] };
 const BASE_LABEL = { g: 'weight (g / kg)', ml: 'volume (ml / L)', pcs: 'count (pieces)' };
 const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bought', wastage: 'Wasted', count: 'Count fix', adjustment: 'Adjusted',
   batch_in: 'Made (batch)', batch_out: 'Used in a batch' };
+// Every inventory page, in the sidebar's order: title (with Hindi) and what it is for.
 const TABS = [
-  { value: 'today', label: 'Today · आज' },
-  { value: 'ingredients', label: 'Ingredients · सामग्री' },
-  { value: 'recipes', label: 'Recipes · रेसिपी' },
-  { value: 'purchases', label: 'Purchases · खरीद' },
-  { value: 'vendors', label: 'Vendors · सप्लायर' },
-  { value: 'ledger', label: 'Ledger · खाता' },
-  { value: 'reports', label: 'Reports · रिपोर्ट' },
+  { value: 'today', label: 'Today · आज', desc: "The 5-minute routine: count the key items, see what to buy, check margins." },
+  { value: 'stock', label: 'Current stock · मौजूदा स्टॉक', desc: 'What you have right now, what it is worth, and what is running low.' },
+  { value: 'wastage', label: 'Wastage · बर्बादी', desc: 'Everything thrown away, why, and what it cost.' },
+  { value: 'ingredients', label: 'Raw materials · सामग्री', desc: 'Raw materials and preps (gravy, dough…): units, levels, stock in, waste and counts.' },
+  { value: 'recipes', label: 'Recipes · रेसिपी', desc: 'What one portion of each dish, size and add-on uses. Orders take it from stock by themselves.' },
+  { value: 'purchases', label: 'Purchases · खरीद', desc: 'Purchase orders, goods received and supplier bills (scan a bill photo).' },
+  { value: 'vendors', label: 'Vendors · सप्लायर', desc: 'Your suppliers, what you owe each one, and payments.' },
+  { value: 'reports', label: 'Stock reports · रिपोर्ट', desc: 'Food cost, consumption, low stock, variance, dead stock, purchases by vendor.' },
+  { value: 'ledger', label: 'Stock ledger · खाता', desc: 'Every stock movement, newest first. Nothing is edited: corrections are new lines.' },
 ];
 const pct = (bp) => (bp == null ? '—' : `${(bp / 100).toFixed(1)}%`);
 // avg_cost_mp is millipaise per base unit: show it per kg / L / piece.
@@ -91,11 +95,38 @@ export function InventoryView() {
       </div>
     );
   }
+  const page = TABS.find((t) => t.value === tab) || TABS[0];
+  if (!advanced) {
+    // Inventory is off (portions only): one clear start screen, whichever inventory page was opened.
+    return (
+      <div>
+        <PageHeader title="Set up inventory · इन्वेंटरी शुरू करें"
+          description="Right now you only count plates per dish (Portions). Pick Smart Simple to track your costly ingredients, or Full for every raw material, vendors and purchase orders." />
+        {isOwner ? (
+          <>
+            <LevelPicker current={mode} onPicked={(m) => { if (m === 'smart') setPicking(true); }} />
+            <div className="mt-6 grid gap-3 sm:grid-cols-3">
+              {[['1', 'Pick a level', 'Smart Simple suits most restaurants.'], ['2', 'Key ingredients + AI recipes', 'Suggested from your menu; you review.'],
+                ['3', "Count today's stock", 'Then orders take stock by themselves.']].map(([n, t, d]) => (
+                <div key={n} className="rounded-card border border-border bg-surface p-4">
+                  <p className="text-[13px] font-semibold"><span className="mr-2 inline-flex size-5 items-center justify-center rounded-full bg-accent text-[11px] text-accent-fg">{n}</span>{t}</p>
+                  <p className="mt-1 text-xs text-text-muted">{d}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <Callout tone="blue" title="Portions only">This restaurant counts portions per dish on the Portions page. Ask the owner to set up inventory.</Callout>
+        )}
+        {picking && <KeyIngredientsDrawer onClose={() => setPicking(false)} />}
+      </div>
+    );
+  }
   return (
     <div>
       <PageHeader
-        title="Inventory"
-        description="Raw materials and recipes: every order takes what its dishes use, automatically. Portions per dish stay on the Stock page."
+        title={page.label}
+        description={page.desc}
         actions={isOwner && advanced && (
           <>
             {mode === 'smart' && <Button onClick={() => setPicking(true)}>Key ingredients</Button>}
@@ -103,23 +134,17 @@ export function InventoryView() {
           </>
         )}
       />
-      {isOwner && (changing || !advanced) && (
+      {isOwner && changing && (
         <div className="mb-4">
-          {!advanced && (
-            <Callout tone="blue" className="mb-3" title="How much do you want to track? · कितना ट्रैक करना है?">
-              Pick a level. You can move up or down any time; nothing is lost.
-            </Callout>
-          )}
           <LevelPicker current={mode} onPicked={(m) => { setChanging(false); if (m === 'smart') setPicking(true); }} />
         </div>
       )}
-      {!advanced ? (
-        !isOwner && <Callout tone="blue" title="Portions only">This restaurant counts portions per dish on the Stock page.</Callout>
-      ) : (
+      {(
         <>
-          {isOwner && <SetupProgress onPickKey={() => setPicking(true)} onGo={setTab} />}
-          <Segmented className="mb-4" value={tab} onChange={setTab} options={mode === 'smart' ? TABS.filter((t) => t.value !== 'vendors') : TABS} label="Inventory section" />
+          {isOwner && tab === 'today' && <SetupProgress onPickKey={() => setPicking(true)} onGo={setTab} />}
           {tab === 'today' && <InventoryToday />}
+          {tab === 'stock' && <CurrentStock />}
+          {tab === 'wastage' && <WastageLog />}
           {tab === 'ingredients' && <Ingredients />}
           {tab === 'recipes' && <Recipes />}
           {tab === 'purchases' && <Purchases />}
@@ -482,3 +507,108 @@ function Reports() {
 }
 
 export default InventoryView;
+
+// ------------------------------------------------------------------------------------------------ current stock
+
+/** Everything in stock with its value (at average cost), what open orders hold, and what is low or out. */
+function CurrentStock() {
+  const { data, isLoading } = useIngredients();
+  const [acting, setActing] = React.useState(null);
+  const rows = (data ?? []).filter((i) => !i.archived);
+  const value = (i) => Math.max(0, i.on_hand_milli) * i.avg_cost_mp / 1_000_000;
+  const total = rows.reduce((s2, i) => s2 + value(i), 0);
+  const out = rows.filter((i) => i.on_hand_milli <= 0).length;
+  const low = rows.filter((i) => i.low && i.on_hand_milli > 0).length;
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatTile label="Stock value" value={formatCurrency(total / 100)} />
+        <StatTile label="Running low" value={low} tone={low ? 'amber' : undefined} />
+        <StatTile label="Out of stock" value={out} tone={out ? 'red' : undefined} />
+      </div>
+      <Card>
+        {isLoading ? <Skeleton className="m-5 h-40" /> : rows.length === 0 ? (
+          <EmptyState icon={<Boxes />} title="Nothing in stock yet" description="Add raw materials, then Stock in what you buy or count what you have." />
+        ) : (
+          <Table>
+            <THead><TR><TH>Item</TH><TH>In stock</TH><TH>Held by open orders</TH><TH>Minimum</TH><TH className="text-right">Value</TH><TH /></TR></THead>
+            <TBody>
+              {[...rows].sort((a, b) => Number(b.low) - Number(a.low) || a.name.localeCompare(b.name)).map((i) => (
+                <TR key={i.id}>
+                  <TD className="font-semibold">{i.name}{i.kind === 'prep' && <Badge className="ml-2">Prep</Badge>}</TD>
+                  <TD className="tabular-nums">
+                    {i.on_hand_text}
+                    {i.on_hand_milli <= 0 ? <Badge tone="red" className="ml-2">Out</Badge> : i.low && <Badge tone="amber" className="ml-2">Low</Badge>}
+                  </TD>
+                  <TD className="tabular-nums text-text-muted">{i.held_milli ? `${i.held_milli / 1000} ${i.base}` : '—'}</TD>
+                  <TD className="tabular-nums text-text-muted">{i.min_milli != null ? `${i.min_milli / 1000} ${i.base}` : '—'}</TD>
+                  <TD className="text-right tabular-nums">{formatCurrency(value(i) / 100)}</TD>
+                  <TD className="whitespace-nowrap text-right">
+                    {i.kind === 'raw' && <Button size="sm" onClick={() => setActing({ ingredient: i, action: 'purchase' })}>Stock in · आया</Button>}
+                    <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: i, action: 'count' })}>Count · गिनती</Button>
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </Card>
+      <StockAction acting={acting} onClose={() => setActing(null)} />
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------------ wastage
+
+/** Wastage: one tap to record (pick the item, how much, a reason), and the log with what it cost. */
+function WastageLog() {
+  const { data: ingredients } = useIngredients();
+  const log = useQuery({
+    queryKey: ['panel', 'inventory', 'movements', 'wastage'],
+    queryFn: () => panelFetch('/v1/inventory/movements', { noMock: true, query: { kind: 'wastage', limit: 200 } }),
+    retry: false,
+  });
+  const [pick, setPick] = React.useState('');
+  const [acting, setActing] = React.useState(null);
+  const rows = log.data?.items ?? [];
+  const total = rows.reduce((s2, r) => s2 + (r.value_paise || 0), 0);
+  const items = (ingredients ?? []).filter((i) => !i.archived);
+  return (
+    <div className="grid gap-4">
+      <Card>
+        <div className="flex flex-wrap items-end gap-2 p-5">
+          <Select label="What was thrown away" value={pick} onChange={(e) => setPick(e.target.value)} wrapperClassName="w-64">
+            <option value="">Pick an item…</option>
+            {items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+          </Select>
+          <Button variant="primary" disabled={!pick} onClick={() => setActing({ ingredient: items.find((i) => i.id === pick), action: 'wastage' })}>
+            <Trash2 /> Record wastage
+          </Button>
+        </div>
+      </Card>
+      <Card>
+        <CardHeader title={`Last ${rows.length} entries`} description={`Worth ${formatCurrency(total / 100)} at the cost when thrown away.`} />
+        {log.isLoading ? <Skeleton className="m-5 h-40" /> : rows.length === 0 ? (
+          <EmptyState icon={<Trash2 />} title="No wastage recorded" description="Burnt, expired, spilled or staff meals: record it so food cost stays true." />
+        ) : (
+          <Table>
+            <THead><TR><TH>When</TH><TH>Item</TH><TH>Quantity</TH><TH>Reason</TH><TH>By</TH><TH className="text-right">Value</TH></TR></THead>
+            <TBody>
+              {rows.map((m) => (
+                <TR key={m.id}>
+                  <TD className="whitespace-nowrap text-xs text-text-muted">{new Date(m.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</TD>
+                  <TD className="font-medium">{m.name}</TD>
+                  <TD className="tabular-nums">{m.qty_text.replace(/^-/, '')}</TD>
+                  <TD>{m.ref?.reason || '—'}</TD>
+                  <TD className="text-xs text-text-muted">{m.by || ''}</TD>
+                  <TD className="text-right tabular-nums">{formatCurrency((m.value_paise || 0) / 100)}</TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        )}
+      </Card>
+      <StockAction acting={acting} onClose={() => { setActing(null); setPick(''); log.refetch(); }} />
+    </div>
+  );
+}

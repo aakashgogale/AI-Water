@@ -145,10 +145,19 @@ const NAV = [
     items: [
       { href: '/restaurant/inventory/today', label: 'Today · आज', icon: ClipboardCheck, perm: 'inventory', feature: 'inventory_advanced' },
       {
-        label: 'Ingredients & recipes',
+        label: 'Stock',
+        icon: Boxes,
+        tabs: [
+          { href: '/restaurant/inventory/stock', label: 'Current stock', title: 'Current stock', perm: 'inventory', feature: 'inventory_advanced' },
+          { href: '/restaurant/inventory/wastage', label: 'Wastage', title: 'Wastage', perm: 'inventory', feature: 'inventory_advanced' },
+          { href: '/restaurant/stock', label: 'Portions per dish', title: 'Portions', perm: MENU_ANY },
+        ],
+      },
+      {
+        label: 'Raw materials & recipes',
         icon: Warehouse,
         tabs: [
-          { href: '/restaurant/inventory/ingredients', label: 'Ingredients', title: 'Ingredients', perm: 'inventory', feature: 'inventory_advanced' },
+          { href: '/restaurant/inventory/ingredients', label: 'Raw materials', title: 'Raw materials', perm: 'inventory', feature: 'inventory_advanced' },
           { href: '/restaurant/inventory/recipes', label: 'Recipes', title: 'Recipes', perm: 'inventory', feature: 'inventory_advanced' },
         ],
       },
@@ -168,7 +177,6 @@ const NAV = [
           { href: '/restaurant/inventory/ledger', label: 'Stock ledger', title: 'Stock ledger', perm: 'inventory', feature: 'inventory_advanced' },
         ],
       },
-      { href: '/restaurant/stock', label: 'Portions', icon: Boxes, perm: MENU_ANY },
     ],
   },
   {

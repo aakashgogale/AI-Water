@@ -61,3 +61,14 @@ async def test_count_sheet_and_suggestions(client, world):
     await client.put("/v1/inventory/settings", json={"mode": "smart"}, headers=other)
     assert (await client.get("/v1/inventory/suggested-purchases", headers=other)).json()["lines"] == []
     assert date
+
+
+@pytest.mark.asyncio
+async def test_wastage_log_filter_and_value(client, world):
+    ids = await _setup(client, world)  # milk bought at ₹60/L
+    owner = bearer(world["owner_a"])
+    r = await client.post(f"/v1/inventory/ingredients/{ids['milk']}/wastage", json={"quantity": "500", "unit": "ml", "reason": "Spilled", "client_ref": "waste-0001"},
+                          headers=owner)
+    assert r.status_code == 200, r.text
+    log = (await client.get("/v1/inventory/movements", params={"kind": "wastage"}, headers=owner)).json()["items"]
+    assert len(log) == 1 and log[0]["ref"]["reason"] == "Spilled" and log[0]["value_paise"] == 3_000
