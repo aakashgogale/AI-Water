@@ -203,45 +203,62 @@ const EMPTY_FORM = { name: "", email: "", password: "", role: "staff" };
 function PermissionPicker({ catalog, value, onChange }) {
   const all = catalog.map((p) => p.key);
   const allOn = all.length > 0 && all.every((k) => value.includes(k));
-  const toggle = (key) => onChange(value.includes(key) ? value.filter((k) => k !== key) : all.filter((k) => k === key || value.includes(k)));
+  const ordered = (keys) => all.filter((k) => keys.includes(k));
+  const toggle = (key) => onChange(value.includes(key) ? value.filter((k) => k !== key) : ordered([...value, key]));
+  // Sections come from the server's groups, in its order: a new right shows up in the right section by itself.
+  const groups = [];
+  catalog.forEach((p) => {
+    const key = p.group || 'other';
+    const g = groups.find((x) => x.key === key);
+    if (g) g.items.push(p);
+    else groups.push({ key, label: p.group_label || 'Other', items: [p] });
+  });
   if (!catalog.length) return <Skeleton className="h-40" />;
   return (
-    <fieldset className="space-y-2">
+    <fieldset className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <legend className="text-[13px] font-medium text-text">What they can use</legend>
-        <button
-          type="button"
-          onClick={() => onChange(allOn ? [] : all)}
-          className="text-xs font-medium text-text-muted hover:text-text cursor-pointer"
-        >
-          {allOn ? "Clear all" : "Select all"}
+        <button type="button" onClick={() => onChange(allOn ? [] : all)} className="text-xs font-medium text-text-muted hover:text-text cursor-pointer">
+          {allOn ? 'Clear all' : 'Select all'}
         </button>
       </div>
-      <div className="divide-y divide-border rounded-lg border border-border">
-        {catalog.map((p) => {
-          const id = `perm-${p.key}`;
-          const on = value.includes(p.key);
-          return (
-            <label key={p.key} htmlFor={id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-surface-alt/60">
-              <input
-                id={id}
-                type="checkbox"
-                checked={on}
-                onChange={() => toggle(p.key)}
-                className="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-border-strong accent-tone-blue"
-              />
-              <span className="min-w-0">
-                <span className="block text-[13px] font-medium text-text">{p.label}</span>
-                <span className="block text-xs text-text-muted">{p.description}</span>
-              </span>
-            </label>
-          );
-        })}
-      </div>
+      {groups.map((g) => {
+        const keys = g.items.map((p) => p.key);
+        const groupOn = keys.every((k) => value.includes(k));
+        return (
+          <div key={g.key} className="rounded-lg border border-border">
+            <div className="flex items-center justify-between border-b border-border bg-surface-alt/60 px-3 py-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">{g.label}</span>
+              <button type="button" className="text-xs font-medium text-text-muted hover:text-text cursor-pointer"
+                onClick={() => onChange(groupOn ? value.filter((k) => !keys.includes(k)) : ordered([...value, ...keys]))}>
+                {groupOn ? 'None' : 'All'}
+              </button>
+            </div>
+            <div className="divide-y divide-border">
+              {g.items.map((p) => {
+                const id = `perm-${p.key}`;
+                return (
+                  <label key={p.key} htmlFor={id} className="flex cursor-pointer items-start gap-3 px-3 py-2.5 hover:bg-surface-alt/60">
+                    <input id={id} type="checkbox" checked={value.includes(p.key)} onChange={() => toggle(p.key)}
+                      className="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-border-strong accent-tone-blue" />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-1.5 text-[13px] font-medium text-text">
+                        {p.label}
+                        {p.sensitive && <span className="rounded bg-tone-amber-soft px-1.5 text-[10px] font-semibold text-tone-amber-fg">MONEY</span>}
+                      </span>
+                      <span className="block text-xs text-text-muted">{p.description}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
       <p className="text-xs text-text-subtle">
         {value.length === 0
-          ? "Tick at least one, or they can only sign in and see help."
-          : "Reports, guest list, campaigns, staff, settings and your plan always stay with the owner."}
+          ? 'Tick at least one, or they can only sign in and see help.'
+          : 'Money rights are never given by default. The staff list, settings, P&L and your plan always stay with the owner.'}
       </p>
     </fieldset>
   );
@@ -318,7 +335,7 @@ function AddStaffDrawer({ open, onClose }) {
   const { catalog } = useAccess();
   const [form, setForm] = React.useState(EMPTY_FORM);
   const [perms, setPerms] = React.useState(null); // null until the owner changes a box: everything
-  const chosen = perms ?? catalog.map((p) => p.key);
+  const chosen = perms ?? catalog.filter((p) => !p.sensitive).map((p) => p.key);
   const close = () => {
     setForm(EMPTY_FORM);
     setPerms(null);

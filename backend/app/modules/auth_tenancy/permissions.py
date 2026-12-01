@@ -37,6 +37,26 @@ ALL_PERMISSIONS: List[str] = [key for key, _, _ in STAFF_PERMISSIONS]
 # until the owner ticks them, so adding one of these rights never widens an existing login's access.
 OPT_IN = {"discounts", "expenses", "reports"}
 DEFAULT_GRANT: List[str] = [key for key in ALL_PERMISSIONS if key not in OPT_IN]
+
+# How the rights are grouped on the Staff screen (the panel builds its sections from this, in this order).
+GROUPS: List[Tuple[str, str, List[str]]] = [
+    ("billing", "Billing & payments", ["new_order", "payments", "discounts", "captain"]),
+    ("kitchen", "KOT & kitchen", ["orders", "printers"]),
+    ("floor", "Tables & guests", ["tables", "reservations", "reviews"]),
+    ("menu", "Menu & stock", ["menu_availability", "menu_edit", "deals", "inventory", "pause_ordering"]),
+    ("money", "Reports & money", ["reports", "expenses"]),
+]
+_GROUP_OF = {key: (g, label) for g, label, keys in GROUPS for key in keys}
+
+
+def catalog() -> List[dict]:
+    """The rights for the Staff screen: key, label, description, group, and whether it is a money right (opt-in)."""
+    out = []
+    for key, label, description in STAFF_PERMISSIONS:
+        group, group_label = _GROUP_OF.get(key, ("other", "Other"))
+        out.append({"key": key, "label": label, "description": description, "group": group, "group_label": group_label,
+                    "sensitive": key in OPT_IN})
+    return out
 LABELS = {key: label for key, label, _ in STAFF_PERMISSIONS}
 
 _ANY = "*"

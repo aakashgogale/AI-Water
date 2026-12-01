@@ -124,3 +124,9 @@ async def test_reports_right_and_staff_activity(client, world):
     other = (await client.get("/v1/staff-activity", headers=bearer(world["owner_b"]))).json()
     assert other["staff"] == [] and other["events"] == []
     assert (await client.get("/v1/staff-activity", params={"date_from": "2026-01-01", "date_to": "2026-12-31"}, headers=bearer(world["owner_a"]))).status_code == 400
+
+
+def test_every_right_sits_in_a_staff_screen_section():
+    cat = perms.catalog()
+    assert [c["key"] for c in cat] == perms.ALL_PERMISSIONS and all(c["group"] != "other" for c in cat)
+    assert {c["key"] for c in cat if c["sensitive"]} == perms.OPT_IN

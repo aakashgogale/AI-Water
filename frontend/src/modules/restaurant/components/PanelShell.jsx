@@ -111,8 +111,6 @@ const NAV = [
       { href: '/restaurant/kitchen', label: 'Kitchen display', icon: ChefHat, perm: 'orders' },
       { href: '/restaurant/new-order', label: 'New order', icon: ReceiptText, perm: 'new_order' },
       { href: '/restaurant/captain', label: 'Captain', icon: ConciergeBell, perm: 'captain' },
-      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber', perm: 'tables' },
-      { href: '/restaurant/tables', label: 'Tables & QR', icon: LayoutGrid, perm: 'tables' },
       { href: '/restaurant/reservations', label: 'Reservations', icon: CalendarClock, perm: ['reservations', 'tables'], feature: 'reservations' },
       {
         label: 'Payments',
@@ -150,7 +148,6 @@ const NAV = [
         tabs: [
           { href: '/restaurant/reports', label: 'Sales', title: 'Sales report', perm: 'reports' },
           { href: '/restaurant/daily-report', label: 'Daily report', title: 'Daily report', icon: Newspaper, perm: 'reports' },
-          { href: '/restaurant/staff-activity', label: 'Staff activity', title: 'Staff activity', icon: UserCheck, perm: 'reports' },
           { href: '/restaurant/dish-insights', label: 'Dishes', title: 'Dish insights', icon: Microscope, ownerOnly: true, feature: 'advanced_analytics' },
           { href: '/restaurant/growth', label: 'Growth', title: 'Growth', icon: TrendingUp, ownerOnly: true, feature: 'advanced_analytics' },
         ],
@@ -170,9 +167,24 @@ const NAV = [
     ],
   },
   {
+    // Table, staff and employee management: each entry and tab shows only to whoever has the right for it.
+    section: 'Table & staff',
+    items: [
+      { href: '/restaurant/tables', label: 'Table view', icon: LayoutGrid, perm: ['tables', 'captain'] },
+      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber', perm: 'tables' },
+      {
+        label: 'Employees',
+        icon: UserCog,
+        tabs: [
+          { href: '/restaurant/staff', label: 'Staff & rights', title: 'Staff & user rights', ownerOnly: true },
+          { href: '/restaurant/staff-activity', label: 'Staff activity', title: 'Staff activity', icon: UserCheck, perm: 'reports' },
+        ],
+      },
+    ],
+  },
+  {
     section: 'Manage',
     items: [
-      { href: '/restaurant/staff', label: 'Staff', icon: UserCog, ownerOnly: true },
       { href: '/restaurant/settings', label: 'Settings', icon: Settings, ownerOnly: true },
       { href: '/restaurant/printers', label: 'Printers', icon: Printer, perm: 'printers' },
       { href: '/restaurant/screens', label: 'Screens', icon: MonitorSmartphone, ownerOnly: true, feature: 'screens' },

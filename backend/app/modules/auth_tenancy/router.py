@@ -279,7 +279,7 @@ async def who_am_i(current_user: StaffUserResponse = Depends(get_current_user), 
         "role": current_user.role.value,
         "cafe_id": current_user.cafe_id,
         "permissions": current_user.permissions,
-        "catalog": [{"key": k, "label": label, "description": d} for k, label, d in staff_permissions.STAFF_PERMISSIONS],
+        "catalog": staff_permissions.catalog(),
         # Captains: the tables the owner gave them (empty = all).
         "assigned_tables": ((await db.staff_users.find_one({"email": current_user.email, "cafe_id": current_user.cafe_id},
                                                            {"assigned_tables": 1}) or {}).get("assigned_tables") or [])
