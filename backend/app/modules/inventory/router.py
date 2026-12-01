@@ -13,7 +13,7 @@ from app.database import get_database
 from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.inventory import recipes as rcp
-from app.modules.inventory import service
+from app.modules.inventory import service, setup
 from app.modules.inventory.units import BASES, UnitError, show, to_milli
 from app.modules.platform.entitlements import gate
 from app.modules.platform.service import audit
@@ -27,8 +27,8 @@ async def _on(db, user: StaffUserResponse, need_advanced: bool = True) -> None:
     if not await flags.flag_on(db, "inventory.advanced", user.cafe_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Advanced inventory is not switched on for this restaurant")
     await gate(db, user, "inventory_advanced")
-    if need_advanced and await service.mode(db, user.cafe_id) != "advanced":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Switch inventory to Advanced in Inventory → Settings first.")
+    if need_advanced and await service.mode(db, user.cafe_id) not in setup.TRACKING:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Choose Smart Simple or Full in Inventory → Setup first.")
 
 
 def _qty(quantity, unit, ingredient) -> int:
@@ -45,7 +45,7 @@ def _who(user: StaffUserResponse) -> str:
 # --------------------------------------------------------------------------- settings
 
 class ModeRequest(BaseModel):
-    mode: Literal["simple", "advanced"]
+    mode: Literal["simple", "smart", "advanced"]
 
 
 @router.get("/settings")
@@ -56,12 +56,57 @@ async def get_settings(user: StaffUserResponse = Depends(STAFF), db=Depends(get_
 
 @router.put("/settings")
 async def set_mode(data: ModeRequest, user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
-    """Simple: portions per dish (as before). Advanced: raw materials and recipes. Switching keeps all data."""
+    """Portions per dish (simple), Smart Simple (key ingredients) or Full (advanced). Switching keeps all data."""
     await _on(db, user, need_advanced=False)
     await db.cafes.update_one({"_id": ObjectId(user.cafe_id) if ObjectId.is_valid(user.cafe_id) else user.cafe_id},
                               {"$set": {"inventory_mode": data.mode}})
     await audit(db, user, "inventory.mode", "cafe", user.cafe_id, {"mode": data.mode})
     return {"mode": data.mode}
+
+
+# --------------------------------------------------------------------------- setup wizard (levels, key ingredients)
+
+@router.get("/setup")
+async def setup_status(user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user, need_advanced=False)
+    return await setup.status(db, user.cafe_id, await service.mode(db, user.cafe_id))
+
+
+@router.get("/setup/suggestions")
+async def key_suggestions(user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    """Up to 20 key ingredients worth tracking, each with why (cost used, or the dishes on the menu that need it)."""
+    await _on(db, user, need_advanced=False)
+    return await setup.suggestions(db, user.cafe_id)
+
+
+class KeyItem(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    base: Literal["g", "ml", "pcs"] = "g"
+    category: str = Field(default="", max_length=40)
+
+
+class KeyItems(BaseModel):
+    items: List[KeyItem] = Field(min_length=1, max_length=60)
+
+
+@router.post("/setup/key-ingredients")
+async def set_key_ingredients(data: KeyItems, user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    """Marks these as key (tracked in Smart Simple), adding the ones that don't exist yet. Safe to send again."""
+    await _on(db, user, need_advanced=False)
+    now = utcnow()
+    for item in data.items:
+        name = item.name.strip()
+        try:
+            await db.ingredients.update_one(
+                {"cafe_id": user.cafe_id, "name_lower": name.lower()},
+                {"$set": {"key": True, "archived": False},
+                 "$setOnInsert": {"name": name, "kind": "raw", "base": item.base, "category": item.category.strip(), "on_hand_milli": 0,
+                                  "avg_cost_mp": 0, "created_at": now}},
+                upsert=True)
+        except DuplicateKeyError:  # two taps at once: the other one made it
+            await db.ingredients.update_one({"cafe_id": user.cafe_id, "name_lower": name.lower()}, {"$set": {"key": True, "archived": False}})
+    await audit(db, user, "inventory.key_ingredients", "cafe", user.cafe_id, {"names": [i.name for i in data.items]})
+    return [service.ingredient_view(i) async for i in db.ingredients.find({"cafe_id": user.cafe_id, "key": True, "archived": {"$ne": True}}).sort("name_lower", 1)]
 
 
 # --------------------------------------------------------------------------- ingredients
@@ -75,6 +120,7 @@ class IngredientIn(BaseModel):
     min_level: Optional[str] = Field(default=None, max_length=20)
     par_level: Optional[str] = Field(default=None, max_length=20)
     level_unit: Optional[str] = Field(default=None, max_length=10)  # unit of min/par, e.g. "kg"
+    key: Optional[bool] = None  # tracked in Smart Simple (default: yes when the restaurant is on Smart Simple)
 
 
 class IngredientPatch(BaseModel):
@@ -85,6 +131,7 @@ class IngredientPatch(BaseModel):
     par_level: Optional[str] = Field(default=None, max_length=20)
     level_unit: Optional[str] = Field(default=None, max_length=10)
     archived: Optional[bool] = None
+    key: Optional[bool] = None
 
 
 def _levels(data, base: str) -> dict:
@@ -100,9 +147,9 @@ def _levels(data, base: str) -> dict:
 
 
 @router.get("/ingredients")
-async def list_ingredients(include_archived: bool = False, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+async def list_ingredients(include_archived: bool = False, key_only: bool = False, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     await _on(db, user)
-    query = {"cafe_id": user.cafe_id, **({} if include_archived else {"archived": {"$ne": True}})}
+    query = {"cafe_id": user.cafe_id, **({} if include_archived else {"archived": {"$ne": True}}), **({"key": True} if key_only else {})}
     return [service.ingredient_view(i) async for i in db.ingredients.find(query).sort("name_lower", 1).limit(2000)]
 
 
@@ -111,6 +158,7 @@ async def create_ingredient(data: IngredientIn, user: StaffUserResponse = Depend
     await _on(db, user)
     doc = {"cafe_id": user.cafe_id, "name": data.name.strip(), "name_lower": data.name.strip().lower(), "kind": data.kind,
            "base": data.base, "category": data.category.strip(), "on_hand_milli": 0, "avg_cost_mp": 0,
+           "key": data.key if data.key is not None else await service.mode(db, user.cafe_id) == "smart",
            "created_at": utcnow(), **_levels(data, data.base)}
     try:
         res = await db.ingredients.insert_one(doc)
@@ -131,6 +179,8 @@ async def update_ingredient(ingredient_id: str, data: IngredientPatch, user: Sta
         changes["category"] = data.category.strip()
     if data.archived is not None:
         changes["archived"] = data.archived  # archived, never deleted: the ledger keeps referring to it
+    if data.key is not None:
+        changes["key"] = data.key
     try:
         await db.ingredients.update_one({"_id": ing["_id"]}, {"$set": changes})
     except DuplicateKeyError:

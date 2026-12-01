@@ -46,7 +46,8 @@ async def mode(db, cafe_id: str) -> str:
 
 
 async def advanced_cafes(db) -> List[str]:
-    return [str(c["_id"]) async for c in db.cafes.find({"inventory_mode": "advanced"}, {"_id": 1})]
+    """Restaurants whose orders take ingredients from stock (Smart Simple and Full)."""
+    return [str(c["_id"]) async for c in db.cafes.find({"inventory_mode": {"$in": ["smart", "advanced"]}}, {"_id": 1})]
 
 
 # --------------------------------------------------------------------------- ingredients
@@ -59,7 +60,7 @@ def ingredient_view(doc: Dict[str, Any]) -> Dict[str, Any]:
         "category": doc.get("category") or "", "pack_milli": doc.get("pack_milli"),
         "min_milli": doc.get("min_milli"), "par_milli": doc.get("par_milli"), "on_hand_milli": on_hand,
         "on_hand_text": show(on_hand, doc.get("base") or "g"), "avg_cost_mp": int(doc.get("avg_cost_mp") or 0),
-        "low": bool(low), "archived": bool(doc.get("archived")),
+        "low": bool(low), "archived": bool(doc.get("archived")), "key": bool(doc.get("key")),
     }
 
 
@@ -112,7 +113,7 @@ async def _recipes(db, cafe_id: str) -> Dict[str, Dict[str, Any]]:
 async def reconcile_order(db, order_id: str) -> int:
     """Brings the ledger in line with what this order consumes now. Returns the movements posted."""
     order = await db.orders.find_one({"_id": _oid(order_id)})
-    if not order or await mode(db, order["cafe_id"]) != "advanced":
+    if not order or await mode(db, order["cafe_id"]) not in ("smart", "advanced"):
         return 0
     cafe_id = order["cafe_id"]
     stamp = order.get("updated_at") or order.get("created_at")

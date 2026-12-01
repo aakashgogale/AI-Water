@@ -126,6 +126,12 @@ const invGet = (path, query) => panelFetch(`/v1/inventory${path}`, { noMock: tru
 export function useInventorySettings() {
   return useQuery({ queryKey: [...INV, 'settings'], queryFn: () => invGet('/settings'), enabled: enabled(), retry: false });
 }
+export function useInventorySetup() {
+  return useQuery({ queryKey: [...INV, 'setup'], queryFn: () => invGet('/setup'), enabled: enabled(), retry: false });
+}
+export function useKeySuggestions(on = true) {
+  return useQuery({ queryKey: [...INV, 'suggestions'], queryFn: () => invGet('/setup/suggestions'), enabled: enabled() && on, retry: false });
+}
 export function useIngredients(on = true) {
   return useQuery({ queryKey: [...INV, 'ingredients'], queryFn: () => invGet('/ingredients'), enabled: enabled() && on, retry: false });
 }

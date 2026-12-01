@@ -35,6 +35,7 @@ import {
   TextField,
 } from '../components/ui';
 import { PurchasingReports, Purchases, Vendors } from './PurchasingPanels';
+import { KeyIngredientsDrawer, LevelPicker, SetupProgress } from './InventorySetup';
 
 /**
  * Advanced inventory (M5): raw materials and semi-finished preps, recipes per dish / size / add-on, stock in,
@@ -65,8 +66,11 @@ export function InventoryView() {
   const settings = useInventorySettings();
   const write = useInventoryWrite();
   const [tab, setTab] = React.useState('ingredients');
-  const advanced = settings.data?.mode === 'advanced';
+  const mode = settings.data?.mode;
+  const advanced = mode === 'smart' || mode === 'advanced'; // ingredients are tracked
   const blocked = settings.isError;
+  const [picking, setPicking] = React.useState(false);
+  const [changing, setChanging] = React.useState(false);
 
   if (settings.isLoading) return <Skeleton className="h-64 rounded-card" />;
   if (blocked) {
@@ -82,20 +86,29 @@ export function InventoryView() {
       <PageHeader
         title="Inventory"
         description="Raw materials and recipes: every order takes what its dishes use, automatically. Portions per dish stay on the Stock page."
-        actions={isOwner && (
-          <Button onClick={() => write.mutate({ path: '/settings', method: 'PUT', body: { mode: advanced ? 'simple' : 'advanced' } })} loading={write.isPending}>
-            {advanced ? 'Switch back to Simple' : 'Switch to Advanced'}
-          </Button>
+        actions={isOwner && advanced && (
+          <>
+            {mode === 'smart' && <Button onClick={() => setPicking(true)}>Key ingredients</Button>}
+            <Button onClick={() => setChanging((c) => !c)}>{changing ? 'Close' : 'Change level'}</Button>
+          </>
         )}
       />
+      {isOwner && (changing || !advanced) && (
+        <div className="mb-4">
+          {!advanced && (
+            <Callout tone="blue" className="mb-3" title="How much do you want to track? · कितना ट्रैक करना है?">
+              Pick a level. You can move up or down any time; nothing is lost.
+            </Callout>
+          )}
+          <LevelPicker current={mode} onPicked={(m) => { setChanging(false); if (m === 'smart') setPicking(true); }} />
+        </div>
+      )}
       {!advanced ? (
-        <Callout tone="blue" title="You are on Simple inventory">
-          Simple: count portions per dish (Stock page). Advanced adds raw materials (milk, flour, paneer…), recipes for every dish, size and
-          add-on, automatic deduction on every order, purchases, wastage, counts and food cost. Switching keeps all your data.
-        </Callout>
+        !isOwner && <Callout tone="blue" title="Portions only">This restaurant counts portions per dish on the Stock page.</Callout>
       ) : (
         <>
-          <Segmented className="mb-4" value={tab} onChange={setTab} options={TABS} label="Inventory section" />
+          {isOwner && <SetupProgress onPickKey={() => setPicking(true)} onGo={setTab} />}
+          <Segmented className="mb-4" value={tab} onChange={setTab} options={mode === 'smart' ? TABS.filter((t) => t.value !== 'vendors') : TABS} label="Inventory section" />
           {tab === 'ingredients' && <Ingredients />}
           {tab === 'recipes' && <Recipes />}
           {tab === 'purchases' && <Purchases />}
@@ -104,6 +117,7 @@ export function InventoryView() {
           {tab === 'reports' && <Reports />}
         </>
       )}
+      {picking && <KeyIngredientsDrawer onClose={() => setPicking(false)} />}
     </div>
   );
 }
@@ -131,7 +145,7 @@ function Ingredients() {
             {rows.map((ing) => (
               <TR key={ing.id}>
                 <TD>
-                  <span className="font-semibold text-text">{ing.name}</span>
+                  <span className="font-semibold text-text">{ing.name}</span>{ing.key && <Badge tone="green" className="ml-1.5">Key</Badge>}
                   {ing.kind === 'prep' && <Badge className="ml-2">Prep</Badge>}
                   {ing.category && <span className="block text-xs text-text-muted">{ing.category}</span>}
                 </TD>
