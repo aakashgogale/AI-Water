@@ -8,6 +8,7 @@ import {
   BellRing,
   Boxes,
   Globe2,
+  Inbox,
   ShoppingCart,
   ClipboardCheck,
   TrendingUp,
@@ -129,6 +130,7 @@ const NAV = [
     // Online orders (Aggregator Hub): Swiggy, Zomato, ONDC and your own channels in one place.
     section: 'Online orders',
     items: [
+      { href: '/restaurant/online/inbox', label: 'Inbox · इनबॉक्स', icon: Inbox, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
       { href: '/restaurant/online/channels', label: 'Channels', icon: Globe2, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
     ],
   },

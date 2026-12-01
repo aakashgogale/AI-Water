@@ -195,7 +195,11 @@ async def _ingest(db, job: Dict[str, Any]) -> None:
     if co.kind == "cancel":
         order = await cancel_order(db, inbound["cafe_id"], channel, co)
     else:
-        order, _ = await create_order(db, cafe, channel, co, cfg)
+        order, created = await create_order(db, cafe, channel, co, cfg)
+        if created:
+            from app.modules.hub import inbox
+
+            await inbox.maybe_auto_accept(db, order)
     await db.hub_inbound.update_one({"_id": inbound["_id"]}, {"$set": {"status": "done", "done_at": utcnow(),
                                                                        "order_id": str(order["_id"]) if order else None}})
 

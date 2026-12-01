@@ -16,6 +16,7 @@ from app.config import settings
 from app.core import jobs
 from app.core.leases import run_singleton
 from app.modules.push import jobs as push_jobs  # noqa: F401  (registers the push.* job handlers)
+from app.modules.hub import inbox as hub_inbox
 from app.modules.hub import service as hub_service  # noqa: F401  (registers the hub.* job handlers, one lane per channel)
 from app.modules.announcements.service import run_scheduler as run_announcement_scheduler
 from app.modules.billing.service import run_billing_sweeper
@@ -52,6 +53,8 @@ SINGLETONS: List[Tuple[str, Callable]] = [
     ("reservations-sweeper", reservations_service.run_sweeper),
     # Expenses: each recurring expense (rent, salaries ...) is created once when its month or week arrives.
     ("recurring-expenses", expenses_service.run_sweeper),
+    # Online orders: raises prep time (and pauses platforms, when allowed) while the kitchen is overloaded.
+    ("hub-overload-watcher", hub_inbox.run_watcher),
 ]
 
 

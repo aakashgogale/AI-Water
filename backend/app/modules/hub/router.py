@@ -11,7 +11,7 @@ from app.core import flags
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
-from app.modules.hub import registry, service
+from app.modules.hub import inbox, registry, service
 from app.modules.hub.adapters import AdapterError, MockAdapter, SignatureError
 from app.modules.platform.entitlements import check_count, gate
 from app.modules.platform.service import audit
@@ -111,3 +111,116 @@ async def webhook(channel: str, webhook_key: str, request: Request, db=Depends(g
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bad signature")
     except AdapterError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+# --------------------------------------------------------------------------- the inbox (whoever handles orders)
+
+def _actor(user: StaffUserResponse):
+    return {"type": "staff", "id": str(user.id), "name": getattr(user, "name", None) or user.email}
+
+
+def _inbox_error(exc: inbox.InboxError):
+    return HTTPException(status_code=exc.status_code, detail=exc.detail)
+
+
+@router.get("/inbox")
+async def get_inbox(channel: Optional[str] = None, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user)
+    return await inbox.inbox(db, user.cafe_id, channel)
+
+
+class AcceptIn(BaseModel):
+    prep_minutes: Optional[int] = Field(default=None, ge=5, le=120)
+
+
+class RejectIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=120)
+
+
+class PickupIn(BaseModel):
+    otp: Optional[str] = Field(default=None, max_length=8)
+
+
+@router.post("/orders/{order_id}/accept")
+async def accept_order(order_id: str, data: AcceptIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user)
+    try:
+        o = await inbox.accept(db, user.cafe_id, order_id, data.prep_minutes, _actor(user))
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc)
+    return inbox.view(o)
+
+
+@router.post("/orders/{order_id}/reject")
+async def reject_order(order_id: str, data: RejectIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user)
+    try:
+        o = await inbox.reject(db, user.cafe_id, order_id, data.reason.strip(), _actor(user))
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc)
+    await audit(db, user, "hub.reject", "order", order_id, {"reason": data.reason})
+    return inbox.view(o)
+
+
+@router.post("/orders/{order_id}/ready")
+async def ready_order(order_id: str, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user)
+    try:
+        return inbox.view(await inbox.ready(db, user.cafe_id, order_id, _actor(user)))
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc)
+
+
+@router.post("/orders/{order_id}/picked-up")
+async def pickup_order(order_id: str, data: PickupIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user)
+    try:
+        return inbox.view(await inbox.picked_up(db, user.cafe_id, order_id, data.otp, _actor(user)))
+    except inbox.InboxError as exc:
+        raise _inbox_error(exc)
+
+
+class AutoAcceptIn(BaseModel):
+    enabled: bool
+    from_time: str = Field(default="11:00", alias="from", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    to_time: str = Field(default="23:00", alias="to", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    max_open: int = Field(default=12, ge=1, le=200)
+
+
+@router.put("/channels/{key}/auto-accept")
+async def set_auto_accept(key: str, data: AutoAcceptIn, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    await _on(db, user)
+    if key not in registry.EXTERNAL:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown channel")
+    rule = {"enabled": data.enabled, "from": data.from_time, "to": data.to_time, "max_open": data.max_open}
+    await db.hub_channels.update_one({"cafe_id": user.cafe_id, "channel": key}, {"$set": {"auto_accept": rule}}, upsert=True)
+    await audit(db, user, "hub.auto_accept", "channel", key, rule)
+    return rule
+
+
+class OverloadIn(BaseModel):
+    raise_enabled: Optional[bool] = None
+    raise_at_open: Optional[int] = Field(default=None, ge=1, le=500)
+    extra_minutes: Optional[int] = Field(default=None, ge=0, le=60)
+    pause_enabled: Optional[bool] = None
+    pause_at_open: Optional[int] = Field(default=None, ge=1, le=500)
+    pause_minutes: Optional[int] = Field(default=None, ge=5, le=120)
+
+
+@router.get("/overload")
+async def get_overload(user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    await _on(db, user)
+    return {**await inbox.overload_settings(db, user.cafe_id), "open": await inbox.open_tickets(db, user.cafe_id)}
+
+
+@router.put("/overload")
+async def set_overload(data: OverloadIn, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    from bson import ObjectId
+
+    await _on(db, user)
+    changes = data.model_dump(exclude_none=True)
+    if changes:
+        await db.cafes.update_one({"_id": ObjectId(user.cafe_id) if ObjectId.is_valid(user.cafe_id) else user.cafe_id},
+                                  {"$set": {f"hub_overload.{k}": v for k, v in changes.items()}})
+        await audit(db, user, "hub.overload", "cafe", user.cafe_id, changes)
+    return await inbox.overload_settings(db, user.cafe_id)
