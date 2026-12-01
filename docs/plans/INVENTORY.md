@@ -86,3 +86,22 @@
 - An order created offline and synced twice deducts once.
 - Smart Simple setup with AI recipes for a 60-dish menu: timed walkthrough under 15 minutes (manual test script).
 - Batches: inputs out, prep in, sale takes prep; rebuild equal; cost carried through.
+
+## 5. Built (approved D1–D4 as recommended)
+
+| PR | Branch | What |
+|---|---|---|
+| 1 | `feature/m5c-inventory-levels` | Levels (Portions / Smart Simple / Full), key-ingredient suggestions with reasons, resumable setup wizard |
+| 2 | `feature/m5c-recipe-ai` | AI recipe drafts (25 dishes a round), review screen, bulk save that adds new ingredients |
+| 3 | `feature/m5c-batches` | "Made 5 L" batches; batch preps taken from their own stock; dish costs still exploded |
+| 4 | `feature/m5c-auto-soldout` | Auto sold-out (off by default), watched ingredients, last-portion hold on every order path |
+| 5 | `feature/m5c-daily` | Today tab: count sheet, wastage reasons, suggested purchases with reasons and accuracy |
+| 6 | `feature/m5c-margins` | Target food cost, suggested prices, price-rise alerts with the dishes they hit |
+| 7 | `feature/m5c-hindi` | Hindi + English labels on the inventory screens |
+
+**Still open:**
+- **WhatsApp count reply:** needs a Meta-approved template and an inbound webhook.
+- **Multi-outlet / central kitchen:** later phase; the `transfer` kind is reserved.
+- **Last-portion race on a real replica set:** currently tested on the mock. The replica-set harness is on
+  `phase-0/foundations`.
+- **10,000-order acceptance run:** the duplicate / out-of-order test covers the logic at a smaller size.
