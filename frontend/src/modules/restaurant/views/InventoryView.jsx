@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertTriangle, ArrowDownToLine, Boxes, ClipboardCheck, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, Boxes, ClipboardCheck, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../api/client';
 import {
@@ -36,6 +36,7 @@ import {
 } from '../components/ui';
 import { PurchasingReports, Purchases, Vendors } from './PurchasingPanels';
 import { KeyIngredientsDrawer, LevelPicker, SetupProgress } from './InventorySetup';
+import { RecipeDrafts } from './RecipeDrafts';
 
 /**
  * Advanced inventory (M5): raw materials and semi-finished preps, recipes per dish / size / add-on, stock in,
@@ -260,6 +261,8 @@ function Recipes() {
   const { data: recipes } = useRecipes();
   const { data: costs } = useInventoryReport('dish-costs', undefined);
   const [editing, setEditing] = React.useState(null); // {target, title, prep}
+  const [drafting, setDrafting] = React.useState(false);
+  const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
   const byTarget = new Map((recipes ?? []).map((r) => [r.target, r]));
   const costOf = new Map((costs ?? []).map((c) => [`${c.item_id}:${c.variant_id || ''}`, c]));
   const targets = [];
@@ -271,7 +274,8 @@ function Recipes() {
   });
   return (
     <Card>
-      <CardHeader title="Recipes" description="What one portion uses. A size replaces the dish's recipe; an add-on is added on top. Preps are made in batches." />
+      <CardHeader title="Recipes" description="What one portion uses. A size replaces the dish's recipe; an add-on is added on top. Preps are made in batches."
+        actions={isOwner && <Button variant="primary" onClick={() => setDrafting(true)}><Sparkles /> Draft with AI</Button>} />
       <Table>
         <THead><TR><TH>Dish / prep</TH><TH>Recipe</TH><TH>Cost</TH><TH>Food cost</TH><TH /></TR></THead>
         <TBody>
@@ -290,6 +294,13 @@ function Recipes() {
         </TBody>
       </Table>
       <RecipeEditor target={editing} recipe={editing && byTarget.get(editing.target)} ingredients={ingredients ?? []} onClose={() => setEditing(null)} />
+      {drafting && (
+        <RecipeDrafts
+          dishes={(menu?.items ?? []).filter((i) => (i.status ?? 'published') !== 'archived').map((i) => ({ id: i.id, name: i.name }))}
+          withRecipe={new Set((recipes ?? []).filter((r) => r.target.startsWith('item:')).map((r) => r.target.slice(5)))}
+          onClose={() => setDrafting(false)}
+        />
+      )}
     </Card>
   );
 }

@@ -309,6 +309,11 @@ async def list_recipes(user: StaffUserResponse = Depends(STAFF), db=Depends(get_
 @router.put("/recipes/{target}")
 async def save_recipe(target: str, data: RecipeIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     await _on(db, user)
+    return await _save_recipe(db, user, target, data)
+
+
+async def _save_recipe(db, user: StaffUserResponse, target: str, data: RecipeIn) -> dict:
+    """Validates and saves one recipe as a new version (the old versions stay)."""
     prep = await _check_target(db, user.cafe_id, target)
     lines = []
     for line in data.lines:
@@ -339,6 +344,75 @@ async def save_recipe(target: str, data: RecipeIn, user: StaffUserResponse = Dep
     await db.recipes.update_one({"cafe_id": user.cafe_id, "target": target}, {"$set": {**doc, "version": version}}, upsert=True)
     await db.recipe_versions.insert_one({"cafe_id": user.cafe_id, "target": target, "version": version, **doc})
     return {"target": target, "version": version, "lines": lines, "yield_milli": doc.get("yield_milli"), "wastage_bp": doc["wastage_bp"]}
+
+
+class DraftRequest(BaseModel):
+    dish_ids: List[str] = Field(min_length=1, max_length=25)
+
+
+@router.post("/recipes/ai-draft")
+async def draft_recipes(data: DraftRequest, user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    """Draft recipes for up to 25 dishes from their names, for the owner to review. Nothing is saved."""
+    from app.modules.inventory import recipe_ai
+    from app.ratelimit import check_rate_limit
+
+    await _on(db, user)
+    await gate(db, user, "ai_menu_tools", "AI recipe drafts")
+    wait = check_rate_limit(f"recipe-ai:{user.cafe_id}", 20, 3600)
+    if wait is not None:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="That's a lot of drafts this hour. Try again a little later.",
+                            headers={"Retry-After": str(wait)})
+    try:
+        drafts = await recipe_ai.draft(db, user.cafe_id, data.dish_ids, smart=await service.mode(db, user.cafe_id) == "smart")
+    except recipe_ai.DraftError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE if "unavailable" in str(exc) or "configured" in str(exc)
+                            else status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return {"drafts": drafts}
+
+
+class BulkLine(BaseModel):
+    ingredient_id: Optional[str] = Field(default=None, max_length=40)
+    name: Optional[str] = Field(default=None, max_length=80)  # a new ingredient, added when saving
+    base: Literal["g", "ml", "pcs"] = "g"
+    quantity: str = Field(min_length=1, max_length=20)
+    unit: Optional[str] = Field(default=None, max_length=10)
+
+
+class BulkRecipe(BaseModel):
+    dish_id: str = Field(min_length=1, max_length=40)
+    lines: List[BulkLine] = Field(min_length=1, max_length=40)
+
+
+class BulkRecipes(BaseModel):
+    recipes: List[BulkRecipe] = Field(min_length=1, max_length=100)
+
+
+@router.post("/recipes/bulk")
+async def save_recipes(data: BulkRecipes, user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    """Saves reviewed recipes in one go, adding the new ingredients they name (key ones on Smart Simple)."""
+    await _on(db, user)
+    smart = await service.mode(db, user.cafe_id) == "smart"
+    saved, failed = [], []
+    for recipe in data.recipes:
+        lines = []
+        for line in recipe.lines:
+            ing_id = line.ingredient_id
+            if not ing_id:
+                name = (line.name or "").strip()
+                if not name:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A new ingredient needs a name")
+                await db.ingredients.update_one(
+                    {"cafe_id": user.cafe_id, "name_lower": name.lower()},
+                    {"$setOnInsert": {"name": name, "kind": "raw", "base": line.base, "category": "", "on_hand_milli": 0, "avg_cost_mp": 0,
+                                      "key": smart, "created_at": utcnow()}}, upsert=True)
+                ing_id = str((await db.ingredients.find_one({"cafe_id": user.cafe_id, "name_lower": name.lower()}, {"_id": 1}))["_id"])
+            lines.append(RecipeLine(ingredient_id=ing_id, quantity=line.quantity, unit=line.unit))
+        try:
+            saved.append(await _save_recipe(db, user, f"item:{recipe.dish_id}", RecipeIn(lines=lines)))
+        except HTTPException as exc:
+            failed.append({"dish_id": recipe.dish_id, "error": exc.detail})
+    await audit(db, user, "inventory.recipes_bulk", "cafe", user.cafe_id, {"saved": len(saved), "failed": len(failed)})
+    return {"saved": len(saved), "failed": failed}
 
 
 @router.delete("/recipes/{target}")
