@@ -97,3 +97,18 @@
   - a duplicate send is ignored (idempotency key).
 - **AI assistant:** every number it states comes from a tool call on the restaurant's own data (tested with a fake
   model); it refuses questions about other restaurants.
+
+## 5. Build status
+
+- **PR 1–4:** built and pushed (screens, kiosk on the diner app, table-request response times, captain PWA).
+- **PR 5, business website:** built.
+  - `/s/<slug>`: home, menu, about, hours, map, reviews (first names only), book a table, SEO (title, description,
+    Open Graph, schema.org Restaurant). Only listed fields are public (the storefront Wi-Fi password never is).
+  - "Order now" opens a pickup session in the diner app: parcel with a token, `source` "website", in the POS,
+    kitchen and online-orders inbox. Gated by `website_ordering` (Pro, Enterprise) and flag `website.ordering`.
+  - Own delivery (A4): owner sets a flat fee, radius, minimum order and the restaurant's location (Online orders →
+    Your website). The radius is checked when the guest starts (straight-line distance); the fee is added to the
+    order total, shown on the bill and the printed receipt as "Delivery charge".
+  - **For the CA:** no GST is added on the delivery fee yet; confirm its treatment (composite supply with the food,
+    or separate) before restaurants switch delivery on.
+  - Dine-in from the website is the existing table QR; there is no separate website dine-in flow.

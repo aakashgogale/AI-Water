@@ -215,6 +215,7 @@ def bill_doc(
     payment_label: Optional[str] = None,
     created_at: Any = None,
     gst_rate_percent: Optional[float] = None,
+    delivery_fee_paise: int = 0,
 ) -> Dict[str, Any]:
     """A customer bill for receipt paper. Amounts come from the stored bill or orders; nothing is re-priced here."""
     from app.modules.bills import format as bill_format
@@ -249,6 +250,7 @@ def bill_doc(
         "discount_paise": discount_paise,
         "service_charge_paise": service_charge_paise,
         "service_charge_percent": tax.get("service_charge_percent") or 0,
+        "delivery_fee_paise": delivery_fee_paise,
         "cgst_paise": cgst,
         "sgst_paise": gst_paise - cgst,
         "gst_half_percent": gst_rate / 2,
@@ -288,6 +290,8 @@ def bill_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
         rows.append(("pair", f"Discount\x1f-{money(doc['discount_paise'])}"))
     if doc.get("service_charge_paise"):
         rows.append(("pair", f"Service charge {_pct(doc.get('service_charge_percent'))}\x1f{money(doc['service_charge_paise'])}"))
+    if doc.get("delivery_fee_paise"):
+        rows.append(("pair", f"Delivery charge\x1f{money(doc['delivery_fee_paise'])}"))
     if doc.get("cgst_paise") or doc.get("sgst_paise"):
         half = f" {_pct(doc['gst_half_percent'])}" if doc.get("gst_half_percent") else ""
         rows.append(("pair", f"CGST{half}\x1f{money(doc['cgst_paise'])}"))

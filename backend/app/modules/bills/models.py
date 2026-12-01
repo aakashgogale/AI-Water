@@ -25,6 +25,7 @@ class BillResponse(BaseModel):
     items: List[Dict[str, Any]]
     subtotal_paise: int
     discount_paise: int
+    delivery_fee_paise: int = 0
     tax_breakdown: BillTaxBreakdown
     total_paise: int
     gstin: Optional[str] = None

@@ -48,6 +48,10 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "default": True,
         "label": "Online orders hub: Swiggy, Zomato, ONDC and other channels in one inbox (mock adapters until partner access)",
     },
+    "website.ordering": {
+        "default": True,
+        "label": "Direct ordering (pickup) from the restaurant's own website",
+    },
     "inventory.advanced": {
         "default": True,
         "label": "Advanced inventory: raw materials, multi-stage recipes, stock ledger with automatic deduction, food cost",

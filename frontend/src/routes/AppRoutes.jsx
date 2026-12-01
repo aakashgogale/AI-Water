@@ -16,6 +16,8 @@ const WaitlistStatusPage = reservationPage('WaitlistStatusPage');
 const ScreenPage = React.lazy(() => import('@/modules/screens/ScreenPage'));
 // A delivery rider's page (Hub): a link, no login.
 const RiderPage = React.lazy(() => import('@/modules/user/pages/RiderPage'));
+// The restaurant's own website (add-on 7).
+const SitePage = React.lazy(() => import('@/modules/user/pages/SitePage'));
 
 function RouteLoader() {
   return (
@@ -47,6 +49,7 @@ export function AppRoutes() {
         <Route path="/waiting/:token" element={<WaitlistStatusPage />} />
         <Route path="/screen" element={<ScreenPage />} />
         <Route path="/rider/:token" element={<RiderPage />} />
+        <Route path="/s/:slug" element={<SitePage />} />
 
         {userRoutes}
         {restaurantRoutes}

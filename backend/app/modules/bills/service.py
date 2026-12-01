@@ -103,6 +103,7 @@ class BillService(TenantRepository):
             "items": order.get("items", []),
             "subtotal_paise": order["subtotal_paise"],
             "discount_paise": order.get("discount_paise", 0),
+            "delivery_fee_paise": int(order.get("delivery_fee_paise") or 0),
             "tax_breakdown": {
                 "taxable_amount_paise": taxable_amount,
                 "gst_rate_percent": gst_rate,

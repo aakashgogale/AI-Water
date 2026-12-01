@@ -213,6 +213,7 @@ export function startPickupSession(slug, created, source = 'kiosk') {
     slug,
     table: '',
     pickup: source,
+    delivery: created.delivery || null, // website delivery: {fee_paise, min_order_paise, km}
     expiresAt: created.expires_at ? Date.parse(created.expires_at) : Date.now() + 4 * 60 * 60 * 1000,
   };
   storage.set(SESSION_KEY, session);

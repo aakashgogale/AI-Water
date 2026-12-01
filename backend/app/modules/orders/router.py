@@ -675,6 +675,17 @@ async def create_public_table_order(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     subtotal = sum(s["line_total_paise"] for s in snapshots)
 
+    # Own delivery from the website: the address and flat fee were fixed when the session started (radius checked).
+    site_delivery: Optional[Dict[str, Any]] = None
+    if pickup_from and str(session.table_id).endswith(":delivery"):
+        sess_doc = await db.sessions.find_one({"session_id": session.session_id, "cafe_id": cafe_id}, {"delivery": 1})
+        site_delivery = (sess_doc or {}).get("delivery")
+        if not site_delivery:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Start delivery again from the restaurant's website.")
+        if subtotal < int(site_delivery.get("min_order_paise") or 0):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                                detail=f"Delivery needs an order of at least ₹{int(site_delivery['min_order_paise']) / 100:.0f}")
+
     discount = 0
     applied_code = None
     if data.deal_code and data.deal_code.strip():
@@ -709,6 +720,10 @@ async def create_public_table_order(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=problem)
         discount += loyalty_discount
     totals = compute_totals(cafe, subtotal, discount)
+    # The flat delivery fee goes on top, with no GST on it for now (its GST treatment is a question for the CA).
+    delivery_fee = int((site_delivery or {}).get("fee_paise") or 0)
+    if delivery_fee:
+        totals = {**totals, "total_paise": totals["total_paise"] + delivery_fee}
     guest = (data.guest_name or "Guest").strip() or "Guest"
     now = datetime.now(timezone.utc)
 
@@ -752,6 +767,10 @@ async def create_public_table_order(
         "tax_paise": totals["tax_paise"],
         "service_charge_paise": totals["service_charge_paise"],
         "total_paise": totals["total_paise"],
+        **({"delivery_fee_paise": delivery_fee,
+            "delivery": {"address": site_delivery["address"], "landmark": site_delivery.get("landmark") or "",
+                         "lat": site_delivery.get("lat"), "lng": site_delivery.get("lng"), "km": site_delivery.get("km")}}
+           if site_delivery else {}),
         "special_instructions": data.special_instructions,
         "customer_name": guest,
         "customer_phone": phone,

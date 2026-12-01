@@ -409,7 +409,7 @@ async def print_order_bill(db, cafe_id: str, order: Dict[str, Any]) -> Dict[str,
         gst_paise=int(tax.get("cgst_paise") or 0) + int(tax.get("sgst_paise") or 0),
         total_paise=int(bill.get("total_paise") or 0), paid_paise=int(bill.get("total_paise") or 0) if paid else 0,
         payment_label=_payment_label([order]) or "Payment due", created_at=bill.get("created_at"),
-        gst_rate_percent=tax.get("gst_rate_percent"),
+        gst_rate_percent=tax.get("gst_rate_percent"), delivery_fee_paise=int(bill.get("delivery_fee_paise") or 0),
     )
     return await create_job(db, cafe_id, printer, doc, kind="bill", key=f"bill:{_id(order)}:{uuid.uuid4().hex}", order_id=_id(order))
 

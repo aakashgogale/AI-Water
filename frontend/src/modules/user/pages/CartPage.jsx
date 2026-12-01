@@ -19,7 +19,7 @@ import { useUserCart } from '../context/UserCartContext';
 import { useUserSession } from '../context/UserSessionContext';
 import { useGroupOrder, colorFor, initialsFor } from '../context/GroupOrderContext';
 import { formatCurrency } from '@/shared/utils/formatters';
-import { userApiService, buildDietNote, estimateDealDiscount, estimateBill, trackVisit } from '../services/userApiService';
+import { userApiService, buildDietNote, estimateDealDiscount, estimateBill, trackVisit, getTableSession } from '../services/userApiService';
 
 // The bill shows paise, unlike the rounded prices elsewhere.
 const money = (value) => `₹${Number(value || 0).toFixed(2)}`;
@@ -281,7 +281,12 @@ export function CartPage() {
   const appliedDeal = appliedDealCode && deals ? deals.find((d) => d.code === appliedDealCode) || null : null;
   const estimatedDiscount = appliedDeal ? estimateDealDiscount(appliedDeal, cartTotal) : 0;
   const minShortfall = appliedDeal && estimatedDiscount === 0 ? Math.max(0, (appliedDeal.minOrder || 0) - cartTotal) : 0;
-  const bill = estimateBill(cartTotal, estimatedDiscount, charges);
+  // A pickup session (kiosk, website) has no table; website delivery adds its flat fee (no GST on it, as on the server).
+  const pickupSession = getTableSession();
+  const pickupFrom = pickupSession?.pickup || null;
+  const deliveryFee = (pickupSession?.delivery?.fee_paise || 0) / 100;
+  const baseBill = estimateBill(cartTotal, estimatedDiscount, charges);
+  const bill = deliveryFee ? { ...baseBill, delivery: deliveryFee, total: Math.round((baseBill.total + deliveryFee) * 100) / 100 } : baseBill;
   // Pay first: only the pay-now options are offered (the server refuses cash and card for these restaurants).
   const payNowMethod = onlineAvailable ? 'online' : 'upi';
   const method = payFirst
@@ -638,6 +643,7 @@ export function CartPage() {
                   )}
                   {charges?.gstPercent > 0 && <BillRow label={`GST (${percent(charges.gstPercent)})`} value={money(bill.gst)} />}
                   {noCharges && <BillRow label="Taxes & charges" value={money(0)} />}
+                  {bill.delivery > 0 && <BillRow label="Delivery charge" value={money(bill.delivery)} />}
                 </dl>
                 <div className="mx-4 border-t border-dashed border-zinc-300" />
                 <div className="flex items-center justify-between px-4 py-3.5">
@@ -656,7 +662,11 @@ export function CartPage() {
 
               {/* Table Reference Note */}
               <div className="text-[11px] text-zinc-400 text-center pt-2">
-                Serving to <strong className="text-zinc-700">Table {session.tableNumber}</strong>
+                {pickupFrom ? (
+                  <strong className="text-zinc-700">{bill.delivery ? 'Delivery to your address' : 'Pickup: collect with your token'}</strong>
+                ) : (
+                  <>Serving to <strong className="text-zinc-700">Table {session.tableNumber}</strong></>
+                )}
                 {session.guestName ? ` for ${session.guestName}` : ''}
               </div>
             </div>
