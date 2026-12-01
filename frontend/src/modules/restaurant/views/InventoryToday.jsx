@@ -1,10 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import { ClipboardCheck, ShoppingCart } from 'lucide-react';
+import { ClipboardCheck, ShoppingCart, TrendingUp } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
-import { panelFetch } from '../api/client';
+import { panelFetch, usePanelAuth } from '../api/client';
 import { useInventoryWrite } from '../api/hooks';
 import { Badge, Button, Callout, Card, CardHeader, EmptyState, Input, Segmented, Skeleton } from '../components/ui';
 
@@ -16,6 +16,7 @@ const newRef = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.
 const UNIT = { g: 'kg', ml: 'l', pcs: 'pcs' };
 
 export function InventoryToday() {
+  const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
   const today = useQuery({ queryKey: ['panel', 'inventory', 'today'], queryFn: () => panelFetch('/v1/inventory/today', { noMock: true }), retry: false });
   const [days, setDays] = React.useState('1');
   const buy = useQuery({
@@ -81,6 +82,61 @@ export function InventoryToday() {
           </>
         )}
       </Card>
+      {isOwner && <Margins />}
     </div>
+  );
+}
+
+const pct = (bp) => (bp == null ? '—' : `${(bp / 100).toFixed(0)}%`);
+
+/** Owner: dishes above the target food cost (with a suggested price) and recent ingredient price rises. */
+function Margins() {
+  const report = useQuery({ queryKey: ['panel', 'inventory', 'margins'], queryFn: () => panelFetch('/v1/inventory/margins', { noMock: true }), retry: false });
+  const save = useInventoryWrite('Target saved');
+  const [target, setTarget] = React.useState('');
+  React.useEffect(() => {
+    if (report.data) setTarget(String(report.data.target_food_cost_bp / 100));
+  }, [report.data]);
+  if (!report.data) return null;
+  const r = report.data;
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader title="Margins · मुनाफ़ा" description="Dishes whose food cost is above your target, with a price that would bring them back. Menu prices never change by themselves."
+        actions={
+          <div className="flex items-center gap-1.5 text-[13px]">
+            Target food cost
+            <Input value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d]/g, ''))} className="h-8 w-14 text-right" aria-label="Target food cost %" />%
+            <Button size="sm" loading={save.isPending} disabled={!Number(target)} onClick={() => save.mutate({ path: '/margins', method: 'PUT', body: { target_food_cost_bp: Number(target) * 100 } })}>Save</Button>
+          </div>
+        } />
+      <div className="grid gap-4 p-5 md:grid-cols-2">
+        <div>
+          <p className="mb-2 text-[13px] font-semibold">Above target ({r.over_target.length} of {r.dishes_costed} costed dishes)</p>
+          {r.over_target.length === 0 ? <p className="text-xs text-text-muted">All costed dishes are within your target.</p> : (
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {r.over_target.slice(0, 15).map((d) => (
+                <li key={`${d.item_id}:${d.variant_id || ''}`} className="flex items-center justify-between gap-2 px-3 py-2 text-[13px]">
+                  <span className="min-w-0 flex-1 truncate">{d.name}<span className="block text-xs text-text-muted">cost {formatCurrency(d.cost_paise / 100)} · food cost {pct(d.food_cost_bp)}</span></span>
+                  <span className="text-right tabular-nums">{formatCurrency(d.price_paise / 100)} → <span className="font-semibold text-tone-green-fg">{formatCurrency(d.suggested_price_paise / 100)}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
+          <p className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold"><TrendingUp className="size-4" /> Price rises (14 days)</p>
+          {r.price_alerts.length === 0 ? <p className="text-xs text-text-muted">No ingredient got more than {r.price_alert_bp / 100}% dearer.</p> : (
+            <ul className="space-y-2">
+              {r.price_alerts.map((a, i) => (
+                <li key={i} className="rounded-lg border border-tone-amber/40 px-3 py-2 text-[13px]">
+                  <span className="font-medium">{a.name}</span> up {a.rise_percent}%: {formatCurrency(a.old_paise / 100)} → {formatCurrency(a.new_paise / 100)} per {a.per}
+                  {a.dishes.length > 0 && <span className="block text-xs text-text-muted">Hits {a.dishes.map((d) => d.name + (d.over ? ' (above target)' : '')).join(', ')}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </Card>
   );
 }

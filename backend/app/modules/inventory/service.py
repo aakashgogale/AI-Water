@@ -213,6 +213,9 @@ async def purchase(db, cafe_id: str, ingredient: Dict[str, Any], qty_milli: int,
     old = int(ingredient.get("avg_cost_mp") or 0)
     new_avg = unit_cost if on_hand == 0 or old == 0 else (on_hand * old + qty_milli * unit_cost) // (on_hand + qty_milli)
     if await post(db, cafe_id, ingredient, "purchase", qty_milli, key, ref={"note": note, "total_paise": total_paise}, by=by, cost_mp=unit_cost):
+        from app.modules.inventory import margins
+
+        await margins.note_purchase(db, cafe_id, ingredient, unit_cost)  # before the average moves
         await db.ingredients.update_one({"_id": ingredient["_id"]}, {"$set": {"avg_cost_mp": int(new_avg)}})
     return await get_ingredient(db, cafe_id, _id(ingredient))
 

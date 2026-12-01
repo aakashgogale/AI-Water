@@ -256,6 +256,32 @@ async def count_sheet(data: CountSheet, user: StaffUserResponse = Depends(STAFF)
     return {"lines": out, "variance_paise": total}
 
 
+class MarginSettings(BaseModel):
+    target_food_cost_bp: Optional[int] = Field(default=None, ge=500, le=9000)  # 5% to 90% of the price
+    price_alert_bp: Optional[int] = Field(default=None, ge=100, le=10000)  # alert on a rise of 1% to 100%
+
+
+@router.get("/margins")
+async def margin_report(user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    """Dishes above the target food cost with a suggested price, and recent ingredient price rises with the dishes hit."""
+    from app.modules.inventory import margins
+
+    await _on(db, user)
+    return await margins.report(db, user.cafe_id)
+
+
+@router.put("/margins")
+async def margin_settings(data: MarginSettings, user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    from app.modules.inventory import margins
+
+    await _on(db, user)
+    changes = {f"inventory_margins.{k}": v for k, v in data.model_dump(exclude_none=True).items()}
+    if changes:
+        await db.cafes.update_one({"_id": ObjectId(user.cafe_id) if ObjectId.is_valid(user.cafe_id) else user.cafe_id}, {"$set": changes})
+        await audit(db, user, "inventory.margins", "cafe", user.cafe_id, data.model_dump(exclude_none=True))
+    return await margins.report(db, user.cafe_id)
+
+
 @router.get("/suggested-purchases")
 async def suggested_purchases(days: int = Query(default=1, ge=1, le=7), user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     """What to buy for the next N days, each line with its reason; and how accurate past forecasts were."""
