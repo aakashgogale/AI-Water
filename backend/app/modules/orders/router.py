@@ -638,12 +638,15 @@ async def create_public_table_order(
     from app.modules.group_orders import service as group_service
 
     cart: Optional[Cart] = None
+    pickup_from: Optional[str] = None  # set for a pickup session (kiosk, website)
     active_group: Optional[Dict[str, Any]] = None
     effective_cart_id: Optional[str] = None
     if session:
         if session.cafe_id != cafe_id:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This table session belongs to another restaurant. Please rescan the QR code.")
-        table = await db.tables.find_one({"cafe_id": cafe_id, "number": str(session.table_number)})
+        # A pickup session (kiosk, website) has no table: its orders are parcels with a token.
+        pickup_from = str(session.table_id).split(":")[1] if str(session.table_id).startswith("pickup:") else None
+        table = None if pickup_from else await db.tables.find_one({"cafe_id": cafe_id, "number": str(session.table_number)})
         active_group = await group_service.find_active_group_for_session(db, cafe_id, session.session_id)
         if active_group and active_group["host_session_id"] != session.session_id:
             host_name = next(
@@ -664,7 +667,7 @@ async def create_public_table_order(
         if not data.items:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your cart is empty.")
         cart = _cart_from_public_items(cafe_id, data.items)
-    if not table or not table.get("is_active", True):
+    if not pickup_from and (not table or not table.get("is_active", True)):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unknown table. Please rescan the QR code.")
     try:
         snapshots = await service.price_cart_lines(cafe_id, cart)
@@ -732,11 +735,12 @@ async def create_public_table_order(
         "_id": order_id,
         "order_no": make_order_no(order_id),
         "cafe_id": cafe_id,
-        "table_id": str(table["_id"]),
-        "table_number": str(table["number"]),
+        "table_id": str(table["_id"]) if table else "",
+        "table_number": str(table["number"]) if table else "",
+        **({"order_type": "takeaway", "token_no": await _next_token(db, cafe_id)} if pickup_from else {}),
         "session_id": session.session_id if session else secrets.token_hex(12),
         "public_token": secrets.token_urlsafe(18),
-        "source": "ai_waiter" if cart.ai_assisted else "public_qr",
+        "source": pickup_from or ("ai_waiter" if cart.ai_assisted else "public_qr"),
         "visitor_id": data.visitor_id,
         "order_status": initial_status,
         "payment_status": payment_status,
@@ -1021,3 +1025,12 @@ async def get_public_bill(
         "total": round(bill["total_paise"] / 100, 2),
         "payment_status": order.get("payment_status"),
     }
+
+
+
+async def _next_token(db, cafe_id: str) -> int:
+    """Today's next parcel token (shared with the counter's parcel and phone orders)."""
+    from app.modules.pos.service import next_token
+    from app.timeutil import utcnow
+
+    return await next_token(db, cafe_id, utcnow())

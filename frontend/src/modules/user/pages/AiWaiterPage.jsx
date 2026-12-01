@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { VoiceButton } from '../components/VoiceButton';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Send, Sparkles, ShoppingBag, AlertCircle, Loader2, UtensilsCrossed } from 'lucide-react';
 import { BottomNav } from '../components/BottomNav';
@@ -342,6 +343,7 @@ export function AiWaiterPage() {
                 aria-label="Message the AI waiter"
                 className="flex-1 min-w-0 rounded-full border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs text-zinc-900 focus:outline-none focus:ring-1 focus:ring-zinc-900 disabled:opacity-60"
               />
+              <VoiceButton disabled={streaming} onText={(text) => send(text)} />
               <button
                 type="submit"
                 disabled={streaming || !input.trim()}

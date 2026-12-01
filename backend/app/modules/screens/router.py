@@ -260,3 +260,19 @@ async def set_alerts(data: AlertSettings, user: StaffUserResponse = Depends(OWNE
     await db.cafes.update_one({"_id": service._oid(user.cafe_id)}, {"$set": {"order_ready_whatsapp": data.order_ready_whatsapp}})
     await audit(db, user, "screens.order_ready_whatsapp", "cafe", user.cafe_id, data.model_dump())
     return data.model_dump()
+
+
+
+@device_router.post("/kiosk/session")
+async def kiosk_session(screen=Depends(current_screen), db=Depends(get_database)):
+    """A pickup session for the kiosk running the diner app: the same menu, cart and AI waiter, no table; its orders
+    are parcels with a token. A new one is asked for after every order and every idle reset."""
+    from app.modules.auth_tenancy.security import create_customer_session_token
+    from app.modules.auth_tenancy.sessions import open_session
+
+    _kind(screen, "kiosk")
+    cafe = await db.cafes.find_one({"_id": service._oid(screen["cafe_id"])}, {"slug": 1, "name": 1})
+    stored = await open_session(db, screen["cafe_id"], f"pickup:kiosk:{screen['_id']}", "")
+    token = create_customer_session_token(session_id=stored["session_id"], cafe_id=screen["cafe_id"], table_id=stored["table_id"], table_number="")
+    return {"session_token": token, "session_id": stored["session_id"], "expires_at": stored["expires_at"], "cafe_slug": (cafe or {}).get("slug"),
+            "cafe_name": (cafe or {}).get("name")}

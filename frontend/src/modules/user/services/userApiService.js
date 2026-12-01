@@ -202,6 +202,24 @@ export async function startTableSession(slug, table, { allowNew = true } = {}) {
   return session;
 }
 
+/**
+ * A pickup session (kiosk, website): no table; orders made in it are parcels with a token. `created` is the server's
+ * {session_token, session_id, expires_at}.
+ */
+export function startPickupSession(slug, created, source = 'kiosk') {
+  const session = {
+    token: created.session_token,
+    sessionId: created.session_id || null,
+    slug,
+    table: '',
+    pickup: source,
+    expiresAt: created.expires_at ? Date.parse(created.expires_at) : Date.now() + 4 * 60 * 60 * 1000,
+  };
+  storage.set(SESSION_KEY, session);
+  [SHARED_STORAGE_KEYS.USER_CART, 'tgfh_diner_promo', 'tgfh_diner_chat_session'].forEach((k) => storage.remove(k));
+  return session;
+}
+
 /** Returns the current table session's server id (works even for sessions saved before sessionId was stored). */
 export function getTableSessionId() {
   const s = getTableSession();
