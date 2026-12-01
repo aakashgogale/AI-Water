@@ -223,6 +223,10 @@ async def _store_job(db, job: Dict[str, Any]) -> None:
     p = job["payload"]
     cfg = await db.hub_channels.find_one({"cafe_id": p["cafe_id"], "channel": key}) or {}
     result = await registry.adapter(key).send(p["action"], "", p.get("data") or {}, cfg)
+    if p["action"] == "publish_menu":  # the platform took it: this is now what it shows
+        from app.modules.hub import menusync
+
+        await menusync.save_published(db, p["cafe_id"], key, (p.get("data") or {}).get("menu") or {})
     await db.hub_outbound_log.insert_one({"cafe_id": p["cafe_id"], "channel": key, "order_id": None, "action": p["action"], "result": result, "at": utcnow()})
 
 
@@ -240,8 +244,11 @@ register_jobs()
 async def run_watcher(db) -> None:
     while True:
         try:
+            from app.modules.hub import menusync
+
             for cafe_id in await db.hub_channels.distinct("cafe_id", {"enabled": True}):
                 await watch_cafe(db, cafe_id)
+                await menusync.sync_stock(db, cafe_id)  # dishes switched off anywhere reach every platform
         except asyncio.CancelledError:
             raise
         except Exception as exc:

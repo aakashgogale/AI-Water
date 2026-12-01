@@ -1,7 +1,7 @@
 """Aggregator Hub API (PR 1): channel settings (owner), the platform webhooks, and simulated orders for the mocks."""
 import json
 import secrets
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -11,7 +11,7 @@ from app.core import flags
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
-from app.modules.hub import inbox, registry, service
+from app.modules.hub import inbox, menusync, registry, service
 from app.modules.hub.adapters import AdapterError, MockAdapter, SignatureError
 from app.modules.platform.entitlements import check_count, gate
 from app.modules.platform.service import audit
@@ -224,3 +224,81 @@ async def set_overload(data: OverloadIn, user: StaffUserResponse = Depends(OWNER
                                   {"$set": {f"hub_overload.{k}": v for k, v in changes.items()}})
         await audit(db, user, "hub.overload", "cafe", user.cafe_id, changes)
     return await inbox.overload_settings(db, user.cafe_id)
+
+
+# --------------------------------------------------------------------------- menu sync
+
+class MenuRule(BaseModel):
+    percent: Optional[float] = Field(default=None, ge=-50, le=100)  # +12 = 12% more on this platform
+    round_to_paise: Optional[int] = Field(default=None, ge=1, le=10_000)
+    sections: Optional[List[str]] = Field(default=None, max_length=100)
+    overrides: Optional[Dict[str, Dict[str, Any]]] = None  # {item_id: {price_paise?, hidden?}}
+
+
+@router.get("/menu/{channel}")
+async def menu_preview(channel: str, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """What this platform would show, and the difference from what it shows now."""
+    await _on(db, user)
+    if channel not in registry.EXTERNAL:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown channel")
+    return await menusync.preview(db, user.cafe_id, channel)
+
+
+@router.put("/menu/{channel}/rules")
+async def menu_rules(channel: str, data: MenuRule, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """Price rule and choices for one platform. Only that platform's prices change (never dine-in, QR or counter)."""
+    await _on(db, user)
+    if channel not in registry.EXTERNAL:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown channel")
+    sets: Dict[str, Any] = {}
+    if data.percent is not None:
+        sets["menu.percent_bp"] = round(data.percent * 100)
+    if data.round_to_paise is not None:
+        sets["menu.round_to"] = data.round_to_paise
+    if data.sections is not None:
+        sets["menu.sections"] = [str(x)[:80] for x in data.sections]
+    if data.overrides is not None:
+        clean = {}
+        for item_id, ov in data.overrides.items():
+            entry = {}
+            if ov.get("price_paise") is not None:
+                entry["price_paise"] = max(0, int(ov["price_paise"]))
+            if ov.get("hidden"):
+                entry["hidden"] = True
+            if entry:
+                clean[str(item_id)[:40]] = entry
+        sets["menu.overrides"] = clean
+    if sets:
+        await db.hub_channels.update_one({"cafe_id": user.cafe_id, "channel": channel}, {"$set": sets}, upsert=True)
+        await audit(db, user, "hub.menu_rules", "channel", channel, sets)
+    return await menusync.preview(db, user.cafe_id, channel)
+
+
+@router.post("/menu/{channel}/publish")
+async def menu_publish(channel: str, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    await _on(db, user)
+    cfg = await db.hub_channels.find_one({"cafe_id": user.cafe_id, "channel": channel})
+    if not cfg or not cfg.get("enabled"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Switch the channel on first")
+    job = await menusync.publish(db, user.cafe_id, channel)
+    await audit(db, user, "hub.menu_publish", "channel", channel, {"job": job})
+    return {"queued": True, "job_id": job}
+
+
+class Availability(BaseModel):
+    available: bool
+
+
+@router.post("/menu/items/{item_id}/availability")
+async def item_availability(item_id: str, data: Availability, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """One tap: sold out (or back) here and on every platform."""
+    from bson import ObjectId
+
+    await _on(db, user)
+    res = await db.menu_items.update_one({"_id": ObjectId(item_id) if ObjectId.is_valid(item_id) else item_id, "cafe_id": user.cafe_id},
+                                         {"$set": {"is_available": data.available}, "$unset": {"auto_off": ""}})
+    if not res.matched_count:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Dish not found")
+    queued = await menusync.sync_stock(db, user.cafe_id)
+    await audit(db, user, "hub.item_availability", "menu_item", item_id, {"available": data.available})
+    return {"available": data.available, "platforms_told": queued}
