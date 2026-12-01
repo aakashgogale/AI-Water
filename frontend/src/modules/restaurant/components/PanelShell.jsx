@@ -228,7 +228,14 @@ const NAV = [
     section: 'Table & staff',
     items: [
       { href: '/restaurant/tables', label: 'Table view', icon: LayoutGrid, perm: ['tables', 'captain'] },
-      { href: '/restaurant/calls', label: 'Table requests', icon: HandPlatter, count: 'calls', tone: 'amber', perm: 'tables' },
+      {
+        label: 'Table requests',
+        icon: HandPlatter,
+        tabs: [
+          { href: '/restaurant/calls', label: 'Live', title: 'Table requests', count: 'calls', tone: 'amber', perm: 'tables' },
+          { href: '/restaurant/request-times', label: 'Response times', title: 'Response times', perm: 'reports' },
+        ],
+      },
       {
         label: 'Employees',
         icon: UserCog,

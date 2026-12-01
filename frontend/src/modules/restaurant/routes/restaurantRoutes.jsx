@@ -36,6 +36,7 @@ import { HubPayoutsView } from '../views/HubPayoutsView';
 import { HubGrowthView } from '../views/HubGrowthView';
 import { OnlineMenuSyncView } from '../views/OnlineMenuSyncView';
 import { StaffActivityView } from '../views/StaffActivityView';
+import { RequestTimesView } from '../views/RequestTimesView';
 import { SettingsView } from '../views/SettingsView';
 import { PrintersView } from '../views/PrintersView';
 import { BillingView } from '../views/BillingView';
@@ -100,6 +101,7 @@ export const restaurantRoutes = (
       <Route path="online/growth" element={<HubGrowthView />} />
       <Route path="online/menu" element={<OnlineMenuSyncView />} />
       <Route path="staff-activity" element={<StaffActivityView />} />
+      <Route path="request-times" element={<RequestTimesView />} />
       <Route path="menu/import" element={<PlanGate feature="ai_menu_tools"><MenuImportUploadView /></PlanGate>} />
       <Route path="menu/import/:id" element={<MenuImportReviewView />} />
       <Route path="web-design" element={<PlanGate feature="storefront_design"><StorefrontDesignerView /></PlanGate>} />

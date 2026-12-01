@@ -43,3 +43,14 @@ async def activity_csv(date_from: Optional[str] = Query(None), date_to: Optional
     await audit(db, user, "staff_activity.export", "cafe", user.cafe_id, {"from": start.isoformat(), "to": end.isoformat()})
     return Response(content=service.events_csv(data).encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="staff-activity.csv"'})
+
+
+@router.get("/table-requests")
+async def table_requests(date_from: Optional[str] = Query(None), date_to: Optional[str] = Query(None),
+                         slow_after: int = Query(default=180, ge=30, le=3600),
+                         user: StaffUserResponse = Depends(READER), db=Depends(get_database)):
+    """How fast guests' calls are answered: overall, by table, staff, hour, source (button / phone / QR) and reason."""
+    from app.modules.staff_activity import requests as table_requests_report
+
+    start, end = _range(date_from, date_to)
+    return await table_requests_report.report(db, user.cafe_id, start, end, slow_after)
