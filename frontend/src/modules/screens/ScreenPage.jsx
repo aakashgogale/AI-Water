@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode';
 import { env } from '@/shared/config/env';
 import { fetchPublicMenu } from '@/modules/user/services/userApiService';
+import { RELOAD_AFTER_MS, activeSlot, minutesIST, retryDelay } from './screenLogic';
 
 /**
  * /screen: a TV or tablet paired to a restaurant (M15). Unpaired, it shows a 6-digit code for the owner to type in
@@ -59,15 +60,20 @@ const newKey = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.
 
 export default function ScreenPage() {
   const [token, setToken] = useState(readToken);
-  const [screen, setScreen] = useState(null);
+  const [screen, setScreen] = useState(() => cacheGet('me'));
   const [problem, setProblem] = useState('');
 
   const load = useCallback(async () => {
     try {
-      setScreen(await call('/v1/device/screen'));
+      const me = await call('/v1/device/screen');
+      setScreen(me);
+      cacheSet('me', me);
       setProblem('');
     } catch (e) {
-      if (e.status === 401) {
+      if (e.status === 0) {
+        setProblem(''); // no network: keep showing the last screen; it reconnects by itself
+      } else if (e.status === 401) {
+        cacheSet('me', null);
         saveToken(null);
         setToken(null);
         setScreen(null);
@@ -141,6 +147,83 @@ function Pairing({ onPaired }) {
   );
 }
 
+// ------------------------------------------------------------------ staying alive without a network
+
+const cacheGet = (key) => {
+  try {
+    return JSON.parse(localStorage.getItem(`ht_screen_cache:${key}`) || 'null');
+  } catch {
+    return null;
+  }
+};
+const cacheSet = (key, value) => {
+  try {
+    localStorage.setItem(`ht_screen_cache:${key}`, JSON.stringify(value));
+  } catch {
+    // storage full or blocked: the screen still works, it just can't show the last state after a reload
+  }
+};
+
+/**
+ * Polls `fetcher` every `everyMs`, keeping the last good answer (also across reloads) when the network drops,
+ * backing off 2 s → 1 min while it is down, retrying at once when the browser says it is back, and reloading the
+ * page after a long outage (the app may have been updated meanwhile). Returns [data, 'ok' | 'reconnecting'].
+ */
+function useLive(key, fetcher, everyMs) {
+  const [data, setData] = useState(() => cacheGet(key));
+  const [status, setStatus] = useState('ok');
+  const fetchRef = useRef(fetcher);
+  fetchRef.current = fetcher;
+  useEffect(() => {
+    if (!key) return undefined;
+    let alive = true;
+    let timer;
+    let failures = 0;
+    let downSince = null;
+    const tick = async () => {
+      clearTimeout(timer);
+      try {
+        const value = await fetchRef.current();
+        if (!alive) return;
+        if (downSince && Date.now() - downSince > RELOAD_AFTER_MS) {
+          window.location.reload();
+          return;
+        }
+        failures = 0;
+        downSince = null;
+        setData(value);
+        cacheSet(key, value);
+        setStatus('ok');
+        timer = setTimeout(tick, everyMs);
+      } catch {
+        if (!alive) return;
+        failures += 1;
+        downSince = downSince || Date.now();
+        setStatus('reconnecting');
+        timer = setTimeout(tick, retryDelay(failures));
+      }
+    };
+    tick();
+    const onOnline = () => tick();
+    window.addEventListener('online', onOnline);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [key, everyMs]);
+  return [data, status];
+}
+
+function StatusDot({ status, dark = true }) {
+  if (status === 'ok') return null;
+  return (
+    <div className={`fixed bottom-3 right-3 z-50 flex items-center gap-2 rounded-full px-3 py-1.5 text-sm ${dark ? 'bg-black/70 text-white' : 'bg-white/90 text-zinc-800 shadow'}`}>
+      <span className="size-2 animate-pulse rounded-full bg-amber-400" /> Reconnecting…
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ token display
 
 function chime() {
@@ -163,36 +246,24 @@ function chime() {
 }
 
 function TokenBoard({ cfg, name }) {
-  const [board, setBoard] = useState({ preparing: [], ready: [] });
+  const [board, status] = useLive('tokens', () => call('/v1/device/tokens'), 4000);
   const [soundOn, setSoundOn] = useState(false);
   const seen = useRef(null);
   const [fresh, setFresh] = useState([]);
+  const ready = board?.ready ?? [];
   useEffect(() => {
-    let alive = true;
-    const tick = async () => {
-      try {
-        const b = await call('/v1/device/tokens');
-        if (!alive) return;
-        const before = seen.current;
-        const added = before ? b.ready.filter((t) => !before.has(t)) : [];
-        seen.current = new Set(b.ready);
-        if (added.length) {
-          setFresh(added);
-          if (cfg.chime && soundOn) chime();
-          setTimeout(() => alive && setFresh([]), 8000);
-        }
-        setBoard(b);
-      } catch {
-        // keep showing the last board; the next poll retries
-      }
-    };
-    tick();
-    const id = setInterval(tick, 4000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [cfg.chime, soundOn]);
+    const before = seen.current;
+    const added = before ? ready.filter((t) => !before.has(t)) : [];
+    seen.current = new Set(ready);
+    if (added.length) {
+      setFresh(added);
+      if (cfg.chime && soundOn) chime();
+      const id = setTimeout(() => setFresh([]), 8000);
+      return () => clearTimeout(id);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready.join(',')]);
   return (
     <div className="flex min-h-dvh flex-col bg-zinc-950 text-white" onClick={() => setSoundOn(true)}>
       <header className="flex items-center justify-between px-10 py-6">
@@ -203,18 +274,19 @@ function TokenBoard({ cfg, name }) {
         <section className="rounded-3xl bg-white/5 p-8">
           <h2 className="mb-6 text-3xl font-semibold text-amber-300">Preparing</h2>
           <div className="flex flex-wrap gap-4">
-            {board.preparing.map((t) => <span key={t} className="min-w-[5.5rem] rounded-2xl bg-white/10 px-5 py-3 text-center text-5xl font-bold tabular-nums">{t}</span>)}
+            {(board?.preparing ?? []).map((t) => <span key={t} className="min-w-[5.5rem] rounded-2xl bg-white/10 px-5 py-3 text-center text-5xl font-bold tabular-nums">{t}</span>)}
           </div>
         </section>
         <section className="rounded-3xl bg-emerald-500/10 p-8">
           <h2 className="mb-6 text-3xl font-semibold text-emerald-300">Ready · please collect</h2>
           <div className="flex flex-wrap gap-4">
-            {board.ready.map((t) => (
+            {ready.map((t) => (
               <span key={t} className={`min-w-[6.5rem] rounded-2xl px-6 py-4 text-center text-6xl font-extrabold tabular-nums ${fresh.includes(t) ? 'animate-pulse bg-emerald-400 text-zinc-950' : 'bg-emerald-500/20 text-emerald-100'}`}>{t}</span>
             ))}
           </div>
         </section>
       </div>
+      <StatusDot status={status} />
     </div>
   );
 }
@@ -222,69 +294,101 @@ function TokenBoard({ cfg, name }) {
 // ------------------------------------------------------------------ menu board
 
 function useMenu(slug, everyMs) {
-  const [menu, setMenu] = useState(null);
-  useEffect(() => {
-    if (!slug) return undefined;
-    let alive = true;
-    const load = () => fetchPublicMenu(slug).then((m) => alive && setMenu(m)).catch(() => {});
-    load();
-    const id = setInterval(load, everyMs);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [slug, everyMs]);
-  return menu;
+  return useLive(slug ? `menu:${slug}` : '', () => fetchPublicMenu(slug), everyMs);
 }
 
 const PER_PAGE = 16;
 
+/** Chunks sections into pages of about PER_PAGE dishes. */
+function paginate(sections) {
+  const out = [];
+  let current = [];
+  let count = 0;
+  sections.forEach((s) => {
+    for (let i = 0; i < s.items.length; i += PER_PAGE) {
+      const chunk = { label: s.label, items: s.items.slice(i, i + PER_PAGE) };
+      if (count + chunk.items.length > PER_PAGE && current.length) {
+        out.push({ kind: 'menu', sections: current });
+        current = [];
+        count = 0;
+      }
+      current.push(chunk);
+      count += chunk.items.length;
+    }
+  });
+  if (current.length) out.push({ kind: 'menu', sections: current });
+  return out;
+}
+
 function MenuBoard({ cfg, slug, name }) {
-  const menu = useMenu(slug, 60_000); // prices, sold-out dishes and time-slot sections follow the menu within a minute
+  const [menu, status] = useMenu(slug, 60_000); // prices, sold-out dishes and time-slot sections follow the menu within a minute
   const [page, setPage] = useState(0);
+  const [clock, setClock] = useState(() => minutesIST());
+  useEffect(() => {
+    const id = setInterval(() => setClock(minutesIST()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const slot = activeSlot(cfg.slots, clock);
   const pages = useMemo(() => {
     if (!menu) return [];
-    const wanted = new Set((cfg.categories || []).map((c) => c.toLowerCase()));
+    const wanted = new Set(((slot ? slot.categories : cfg.categories) || []).map((c) => c.toLowerCase()));
     const sections = menu.categories
       .filter((c) => !wanted.size || wanted.has(c.label.toLowerCase()))
-      .map((c) => ({ label: c.label, items: menu.items.filter((i) => i.category.toLowerCase() === c.label.toLowerCase()) }))
+      .map((c) => ({ label: c.label, items: menu.items.filter((i) => i.category.toLowerCase() === c.label.toLowerCase() && !i.isCombo) }))
       .filter((s) => s.items.length);
-    const out = [];
-    let current = [];
-    let count = 0;
-    sections.forEach((s) => {
-      for (let i = 0; i < s.items.length; i += PER_PAGE) {
-        const chunk = { label: s.label, items: s.items.slice(i, i + PER_PAGE) };
-        if (count + chunk.items.length > PER_PAGE && current.length) {
-          out.push(current);
-          current = [];
-          count = 0;
-        }
-        current.push(chunk);
-        count += chunk.items.length;
-      }
-    });
-    if (current.length) out.push(current);
+    const out = paginate(sections);
+    const combos = menu.items.filter((i) => i.isCombo);
+    if (cfg.combos && combos.length) out.push({ kind: 'combos', items: combos.slice(0, 8) });
+    if (cfg.offers && (menu.deals ?? []).length) out.push({ kind: 'offers', deals: menu.deals.slice(0, 6) });
     return out;
-  }, [menu, cfg.categories]);
+  }, [menu, cfg.categories, cfg.combos, cfg.offers, slot]);
   useEffect(() => {
     if (pages.length < 2) return undefined;
     const id = setInterval(() => setPage((p) => (p + 1) % pages.length), cfg.rotate_seconds * 1000);
     return () => clearInterval(id);
   }, [pages.length, cfg.rotate_seconds]);
   const dark = cfg.theme !== 'light';
-  const shown = pages[page % Math.max(1, pages.length)] || [];
+  const shown = pages[page % Math.max(1, pages.length)];
+  const accent = dark ? 'text-amber-300' : 'text-amber-700';
   return (
     <div className={`min-h-dvh px-10 py-8 ${dark ? 'bg-zinc-950 text-white' : 'bg-amber-50 text-zinc-900'}`}>
       <header className="mb-6 flex items-end justify-between">
-        <h1 className="text-4xl font-bold">{name || 'Menu'}</h1>
+        <h1 className="text-4xl font-bold">{name || 'Menu'}{slot && <span className="ml-4 text-xl font-normal opacity-60">{slot.categories.join(' · ')}</span>}</h1>
         {pages.length > 1 && <p className="text-lg opacity-60">{(page % pages.length) + 1} / {pages.length}</p>}
       </header>
-      {!menu ? <p className="text-2xl opacity-60">Loading the menu…</p> : (
+      {!menu ? <p className="text-2xl opacity-60">Loading the menu…</p> : !shown ? null : shown.kind === 'offers' ? (
+        <section>
+          <h2 className={`mb-6 text-4xl font-bold ${accent}`}>Today’s offers</h2>
+          <div className="grid grid-cols-2 gap-6">
+            {shown.deals.map((d, i) => (
+              <div key={d.code || i} className={`rounded-3xl p-8 ${dark ? 'bg-white/10' : 'bg-white shadow'}`}>
+                <p className="text-3xl font-bold">{d.title || d.description || d.code}</p>
+                {d.code && <p className="mt-3 text-xl opacity-70">Use code <span className="font-mono font-bold">{d.code}</span></p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : shown.kind === 'combos' ? (
+        <section>
+          <h2 className={`mb-6 text-4xl font-bold ${accent}`}>Combos</h2>
+          <div className="grid grid-cols-2 gap-6">
+            {shown.items.map((i) => (
+              <div key={i.id} className={`flex items-center gap-5 rounded-3xl p-6 ${dark ? 'bg-white/10' : 'bg-white shadow'}`}>
+                {cfg.show_images && i.imageUrl && <img src={i.imageUrl} alt="" className="size-24 rounded-2xl object-cover" />}
+                <span className="flex-1">
+                  <span className="block text-2xl font-semibold">{i.name}</span>
+                  {i.originalPrice && <span className="text-lg line-through opacity-50">₹{i.originalPrice}</span>}
+                </span>
+                <span className="text-3xl font-bold tabular-nums">₹{i.price}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
         <div className="columns-2 gap-10">
-          {shown.map((section) => (
+          {shown.sections.map((section) => (
             <section key={`${section.label}-${section.items[0]?.id}`} className="mb-8 break-inside-avoid">
-              <h2 className={`mb-3 border-b pb-2 text-2xl font-semibold ${dark ? 'border-white/20 text-amber-300' : 'border-zinc-300 text-amber-700'}`}>{section.label}</h2>
+              <h2 className={`mb-3 border-b pb-2 text-2xl font-semibold ${dark ? 'border-white/20' : 'border-zinc-300'} ${accent}`}>{section.label}</h2>
               <ul className="space-y-3">
                 {section.items.map((i) => (
                   <li key={i.id} className="flex items-center gap-4">
@@ -294,9 +398,7 @@ function MenuBoard({ cfg, slug, name }) {
                       <span className="block text-xl font-medium">{i.name}</span>
                       {cfg.show_descriptions && i.description && <span className="block truncate text-sm opacity-60">{i.description}</span>}
                     </span>
-                    <span className="text-xl font-semibold tabular-nums">
-                      {i.variants.length ? i.variants.map((v) => `₹${v.price}`).join(' / ') : `₹${i.price}`}
-                    </span>
+                    <span className="text-xl font-semibold tabular-nums">{i.variants.length ? i.variants.map((v) => `₹${v.price}`).join(' / ') : `₹${i.price}`}</span>
                   </li>
                 ))}
               </ul>
@@ -304,6 +406,7 @@ function MenuBoard({ cfg, slug, name }) {
           ))}
         </div>
       )}
+      <StatusDot status={status} dark={dark} />
     </div>
   );
 }
@@ -311,7 +414,7 @@ function MenuBoard({ cfg, slug, name }) {
 // ------------------------------------------------------------------ kiosk
 
 function Kiosk({ cfg, slug, name }) {
-  const menu = useMenu(slug, 120_000);
+  const [menu, netStatus] = useMenu(slug, 120_000);
   const [cat, setCat] = useState(null);
   const [cart, setCart] = useState([]);
   const [picking, setPicking] = useState(null);
@@ -480,7 +583,8 @@ function Kiosk({ cfg, slug, name }) {
               {cfg.pay_upi && <button type="button" onClick={() => setDetails({ ...details, pay: 'upi' })} className={`rounded-2xl border py-4 text-lg font-semibold ${details.pay === 'upi' ? 'border-zinc-900 bg-zinc-900 text-white' : 'bg-white'}`}>Pay by UPI</button>}
             </div>
             {error && <p className="text-lg text-rose-600">{error}</p>}
-            <button type="button" disabled={busy || !quote} onClick={place} className="w-full rounded-2xl bg-emerald-600 py-5 text-2xl font-bold text-white disabled:opacity-40">
+            {netStatus !== 'ok' && <p className="text-lg text-amber-700">Waiting for the internet. Orders can’t be placed for a moment.</p>}
+            <button type="button" disabled={busy || !quote || netStatus !== 'ok'} onClick={place} className="w-full rounded-2xl bg-emerald-600 py-5 text-2xl font-bold text-white disabled:opacity-40">
               {busy ? 'Placing…' : `Place order${quote ? ` · ${rupees(quote.total_paise)}` : ''}`}
             </button>
           </div>

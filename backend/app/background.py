@@ -18,6 +18,7 @@ from app.core.leases import run_singleton
 from app.modules.push import jobs as push_jobs  # noqa: F401  (registers the push.* job handlers)
 from app.modules.hub import delivery as hub_delivery  # noqa: F401  (registers the hub.delivery.* job handlers)
 from app.modules.hub import inbox as hub_inbox
+from app.modules.screens import alerts as order_ready_alerts
 from app.modules.hub import service as hub_service  # noqa: F401  (registers the hub.* job handlers, one lane per channel)
 from app.modules.announcements.service import run_scheduler as run_announcement_scheduler
 from app.modules.billing.service import run_billing_sweeper
@@ -77,6 +78,8 @@ def start(db, *, singletons: bool, realtime_tail: bool) -> List[asyncio.Task]:
     # Stock deductions and loyalty points follow order events (idempotent; their sweepers are the safety net).
     EventBus(db).subscribe(inventory_service.on_domain_event)
     EventBus(db).subscribe(loyalty_service.on_domain_event)
+    # Pickup orders: "your order is ready" on WhatsApp, when the owner has it on.
+    EventBus(db).subscribe(order_ready_alerts.on_domain_event)
     for task in tasks:
         register_task(task.get_name(), task)  # the health page alerts if one of these stops
     return tasks

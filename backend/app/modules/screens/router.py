@@ -239,3 +239,24 @@ async def button_events(adapter: str, data: Presses, screen=Depends(current_scre
             result, call = f"error: {exc}", None
         out.append({"button": event.get("button"), "result": result, "table": (call or {}).get("table_number")})
     return {"results": out}
+
+
+class AlertSettings(BaseModel):
+    order_ready_whatsapp: bool
+
+
+@router.get("/alerts")
+async def get_alerts(user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    from app.modules.screens import alerts
+
+    await _on(db, user)
+    return {"order_ready_whatsapp": await alerts.enabled(db, user.cafe_id)}
+
+
+@router.put("/alerts")
+async def set_alerts(data: AlertSettings, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """WhatsApp "your order is ready" for pickup orders with a mobile number (off by default: each message costs)."""
+    await _on(db, user)
+    await db.cafes.update_one({"_id": service._oid(user.cafe_id)}, {"$set": {"order_ready_whatsapp": data.order_ready_whatsapp}})
+    await audit(db, user, "screens.order_ready_whatsapp", "cafe", user.cafe_id, data.model_dump())
+    return data.model_dump()
