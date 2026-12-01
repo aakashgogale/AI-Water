@@ -94,3 +94,30 @@ async def manual_discount(order_id: str, data: ManualDiscountIn, current_user: S
                  "reason": data.reason, "total_paise": updated.get("total_paise")})
     updated["id"] = str(updated["_id"])
     return OrderResponse(**updated)
+
+
+@router.get("/pairs")
+async def often_ordered_with(ids: str, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """Upsell hint for the ticket: the dishes most often ordered with these in the last 30 days (up to 3, available)."""
+    from collections import Counter
+    from datetime import timedelta
+
+    from bson import ObjectId
+
+    from app.timeutil import utcnow
+
+    wanted = [i for i in ids.split(",") if i][:20]
+    if not wanted:
+        return []
+    counts: Counter = Counter()
+    async for o in db.orders.find({"cafe_id": current_user.cafe_id, "created_at": {"$gte": utcnow() - timedelta(days=30)},
+                                   "items.item_id": {"$in": wanted}, "order_status": {"$nin": ["cancelled", "expired"]}},
+                                  {"items.item_id": 1}).sort("created_at", -1).limit(2000):
+        for item_id in {str(i.get("item_id")) for i in o.get("items") or []}:
+            if item_id not in wanted:
+                counts[item_id] += 1
+    ids_top = [i for i, _ in counts.most_common(10) if ObjectId.is_valid(i)]
+    items = {str(m["_id"]): m async for m in db.menu_items.find({"_id": {"$in": [ObjectId(i) for i in ids_top]}, "cafe_id": current_user.cafe_id,
+                                                                 "is_available": {"$ne": False}}, {"name": 1, "price_paise": 1})}
+    return [{"id": i, "name": items[i]["name"], "price_paise": items[i].get("price_paise"), "orders_together": counts[i]}
+            for i in ids_top if i in items][:3]

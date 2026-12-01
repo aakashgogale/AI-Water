@@ -29,8 +29,11 @@ import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { loyaltyGuest, posQuoteRequest, useCafe, useCombosAvailable, useCreateStaffOrder, useFlags, useFullMenu, useTables } from '../api/hooks';
 import { buildIndex, parseQuery, readRecent, rememberRecent, searchItems } from '../lib/posSearch';
 import { PrintBillButton } from '../components/PrintBillButton';
-import { errorMessage } from '../api/client';
+import { errorMessage, panelFetch } from '../api/client';
 import { orderNo, orderPlace } from '../lib/order-flow';
+import { enqueue as queueOffline, flush as flushOffline, queued as offlineQueued } from '../lib/offlineOutbox';
+import { parseSpokenOrder } from '../lib/voiceOrder';
+import { VoiceButton } from '@/modules/user/components/VoiceButton';
 import { useToast } from '@/shared/ui/toast';
 import {
   Badge,
@@ -348,10 +351,21 @@ export function NewOrderView() {
           ? 'Add the customer’s name and phone'
           : quoteError || (quote?.deal_error && appliedCode ? quote.deal_error : '');
 
+  const saveOffline = (body) => {
+    try {
+      queueOffline(body);
+      setOutboxCount(offlineQueued().length);
+      toast('No internet: order saved on this phone. It goes to the kitchen as soon as you are back online.', 'warning', 5000);
+      reset();
+    } catch (err) {
+      toast(err.message, 'danger', 6000);
+    }
+  };
+
   const submit = () => {
-    if (problem || create.isPending || !fresh) return;
-    create.mutate(
-      {
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (problem || create.isPending || (!fresh && !offline)) return;
+    const body = {
         order_type: orderType,
         table_number: orderType === 'dine_in' ? tableNumber : undefined,
         customer_name: customerName.trim() || undefined,
@@ -366,14 +380,48 @@ export function NewOrderView() {
         redeem_points: redeemPoints || undefined,
         referral_code: referralCode.trim() || undefined,
         idempotency_key: ticketKey,
+    };
+    if (offline) {
+      saveOffline(body);
+      return;
+    }
+    create.mutate(body, {
+      onSuccess: (order) => {
+        setPlaced({ order, change: payMethod === 'cash' && cashPaise > 0 ? change : null });
+        toast(`${orderPlace(order)} sent to the kitchen`, 'success', 2500);
       },
-      {
-        onSuccess: (order) => {
-          setPlaced({ order, change: payMethod === 'cash' && cashPaise > 0 ? change : null });
-          toast(`${orderPlace(order)} sent to the kitchen`, 'success', 2500);
-        },
-      }
-    );
+      onError: (err) => {
+        if (!err?.status) saveOffline(body); // the network dropped while sending: keep it, same key, sent once later
+      },
+    });
+  };
+
+  // Orders saved offline go out (oldest first, each once) when the connection is back, and every 15 s meanwhile.
+  const [outboxCount, setOutboxCount] = React.useState(() => offlineQueued().length);
+  const sendQueued = React.useCallback(async () => {
+    if (!offlineQueued().length) return;
+    const res = await flushOffline((b) => panelFetch('/v1/pos/orders', { method: 'POST', body: b }));
+    setOutboxCount(res.left);
+    if (res.sent) toast(`${res.sent} saved order${res.sent > 1 ? 's' : ''} sent to the kitchen`, 'success', 3000);
+    if (res.failed) toast(`${res.failed} saved order${res.failed > 1 ? 's were' : ' was'} refused: check the list`, 'danger', 6000);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  React.useEffect(() => {
+    sendQueued();
+    window.addEventListener('online', sendQueued);
+    const id = setInterval(sendQueued, 15_000);
+    return () => {
+      window.removeEventListener('online', sendQueued);
+      clearInterval(id);
+    };
+  }, [sendQueued]);
+
+  // Voice: "do paneer tikka aur ek lassi" → lines (on the phone itself, works offline).
+  const onVoice = (text) => {
+    const { lines: spoken, unmatched } = parseSpokenOrder(text, searchIndex);
+    spoken.forEach((l) => (l.variant ? addLine(l.item, { variant: l.variant }, l.quantity) : tapDish(l.item, l.quantity)));
+    if (spoken.length) toast(`Added: ${spoken.map((l) => `${l.quantity} × ${l.item.name}`).join(', ')}`, 'success', 2500);
+    if (unmatched.length) toast(`Didn't catch: ${unmatched.join(', ')}`, 'warning', 4000);
   };
 
   // F1-F4 pressed: the order goes out as soon as the server has priced it (usually a fraction of a second).
@@ -434,6 +482,12 @@ export function NewOrderView() {
       <div className="grid items-start gap-3 sm:gap-4 lg:gap-5 md:grid-cols-[minmax(0,1fr)_285px] lg:grid-cols-[minmax(0,1fr)_295px] xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* ------------------------------------------------------------ menu */}
         <div className="min-w-0">
+          {outboxCount > 0 && (
+            <div className="mb-2 flex items-center justify-between rounded-lg border border-tone-amber/50 bg-tone-amber-soft px-3 py-2 text-[13px] text-tone-amber-fg">
+              <span>{outboxCount} order{outboxCount > 1 ? 's' : ''} saved offline, waiting to go to the kitchen</span>
+              <Button size="sm" onClick={sendQueued}>Send now</Button>
+            </div>
+          )}
           {/* Sticky search, view toggle & category filter */}
           <div className="sticky top-14 z-10 -mx-1 mb-3.5 bg-bg/95 pt-1 pb-2.5 backdrop-blur-md">
             <div className="mb-2.5 flex items-center gap-2">
@@ -449,6 +503,7 @@ export function NewOrderView() {
                   aria-label="Search dishes"
                   autoFocus
                 />
+                <span className="absolute right-9 top-1/2 -translate-y-1/2"><VoiceButton onText={onVoice} /></span>
                 {search && (
                   <button
                     type="button"
@@ -698,6 +753,7 @@ export function NewOrderView() {
                     </span>
                   </div>
                   {quote?.deal_error && appliedCode && <p className="mt-1 text-xs text-tone-red-fg">{quote.deal_error}</p>}
+                  <OftenWith lines={lines} menuById={menuById} onAdd={(item) => tapDish(item)} />
                   <PosLoyalty
                     phone={loyaltyPhone || customerPhone}
                     setPhone={setLoyaltyPhone}
@@ -1083,3 +1139,32 @@ function Placed({ placed, onNew, onBoard, toast }) {
 }
 
 export default NewOrderView;
+
+/** Upsell: what guests usually add to these dishes (last 30 days of orders). Tap to add. Hidden offline. */
+function OftenWith({ lines, menuById, onAdd }) {
+  const ids = [...new Set(lines.map((l) => l.itemId))].sort().join(',');
+  const [pairs, setPairs] = React.useState([]);
+  React.useEffect(() => {
+    if (!ids || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      setPairs([]);
+      return undefined;
+    }
+    let alive = true;
+    const t = setTimeout(() => {
+      panelFetch('/v1/pos/pairs', { query: { ids }, noMock: true }).then((p) => alive && setPairs(p)).catch(() => alive && setPairs([]));
+    }, 400);
+    return () => { alive = false; clearTimeout(t); };
+  }, [ids]);
+  const shown = pairs.filter((p) => menuById.get(p.id));
+  if (!shown.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+      <span className="text-text-muted">Often with this:</span>
+      {shown.map((p) => (
+        <button key={p.id} type="button" onClick={() => onAdd(menuById.get(p.id))} className="rounded-full border border-border px-2.5 py-1 hover:border-accent">
+          + {p.name}
+        </button>
+      ))}
+    </div>
+  );
+}
