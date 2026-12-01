@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     WHATSAPP_BOOKING_TEMPLATE: str = "table_booking_confirmed"
     WHATSAPP_BOOKING_REMINDER_TEMPLATE: str = "table_booking_reminder"
     WHATSAPP_WAITLIST_TEMPLATE: str = "waitlist_table_ready"
+    # Add-ons: "your order is ready" for pickup orders ({{1}} restaurant, {{2}} token).
+    WHATSAPP_ORDER_READY_TEMPLATE: str = "order_ready_pickup"
     # Kitchen events (order placed, status changed, payment approved) are saved inside the order write and published
     # from there, so a crash between saving and publishing can no longer lose a KOT. False = publish directly (old way).
     ORDER_OUTBOX_ENABLED: bool = True

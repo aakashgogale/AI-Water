@@ -3,6 +3,8 @@
 import * as React from 'react';
 import { MonitorSmartphone, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
+import { useQuery } from '@tanstack/react-query';
+import { panelFetch } from '../api/client';
 import { useFullMenu, useScreens, useScreenWrite, useTables } from '../api/hooks';
 import {
   Badge, Button, Callout, Card, CardHeader, Drawer, EmptyState, FormSection, Input, PageHeader, Segmented, Select, Skeleton,
@@ -49,6 +51,7 @@ export function ScreensView() {
     <div>
       <PageHeader title="Screens" description="TVs and tablets for the front of house. Each one is paired once and can be removed at any time."
         actions={<Button variant="primary" onClick={() => setAdding(true)}><Plus /> Add screen</Button>} />
+      <ReadyAlerts />
       <Callout tone="blue" className="mb-4" title="To pair a screen">
         Open <code className="rounded bg-surface-alt px-1">{origin}/screen</code> on the TV or tablet, then press <b>Add screen</b> and type the code it shows.
       </Callout>
@@ -177,6 +180,9 @@ function MenuBoardSettings({ cfg, set }) {
         </div>
         <Row label="Photos"><Toggle checked={cfg.show_images} onChange={(v) => set('show_images', v)} label="Photos" /></Row>
         <Row label="Descriptions"><Toggle checked={cfg.show_descriptions} onChange={(v) => set('show_descriptions', v)} label="Descriptions" /></Row>
+        <Row label="Combos page"><Toggle checked={cfg.combos !== false} onChange={(v) => set('combos', v)} label="Combos page" /></Row>
+        <Row label="Offers page" hint="Your live deals and their codes."><Toggle checked={cfg.offers !== false} onChange={(v) => set('offers', v)} label="Offers page" /></Row>
+        <SlotsEditor slots={cfg.slots || []} names={names} onChange={(v) => set('slots', v)} />
         <Row label="Theme">
           <Segmented size="sm" value={cfg.theme} onChange={(v) => set('theme', v)} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }]} label="Theme" />
         </Row>
@@ -184,6 +190,33 @@ function MenuBoardSettings({ cfg, set }) {
         <TextField label="Title" value={cfg.title} onChange={(e) => set('title', e.target.value)} placeholder="Menu" />
       </div>
     </FormSection>
+  );
+}
+
+/** Time slots: during each, the board shows only those sections (breakfast 07:00-11:00, lunch …). */
+function SlotsEditor({ slots, names, onChange }) {
+  const update = (i, patch) => onChange(slots.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  return (
+    <div className="rounded-md border border-border p-3">
+      <p className="mb-2 text-[13px] font-medium">Time slots <span className="font-normal text-text-muted">(optional: outside them the sections above show)</span></p>
+      {slots.map((s, i) => (
+        <div key={i} className="mb-2 space-y-1.5 rounded-md bg-surface-alt/60 p-2">
+          <div className="flex items-center gap-2 text-[13px]">
+            <Input type="time" value={s.from} onChange={(e) => update(i, { from: e.target.value })} className="h-8 w-28" aria-label="From" />
+            to
+            <Input type="time" value={s.to} onChange={(e) => update(i, { to: e.target.value })} className="h-8 w-28" aria-label="To" />
+            <Button size="icon-sm" variant="danger-ghost" aria-label="Remove slot" onClick={() => onChange(slots.filter((_, j) => j !== i))}><Trash2 /></Button>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {names.map((n) => (
+              <button key={n} type="button" onClick={() => update(i, { categories: s.categories.includes(n) ? s.categories.filter((x) => x !== n) : [...s.categories, n] })}
+                className={cn('rounded-md border px-2 py-0.5 text-xs', s.categories.includes(n) ? 'border-accent bg-accent text-accent-fg' : 'border-border')}>{n}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <Button size="sm" onClick={() => onChange([...slots, { from: '07:00', to: '11:00', categories: [] }])}>Add time slot</Button>
+    </div>
   );
 }
 
@@ -248,3 +281,18 @@ function ButtonSettings({ cfg, set, unknown }) {
 }
 
 export default ScreensView;
+
+/** "Your order is ready" on WhatsApp for pickup orders with a mobile number (each message costs, so it is a switch). */
+function ReadyAlerts() {
+  const alerts = useQuery({ queryKey: ['panel', 'screens', 'alerts'], queryFn: () => panelFetch('/v1/screens/alerts', { noMock: true }), retry: false });
+  const save = useScreenWrite('Saved');
+  if (!alerts.data) return null;
+  return (
+    <Card className="mb-4">
+      <div className="flex items-center justify-between gap-3 px-5 py-3 text-[13px]">
+        <span><b>WhatsApp “your order is ready”</b><span className="block text-xs text-text-muted">For parcel, phone and kiosk orders with a mobile number, when the token turns ready. Guests who turned on alerts in the menu also get a push.</span></span>
+        <Toggle checked={alerts.data.order_ready_whatsapp} onChange={(v) => save.mutate({ path: '/alerts', method: 'PUT', body: { order_ready_whatsapp: v } }, { onSuccess: () => alerts.refetch() })} label="Order ready WhatsApp" />
+      </div>
+    </Card>
+  );
+}

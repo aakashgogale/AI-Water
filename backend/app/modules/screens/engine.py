@@ -13,7 +13,8 @@ BUTTON_ACTIONS = {"call": "waiter", "water": "water", "bill": "bill"}
 
 DEFAULTS: Dict[str, Dict[str, Any]] = {
     "token_board": {"order_types": ["takeaway", "phone"], "ready_minutes": 20, "title": "", "chime": True},
-    "menu_board": {"categories": [], "rotate_seconds": 12, "show_images": True, "show_descriptions": False, "theme": "dark", "title": ""},
+    "menu_board": {"categories": [], "rotate_seconds": 12, "show_images": True, "show_descriptions": False, "theme": "dark", "title": "",
+                   "offers": True, "combos": True, "slots": []},  # slots: [{from "07:00", to "11:00", categories: [...]}]
     "kiosk": {"idle_seconds": 90, "pay_counter": True, "pay_upi": True, "ask_phone": True, "welcome": ""},
     "button_hub": {"adapter": "mock", "buttons": {}},
 }
@@ -45,6 +46,8 @@ def clean_config(kind: str, changes: Optional[Dict[str, Any]]) -> Dict[str, Any]
             out[key] = [str(c).strip()[:80] for c in (value or []) if str(c).strip()][:50]
         elif key == "buttons":
             out[key] = clean_buttons(value)
+        elif key == "slots":
+            out[key] = clean_slots(value)
         elif key == "theme":
             if value not in ("dark", "light"):
                 raise ScreenError("theme is dark or light")
@@ -65,6 +68,25 @@ def clean_config(kind: str, changes: Optional[Dict[str, Any]]) -> Dict[str, Any]
             out[key] = str(value or "").strip()[:80]
     if kind == "kiosk" and out.get("pay_counter") is False and out.get("pay_upi") is False:
         raise ScreenError("Keep at least one way to pay")
+    return out
+
+
+def clean_slots(value: Any) -> List[Dict[str, Any]]:
+    """A board's time slots: during each, only those sections show (breakfast 07:00-11:00 ...)."""
+    import re
+
+    if not isinstance(value, list) or len(value) > 8:
+        raise ScreenError("Up to 8 time slots")
+    hhmm = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+    out = []
+    for slot in value:
+        start, end = str((slot or {}).get("from") or ""), str((slot or {}).get("to") or "")
+        if not hhmm.match(start) or not hhmm.match(end) or start == end:
+            raise ScreenError("Each slot needs a from and to time, like 07:00 and 11:00")
+        cats = [str(c).strip()[:80] for c in (slot.get("categories") or []) if str(c).strip()][:50]
+        if not cats:
+            raise ScreenError("Pick the sections for each time slot")
+        out.append({"from": start, "to": end, "categories": cats})
     return out
 
 
