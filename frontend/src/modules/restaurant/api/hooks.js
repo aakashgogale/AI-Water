@@ -196,8 +196,31 @@ export function useStaffCalls() {
   });
 }
 
+const offlineCache = {
+  read(key) {
+    try {
+      return JSON.parse(localStorage.getItem(`panel_offline:${key}`) || 'null') ?? undefined;
+    } catch {
+      return undefined;
+    }
+  },
+  write(key, value) {
+    try {
+      localStorage.setItem(`panel_offline:${key}`, JSON.stringify(value));
+    } catch {
+      // full: the screen just won't open offline
+    }
+    return value;
+  },
+};
+
 export function useTables() {
-  return useQuery({ queryKey: panelKeys.tables, queryFn: () => panelFetch('/v1/tables'), enabled: enabled() });
+  return useQuery({
+    queryKey: panelKeys.tables,
+    queryFn: async () => offlineCache.write('tables', await panelFetch('/v1/tables')),
+    placeholderData: () => offlineCache.read('tables'), // shown at once and when offline (captain at the table)
+    enabled: enabled(),
+  });
 }
 
 export function useLiveTables() {
@@ -211,7 +234,12 @@ export function useLiveTables() {
 }
 
 export function useFullMenu() {
-  return useQuery({ queryKey: panelKeys.menu, queryFn: () => panelFetch('/v1/admin/menu'), enabled: enabled() });
+  return useQuery({
+    queryKey: panelKeys.menu,
+    queryFn: async () => offlineCache.write('menu', await panelFetch('/v1/admin/menu')),
+    placeholderData: () => offlineCache.read('menu'),
+    enabled: enabled(),
+  });
 }
 
 /** Combo ideas learnt from the restaurant's orders; fetched only once the owner opens the ideas panel. */
