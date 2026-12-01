@@ -1,5 +1,6 @@
 """Aggregator Hub API (PR 1): channel settings (owner), the platform webhooks, and simulated orders for the mocks."""
 import json
+import re
 import secrets
 from typing import Any, Dict, List, Optional
 
@@ -540,3 +541,53 @@ async def dispute_pack(batch_id: str, user: StaffUserResponse = Depends(OWNER), 
     await audit(db, user, "hub.dispute_export", "payout", batch_id, {})
     return Response(content=recon.dispute_csv(batch, orders).encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="{batch["channel"]}-dispute-{batch["period"]["from"]}.csv"'})
+
+
+# --------------------------------------------------------------------------- growth (owner)
+
+class GrowthIn(BaseModel):
+    bag_qr: Optional[bool] = None
+    offer_code: Optional[str] = Field(default=None, max_length=32)
+    whatsapp: Optional[str] = Field(default=None, max_length=16)
+    caption: Optional[str] = Field(default=None, max_length=48)
+
+
+@router.get("/growth")
+async def get_growth(month: Optional[str] = None, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """Commission paid to platforms this month against what direct orders (bag QR offer code) saved."""
+    import datetime as dt
+
+    from app.modules.hub import growth
+
+    await _on(db, user)
+    try:
+        d = dt.date.fromisoformat(f"{month}-01") if month else dt.datetime.now(dt.timezone.utc).date()
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Months look like 2026-12")
+    return {"settings": await growth.settings_for(db, user.cafe_id), **await growth.dashboard(db, user.cafe_id, d)}
+
+
+@router.put("/growth")
+async def set_growth(data: GrowthIn, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    from app.modules.hub import growth
+
+    await _on(db, user)
+    sets = {}
+    if data.offer_code is not None:
+        code = data.offer_code.strip().upper()
+        if code and not await db.deals.find_one({"cafe_id": user.cafe_id, "code": {"$regex": f"^{re.escape(code)}$", "$options": "i"}}):
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Create the deal {code} first (Menu > Deals), then use it here")
+        sets["hub_growth.offer_code"] = code
+    if data.whatsapp is not None:
+        digits = "".join(ch for ch in data.whatsapp if ch.isdigit())
+        sets["hub_growth.whatsapp"] = digits if len(digits) > 10 else (f"91{digits}" if len(digits) == 10 else "")
+    if data.caption is not None:
+        sets["hub_growth.caption"] = data.caption.strip()
+    if data.bag_qr is not None:
+        sets["hub_growth.bag_qr"] = data.bag_qr
+    if sets:
+        from bson import ObjectId
+
+        await db.cafes.update_one({"_id": ObjectId(user.cafe_id) if ObjectId.is_valid(user.cafe_id) else user.cafe_id}, {"$set": sets})
+        await audit(db, user, "hub.growth", "cafe", user.cafe_id, sets)
+    return await growth.settings_for(db, user.cafe_id)

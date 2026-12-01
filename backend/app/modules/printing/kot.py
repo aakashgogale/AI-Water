@@ -81,7 +81,8 @@ def kot_doc(
             "note": (it.get("special_instructions") or "").strip() or None,
             "price_paise": it.get("line_total_paise") if show_prices else None,
         })
-    return {
+    bag = (order.get("channel") or {}).get("bag_qr") if kind == "kot" else None
+    out = {
         "kind": kind,
         "banner": KIND_BANNER.get("reprint" if reprint and kind == "kot" else kind),
         "kot_no": kot_no,
@@ -96,6 +97,9 @@ def kot_doc(
         "items": lines,
         "notes": (order.get("special_instructions") or "").strip() or None,
     }
+    if bag:  # an online order's slip goes in the bag: a QR to order direct next time
+        out["bag_qr"] = bag
+    return out
 
 
 def test_doc(printer_name: str) -> Dict[str, Any]:
@@ -159,6 +163,10 @@ def doc_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
         rows.append(("bold", f"Note: {doc['notes']}"))
     rows.append(("normal", f"Items: {count}"))
     rows.append(("small", f"Printed {doc['printed_at']}"))
+    if doc.get("bag_qr"):  # last, so a bitmap slip prints it after its picture with the printer's QR command
+        rows.append(("rule", ""))
+        rows.append(("bold_c", doc["bag_qr"]["caption"]))
+        rows.append(("qr", doc["bag_qr"]["url"]))
     return rows
 
 

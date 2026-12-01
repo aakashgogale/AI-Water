@@ -165,6 +165,11 @@ async def create_order(db, cafe: Dict[str, Any], channel: str, co: ChannelOrder,
         # The guest already paid the platform: the order still comes in, flagged, for the team to accept or reject.
         doc["stock_lines"] = []
         doc["stock_short"] = str(exc)
+    from app.modules.hub import growth
+
+    bag = await growth.bag_qr_for(db, cafe)  # "order direct next time" on the slip that goes in the bag
+    if bag:
+        doc["channel"]["bag_qr"] = bag
     entry = outbox.new_entry("order.created", event_data(doc))
     if entry:
         doc["outbox"] = [entry]
