@@ -58,6 +58,8 @@ const ACTION_LABELS = {
   'money.cafe': 'Changed a restaurant money model or payout account',
   'health.settings': 'Changed alert rules',
   'health.alert_ack': 'Acknowledged an alert',
+  'ops.job_replayed': 'Replayed a failed background job',
+  'ops.job_discarded': 'Discarded a failed background job',
   'restaurant.followup': 'Logged a support follow-up',
   'support.view_as': 'Viewed a restaurant panel (read-only)',
   'support.note_deleted': 'Deleted an internal note',

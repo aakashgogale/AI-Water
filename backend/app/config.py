@@ -103,6 +103,25 @@ class Settings(BaseSettings):
     # from there, so a crash between saving and publishing can no longer lose a KOT. False = publish directly (old way).
     ORDER_OUTBOX_ENABLED: bool = True
 
+    # Background loops (sweepers, schedulers, outbox relay): "all" runs them in this process (each holds a lease, so one
+    # server runs each); "none" leaves them to a worker process (python -m app.worker). See app/background.py.
+    RUN_BACKGROUND: str = "all"
+
+    @field_validator("RUN_BACKGROUND")
+    @classmethod
+    def check_run_background(cls, v: str) -> str:
+        v = str(v).strip().lower()
+        if v not in ("all", "none"):
+            raise ValueError("RUN_BACKGROUND must be 'all' or 'none'")
+        return v
+
+    # Multi-document transactions (app/core/tx.py). Off until production's MongoDB is confirmed to be a replica set.
+    TRANSACTIONS_ENABLED: bool = False
+    # Job queue (app/core/jobs.py): workers per process running background work, and whether phone alerts go
+    # through it (False = the old fire-and-forget sending).
+    JOB_WORKERS: int = 4
+    JOBS_PUSH_ENABLED: bool = True
+
     # Redis (Optional in local dev / fallback)
     REDIS_URL: Optional[str] = "redis://localhost:6379/0"
     REDIS_ENABLED: bool = False

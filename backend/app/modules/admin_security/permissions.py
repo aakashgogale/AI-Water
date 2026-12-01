@@ -37,6 +37,8 @@ PERMISSIONS: Dict[str, str] = {
     "audit.view": "See the audit trail",
     "health.view": "See platform health: uptime, errors, AI usage and cost, alerts",
     "health.manage": "Acknowledge alerts, resolve errors and set alert rules",
+    "ops.view": "See background jobs, failed (dead) jobs, leases and provider circuit breakers",
+    "ops.manage": "Replay or discard failed background jobs",
     "support.view": "See support tickets and internal notes on restaurants",
     "support.manage": "Answer and assign support tickets, write internal notes",
     "support.impersonate": "View a restaurant's panel as they see it (read-only, recorded)",
@@ -58,7 +60,7 @@ ROLE_PERMISSIONS: Dict[AdminRole, FrozenSet[str]] = {
         "orders.view", "orders.manage", "customers.view", "customers.manage", "ai.view",
         "catalog.view", "catalog.manage", "plans.view", "billing.view", "health.view", "health.manage",
         "support.view", "support.manage", "support.impersonate", "announcements.view", "announcements.manage",
-        "privacy.view", "privacy.reveal",
+        "privacy.view", "privacy.reveal", "ops.view",
     }),
     AdminRole.FINANCE: frozenset({
         "dashboard.view", "restaurants.view", "tenant.view", "orders.view", "payments.manage",

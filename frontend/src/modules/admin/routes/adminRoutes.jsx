@@ -8,6 +8,7 @@ import { AdminAdminsView } from '../views/AdminAdminsView';
 import { AdminSecurityView } from '../views/AdminSecurityView';
 import { AdminBillingView } from '../views/AdminBillingView';
 import { AdminHealthView } from '../views/AdminHealthView';
+import { AdminJobsView } from '../views/AdminJobsView';
 import { AdminRestaurantHealthView } from '../views/AdminRestaurantHealthView';
 import { AdminSupportView } from '../views/AdminSupportView';
 import { AdminAnnouncementsView } from '../views/AdminAnnouncementsView';
@@ -83,6 +84,7 @@ export const adminRoutes = (
     <Route path="settings" element={<AdminSettingsView />} />
     <Route path="audit-logs" element={<AdminAuditLogsView />} />
     <Route path="health" element={<AdminHealthView />} />
+    <Route path="jobs" element={<AdminJobsView />} />
     <Route path="upi-lab" element={<AdminUpiLabView />} />
 
     {/* Access & Security */}

@@ -84,20 +84,12 @@ class EventBus:
         except Exception as e:
             logger.error(f"Failed to persist event to store: {e}")
 
-        # 2. Staff phone alerts for events that need a person, sent in the background (never delays the request).
+        # 2. Phone alerts: staff for events that need a person; guests who asked, when their order is being prepared
+        #    or ready. Queued as jobs (never delays the request, survives restarts, retried if the push service is down).
         if event_type in PUSH_EVENTS:
-            from app.modules.push.service import notify  # local import: push -> config only, no cycle
-
-            task = asyncio.create_task(notify(self.db, cafe_id, event_type, data))
-            _PENDING_TASKS.add(task)
-            task.add_done_callback(_PENDING_TASKS.discard)
-        # Guests who asked for alerts hear when their order is being prepared and when it is ready.
+            await self._alert("push.staff", cafe_id, event_type, data, seq)
         if event_type == "order.status_changed" and (data or {}).get("order_status") in ("preparing", "ready"):
-            from app.modules.push.guest import notify_guest
-
-            task = asyncio.create_task(notify_guest(self.db, cafe_id, data))
-            _PENDING_TASKS.add(task)
-            task.add_done_callback(_PENDING_TASKS.discard)
+            await self._alert("push.guest", cafe_id, event_type, data, seq)
 
         # 3. Local in-process fanout to active WebSocket connections
         for callback in list(EventBus._subscribers):
@@ -111,6 +103,31 @@ class EventBus:
                 logger.warning(f"Error in event subscriber: {e}")
 
         return event
+
+    async def _alert(self, job_type: str, cafe_id: str, event_type: str, data: Dict[str, Any], seq: int) -> None:
+        """Queues a phone alert (one per event); without the queue, or if queuing fails, sends it in the background."""
+        from app.config import settings
+
+        if settings.JOBS_PUSH_ENABLED:
+            try:
+                from app.core import jobs
+
+                await jobs.enqueue(self.db, job_type, {"cafe_id": cafe_id, "event_type": event_type, "data": data},
+                                   cafe_id=cafe_id, dedupe_key=f"{job_type}:{cafe_id}:{seq}")
+                return
+            except Exception as exc:  # an alert must never break the request that caused it
+                logger.warning(f"Could not queue {job_type} for {event_type}; sending it directly: {exc}")
+        if job_type == "push.staff":
+            from app.modules.push.service import notify  # local import: push -> config only, no cycle
+
+            coro = notify(self.db, cafe_id, event_type, data)
+        else:
+            from app.modules.push.guest import notify_guest
+
+            coro = notify_guest(self.db, cafe_id, data)
+        task = asyncio.create_task(coro)
+        _PENDING_TASKS.add(task)
+        task.add_done_callback(_PENDING_TASKS.discard)
 
     async def get_events_after(self, cafe_id: str, after_seq: int, limit: int = 50) -> List[Dict[str, Any]]:
         cursor = self.db.events.find(

@@ -282,6 +282,17 @@ INDEX_SPECS: List[IndexSpec] = [
     ("goods_receipts", [("cafe_id", 1), ("received_at", -1)], {}),
     ("vendor_ledger", [("cafe_id", 1), ("key", 1)], {"unique": True}),
     ("vendor_ledger", [("cafe_id", 1), ("vendor_id", 1), ("at", -1)], {}),
+    # Job queue (app/core/jobs.py): due jobs oldest first, expired leases, one job per dedupe key, succeeded jobs kept
+    # 7 days; dead jobs kept until replayed or discarded.
+    ("jobs", [("status", 1), ("run_at", 1)], {}),
+    ("jobs", [("status", 1), ("lease_until", 1)], {}),
+    ("jobs", [("dedupe_key", 1)], {"unique": True, "partialFilterExpression": {"dedupe_key": _STRING}}),
+    ("jobs", [("type", 1), ("status", 1)], {}),
+    ("jobs", [("finished_at", 1)], {"expireAfterSeconds": 7 * 24 * 3600, "partialFilterExpression": {"status": "succeeded"},
+                                    "name": "jobs_succeeded_ttl"}),
+    ("dead_jobs", [("died_at", -1)], {}),
+    ("dead_jobs", [("type", 1), ("died_at", -1)], {}),
+    # Background-loop leases (app/core/leases.py) are keyed by _id: no extra index.
     # Daily summary deliveries: one per restaurant and day, claimed before sending.
     ("brief_deliveries", [("cafe_id", 1), ("date", 1)], {"unique": True}),
 ]
