@@ -51,12 +51,12 @@ const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bough
   batch_in: 'Made (batch)', batch_out: 'Used in a batch' };
 const TABS = [
   { value: 'today', label: 'Today · आज' },
-  { value: 'ingredients', label: 'Ingredients' },
-  { value: 'recipes', label: 'Recipes' },
-  { value: 'purchases', label: 'Purchases' },
-  { value: 'vendors', label: 'Vendors' },
-  { value: 'ledger', label: 'Ledger' },
-  { value: 'reports', label: 'Reports' },
+  { value: 'ingredients', label: 'Ingredients · सामग्री' },
+  { value: 'recipes', label: 'Recipes · रेसिपी' },
+  { value: 'purchases', label: 'Purchases · खरीद' },
+  { value: 'vendors', label: 'Vendors · सप्लायर' },
+  { value: 'ledger', label: 'Ledger · खाता' },
+  { value: 'reports', label: 'Reports · रिपोर्ट' },
 ];
 const pct = (bp) => (bp == null ? '—' : `${(bp / 100).toFixed(1)}%`);
 // avg_cost_mp is millipaise per base unit: show it per kg / L / piece.
@@ -184,10 +184,10 @@ function Ingredients() {
                 </TD>
                 <TD className="tabular-nums text-text-muted">{unitCost(ing)}</TD>
                 <TD className="whitespace-nowrap text-right">
-                  {ing.kind === 'raw' && <Button size="sm" onClick={() => setActing({ ingredient: ing, action: 'purchase' })}><ArrowDownToLine /> Stock in</Button>}
-                  {ing.kind === 'prep' && <Button size="sm" variant="primary" onClick={() => setActing({ ingredient: ing, action: 'batch' })}>Made</Button>}
-                  <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'wastage' })}><Trash2 /> Waste</Button>
-                  <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'count' })}><ClipboardCheck /> Count</Button>
+                  {ing.kind === 'raw' && <Button size="sm" onClick={() => setActing({ ingredient: ing, action: 'purchase' })}><ArrowDownToLine /> Stock in · आया</Button>}
+                  {ing.kind === 'prep' && <Button size="sm" variant="primary" onClick={() => setActing({ ingredient: ing, action: 'batch' })}>Made · बनाया</Button>}
+                  <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'wastage' })}><Trash2 /> Waste · बर्बाद</Button>
+                  <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'count' })}><ClipboardCheck /> Count · गिनती</Button>
                 </TD>
               </TR>
             ))}
@@ -234,9 +234,9 @@ function AddIngredient({ open, onClose }) {
 const WASTE_REASONS = [['Burnt', 'जला'], ['Expired', 'एक्सपायर'], ['Spilled', 'गिरा'], ['Staff meal', 'स्टाफ खाना'], ['Guest returned', 'वापस आया']];
 
 const ACTION_COPY = {
-  purchase: { title: 'Stock in', button: 'Add to stock', hint: 'What you bought and what it cost: the average cost updates on its own.' },
-  wastage: { title: 'Record wastage', button: 'Record', hint: 'Spoiled, spilt, expired: taken out of stock with the reason.' },
-  count: { title: 'Count stock', button: 'Save count', hint: 'What is physically there now. The difference is recorded as a count fix.' },
+  purchase: { title: 'Stock in · माल आया', button: 'Add to stock', hint: 'What you bought and what it cost: the average cost updates on its own.' },
+  wastage: { title: 'Record wastage · बर्बादी', button: 'Record', hint: 'Spoiled, spilt, expired: taken out of stock with the reason.' },
+  count: { title: 'Count stock · गिनती', button: 'Save count', hint: 'What is physically there now. The difference is recorded as a count fix.' },
   batch: { title: 'Made a batch · बैच बनाया', button: 'Save batch', hint: 'How much you just made. What it used comes out of stock; this goes in at what it cost.' },
 };
 
