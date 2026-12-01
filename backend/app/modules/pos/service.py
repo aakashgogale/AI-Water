@@ -64,6 +64,9 @@ class StaffOrderCreate(StaffOrderQuote):
     utr: Optional[str] = Field(default=None, max_length=30)
     idempotency_key: Optional[str] = Field(default=None, max_length=64)
     referral_code: Optional[str] = Field(default=None, max_length=10)  # a new guest's friend's code
+    # Phone orders delivered by the restaurant: where to (the guest's saved address, or typed now).
+    delivery_address: Optional[str] = Field(default=None, max_length=300)
+    delivery_landmark: Optional[str] = Field(default=None, max_length=120)
 
 
 def _service(db) -> OrderService:
@@ -237,6 +240,8 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         "special_instructions": (data.special_instructions or "").strip() or None,
         "customer_name": name or ("Walk-in" if data.order_type == "takeaway" else "Guest"),
         "customer_phone": phone,
+        **({"delivery": {"address": data.delivery_address.strip(), "landmark": (data.delivery_landmark or "").strip()}}
+           if data.order_type == "phone" and (data.delivery_address or "").strip() else {}),
         "staff_called": False,
         "payments": payments,
         "status_history": history,

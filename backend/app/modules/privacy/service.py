@@ -122,6 +122,7 @@ async def export_subject(db, phone: str, cafe_id: Optional[str] = None) -> Dict[
     guests = await db.customers.find(_scope(phone, cafe_id, "phone")).to_list(length=200)
     consents = await db.consents.find(_scope(phone, cafe_id, "phone")).sort("timestamp", 1).to_list(length=1000)
     feedback = await db.feedback.find(_scope(phone, cafe_id)).to_list(length=1000)
+    addresses = await db.customer_addresses.find(_scope(phone, cafe_id, "phone")).to_list(length=100)
     iso = lambda d: d.isoformat() if hasattr(d, "isoformat") else d  # noqa: E731
     return {
         "generated_at": utcnow().isoformat(),
@@ -140,6 +141,8 @@ async def export_subject(db, phone: str, cafe_id: Optional[str] = None) -> Dict[
                                "source": c.get("source") or "order"} for c in consents],
         "feedback": [{"restaurant": cafes.get(f.get("cafe_id")), "rating": f.get("rating"), "comment": f.get("comment"),
                       "at": iso(f.get("created_at"))} for f in feedback],
+        "saved_addresses": [{"restaurant": cafes.get(a.get("cafe_id")), "label": a.get("label"), "address": a.get("address"),
+                             "landmark": a.get("landmark"), "saved_with_consent_at": iso(a.get("consent_at"))} for a in addresses],
     }
 
 
@@ -150,13 +153,15 @@ async def erase_subject(db, phone: str, cafe_id: Optional[str] = None) -> Dict[s
         return {}
     now = utcnow()
     orders = await db.orders.update_many(_scope(phone, cafe_id), {"$set": {
-        "customer_phone": None, "customer_name": ERASED_NAME, "visitor_id": None, "pii_erased_at": now}})
+        "customer_phone": None, "customer_name": ERASED_NAME, "visitor_id": None, "pii_erased_at": now},
+        "$unset": {"delivery.address": "", "delivery.landmark": ""}})  # a delivery address is personal data too
     bills = await db.bills.update_many(_scope(phone, cafe_id), {"$set": {"customer_phone": None, "customer_name": ERASED_NAME}})
     feedback = await db.feedback.update_many(_scope(phone, cafe_id), {"$set": {"customer_phone": None, "customer_name": None, "pii_erased_at": now}})
     guests = await db.customers.delete_many(_scope(phone, cafe_id, "phone"))
+    addresses = await db.customer_addresses.delete_many(_scope(phone, cafe_id, "phone"))
     consents = await db.consents.update_many(_scope(phone, cafe_id, "phone"), {"$set": {"phone": phone_hash(phone), "erased_at": now}})
     return {"orders": orders.modified_count, "bills": bills.modified_count, "feedback": feedback.modified_count,
-            "guest_records": guests.deleted_count, "consent_records": consents.modified_count}
+            "guest_records": guests.deleted_count, "consent_records": consents.modified_count, "saved_addresses": addresses.deleted_count}
 
 
 async def withdraw_consent(db, phone: str, cafe_id: Optional[str] = None, source: str = "privacy_request") -> int:

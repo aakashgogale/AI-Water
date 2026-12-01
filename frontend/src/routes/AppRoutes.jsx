@@ -14,6 +14,8 @@ const WaitlistJoinPage = reservationPage('WaitlistJoinPage');
 const WaitlistStatusPage = reservationPage('WaitlistStatusPage');
 // Front-of-house screens (M15): a TV / tablet pairs here, then shows the token board, menu board or kiosk.
 const ScreenPage = React.lazy(() => import('@/modules/screens/ScreenPage'));
+// A delivery rider's page (Hub): a link, no login.
+const RiderPage = React.lazy(() => import('@/modules/user/pages/RiderPage'));
 
 function RouteLoader() {
   return (
@@ -44,6 +46,7 @@ export function AppRoutes() {
         <Route path="/waitlist/:slug" element={<WaitlistJoinPage />} />
         <Route path="/waiting/:token" element={<WaitlistStatusPage />} />
         <Route path="/screen" element={<ScreenPage />} />
+        <Route path="/rider/:token" element={<RiderPage />} />
 
         {userRoutes}
         {restaurantRoutes}

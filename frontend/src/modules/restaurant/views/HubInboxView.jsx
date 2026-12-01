@@ -48,6 +48,7 @@ export function HubInboxView() {
     retry: false,
   });
   const act = usePanelMutationLike((v) => panelFetch(`/v1/hub/orders/${v.id}/${v.action}`, { method: 'POST', body: v.body || {} }), ['panel', 'hub']);
+  const riders = useQuery({ queryKey: ['panel', 'hub', 'riders'], queryFn: () => panelFetch('/v1/hub/riders', { noMock: true }), retry: false });
   const seen = React.useRef(null);
   const newCount = box.data?.stages?.new?.length ?? 0;
   React.useEffect(() => {
@@ -79,7 +80,7 @@ export function HubInboxView() {
           <section key={key} className="min-w-0 rounded-card bg-surface-alt/60 p-2">
             <p className="mb-2 flex items-center justify-between px-1 text-[13px] font-semibold">{title}<Badge tone={key === 'new' && stages[key].length ? 'red' : 'gray'}>{stages[key].length}</Badge></p>
             <div className="space-y-2">
-              {stages[key].map((o) => <Ticket key={o.id} o={o} act={act} />)}
+              {stages[key].map((o) => <Ticket key={o.id} o={o} act={act} riders={riders.data ?? []} />)}
               {stages[key].length === 0 && <p className="px-1 py-6 text-center text-xs text-text-subtle">Nothing here</p>}
             </div>
           </section>
@@ -90,7 +91,7 @@ export function HubInboxView() {
   );
 }
 
-function Ticket({ o, act }) {
+function Ticket({ o, act, riders }) {
   const [otp, setOtp] = React.useState('');
   const run = (action, body) => act.mutate({ id: o.id, action, body });
   const late = o.ready_by && left(o.ready_by) < 0;
@@ -112,6 +113,13 @@ function Ticket({ o, act }) {
         <span className="tabular-nums">{formatCurrency((o.total_paise || 0) / 100)} · {o.prepaid ? 'Paid' : 'COD'}</span>
       </p>
       {o.delivery_by === 'restaurant' && <p className="mt-1 flex items-center gap-1 text-xs text-text-muted"><Bike className="size-3.5" /> Your rider · {o.address}</p>}
+      {o.delivery_by === 'restaurant' && ['preparing', 'ready'].includes(o.status) && riders.length > 0 && (
+        <select className="mt-1.5 h-8 w-full rounded-md border border-border bg-surface px-2 text-xs" defaultValue="" aria-label="Give to rider"
+          onChange={(e) => e.target.value && act.mutate({ id: o.id, action: 'rider', body: { rider_id: e.target.value } })}>
+          <option value="">Give to a rider…</option>
+          {riders.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.open_orders} open)</option>)}
+        </select>
+      )}
       <div className="mt-2 flex flex-wrap gap-1">
         {o.status === 'new' && [10, 15, 20, 30].map((m) => (
           <Button key={m} size="sm" variant={m === (o.prep_minutes || 15) ? 'primary' : 'secondary'} loading={act.isPending} onClick={() => run('accept', { prep_minutes: m })}>{m} min</Button>

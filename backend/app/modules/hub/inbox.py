@@ -57,8 +57,10 @@ def view(o: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": str(o["_id"]), "order_no": o.get("order_no"), "token_no": o.get("token_no"), "status": o["order_status"],
             "channel": ch.get("key") or o.get("source") or "pos", "channel_label": ch.get("label") or registry.label(o.get("source") or "pos"),
             "external_id": ch.get("external_id"), "customer_name": o.get("customer_name"), "total_paise": o.get("total_paise"),
-            "prepaid": ch.get("prepaid", o.get("payment_status") in ("paid", "verified")), "delivery_by": ch.get("delivery_by"),
-            "address": ch.get("address") or "", "needs_otp": bool(ch.get("rider_otp")), "stock_short": o.get("stock_short"),
+            "prepaid": ch.get("prepaid", o.get("payment_status") in ("paid", "verified")),
+            "delivery_by": ch.get("delivery_by") or ("restaurant" if (o.get("delivery") or {}).get("address") else None),
+            "address": ch.get("address") or (o.get("delivery") or {}).get("address") or "",
+            "rider_name": (o.get("delivery") or {}).get("rider_name"), "needs_otp": bool(ch.get("rider_otp")), "stock_short": o.get("stock_short"),
             "items": [{"name": i.get("name"), "quantity": i.get("quantity")} for i in o.get("items") or []],
             "note": o.get("special_instructions"), "created_at": o.get("created_at"), "accepted_at": accepted,
             "prep_minutes": ch.get("accepted_prep_minutes") or ch.get("prep_minutes"), "ready_by": ch.get("ready_by")}

@@ -31,6 +31,7 @@ import { ScreensView } from '../views/ScreensView';
 import { ExpensesView } from '../views/ExpensesView';
 import { HubChannelsView } from '../views/HubChannelsView';
 import { HubInboxView } from '../views/HubInboxView';
+import { HubPhoneView } from '../views/HubPhoneView';
 import { OnlineMenuSyncView } from '../views/OnlineMenuSyncView';
 import { StaffActivityView } from '../views/StaffActivityView';
 import { SettingsView } from '../views/SettingsView';
@@ -92,6 +93,7 @@ export const restaurantRoutes = (
       <Route path="expenses" element={<ExpensesView />} />
       <Route path="online/channels" element={<HubChannelsView />} />
       <Route path="online/inbox" element={<HubInboxView />} />
+      <Route path="online/phone" element={<HubPhoneView />} />
       <Route path="online/menu" element={<OnlineMenuSyncView />} />
       <Route path="staff-activity" element={<StaffActivityView />} />
       <Route path="menu/import" element={<PlanGate feature="ai_menu_tools"><MenuImportUploadView /></PlanGate>} />

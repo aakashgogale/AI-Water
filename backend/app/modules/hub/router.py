@@ -11,7 +11,7 @@ from app.core import flags
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
-from app.modules.hub import inbox, menusync, registry, service
+from app.modules.hub import delivery, inbox, menusync, registry, service
 from app.modules.hub.adapters import AdapterError, MockAdapter, SignatureError
 from app.modules.platform.entitlements import check_count, gate
 from app.modules.platform.service import audit
@@ -302,3 +302,138 @@ async def item_availability(item_id: str, data: Availability, user: StaffUserRes
     queued = await menusync.sync_stock(db, user.cafe_id)
     await audit(db, user, "hub.item_availability", "menu_item", item_id, {"available": data.available})
     return {"available": data.available, "platforms_told": queued}
+
+
+# --------------------------------------------------------------------------- phone orders and delivery (every plan, H5)
+
+def _delivery_error(exc: delivery.DeliveryError):
+    return HTTPException(status_code=exc.status_code, detail=exc.detail)
+
+
+def _id(value):
+    from bson import ObjectId
+
+    return ObjectId(value) if isinstance(value, str) and ObjectId.is_valid(value) else value
+
+
+@router.get("/callers/{phone}")
+async def caller(phone: str, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """Who is calling: name, past orders, favourite dishes and saved addresses at this restaurant."""
+    try:
+        return await delivery.caller(db, user.cafe_id, phone)
+    except delivery.DeliveryError as exc:
+        raise _delivery_error(exc)
+
+
+class AddressIn(BaseModel):
+    label: str = Field(default="Home", max_length=30)
+    address: str = Field(min_length=5, max_length=300)
+    landmark: str = Field(default="", max_length=120)
+    consent: bool = False  # the guest said yes to saving it (H6)
+
+
+@router.post("/callers/{phone}/addresses")
+async def add_address(phone: str, data: AddressIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    try:
+        out = await delivery.save_address(db, user.cafe_id, phone, data.label, data.address, data.landmark, data.consent)
+    except delivery.DeliveryError as exc:
+        raise _delivery_error(exc)
+    await audit(db, user, "hub.address_saved", "guest", phone[-4:], {"label": data.label})
+    return out
+
+
+@router.delete("/callers/{phone}/addresses/{address_id}")
+async def remove_address(phone: str, address_id: str, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    res = await db.customer_addresses.delete_one({"_id": _id(address_id), "cafe_id": user.cafe_id})
+    if not res.deleted_count:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Address not found")
+    return {"removed": True}
+
+
+class RiderIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+    phone: str = Field(default="", max_length=24)
+
+
+@router.get("/riders")
+async def list_riders(user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    rows = await db.riders.find({"cafe_id": user.cafe_id, "active": True}).sort("name", 1).to_list(100)
+    out = []
+    for r in rows:
+        busy = await db.orders.count_documents({"cafe_id": user.cafe_id, "delivery.rider_id": str(r["_id"]),
+                                                "order_status": {"$in": ["new", "preparing", "ready", "served"]}})
+        out.append({"id": str(r["_id"]), "name": r["name"], "phone": r.get("phone"), "open_orders": busy})
+    return out
+
+
+@router.post("/riders")
+async def add_rider(data: RiderIn, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """Adds a rider; their link (no login) is shown once: send it to them on WhatsApp."""
+    out = await delivery.add_rider(db, user.cafe_id, data.name, data.phone)
+    await audit(db, user, "hub.rider_add", "rider", out["id"], {"name": data.name})
+    token = out.pop("token")
+    return {**out, "link_path": f"/rider/{token}"}
+
+
+@router.delete("/riders/{rider_id}")
+async def remove_rider(rider_id: str, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    res = await db.riders.update_one({"_id": _id(rider_id), "cafe_id": user.cafe_id}, {"$set": {"active": False, "token_hash": f"removed:{rider_id}"}})
+    if not res.matched_count:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rider not found")
+    await audit(db, user, "hub.rider_remove", "rider", rider_id, {})
+    return {"removed": True}
+
+
+class AssignIn(BaseModel):
+    rider_id: str = Field(min_length=1, max_length=40)
+
+
+@router.post("/orders/{order_id}/rider")
+async def assign_rider(order_id: str, data: AssignIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    try:
+        o = await delivery.assign(db, user.cafe_id, order_id, data.rider_id)
+    except delivery.DeliveryError as exc:
+        raise _delivery_error(exc)
+    return delivery.rider_view(o)
+
+
+class PartnerIn(BaseModel):
+    provider: str = Field(default="mock_delivery", max_length=40)
+
+
+@router.post("/orders/{order_id}/delivery-partner")
+async def book_partner(order_id: str, data: PartnerIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    try:
+        job = await delivery.book_partner(db, user.cafe_id, order_id, data.provider)
+    except delivery.DeliveryError as exc:
+        raise _delivery_error(exc)
+    return {"queued": True, "job_id": job}
+
+
+# The rider's own page (no login: the link's token).
+
+@public_router.get("/rider/{token}")
+async def rider_home(token: str, db=Depends(get_database)):
+    try:
+        rider = await delivery.rider_by_token(db, token)
+    except delivery.DeliveryError as exc:
+        raise _delivery_error(exc)
+    cafe = await db.cafes.find_one({"_id": _id(rider["cafe_id"])}, {"name": 1, "phone": 1, "address": 1}) or {}
+    return {"rider": rider["name"], "restaurant": {"name": cafe.get("name"), "phone": cafe.get("phone"), "address": cafe.get("address")},
+            "orders": await delivery.rider_orders(db, rider)}
+
+
+class StepIn(BaseModel):
+    code: Optional[str] = Field(default=None, max_length=8)
+
+
+@public_router.post("/rider/{token}/orders/{order_id}/{step}")
+async def rider_step(token: str, order_id: str, step: str, data: StepIn, request: Request, db=Depends(get_database)):
+    wait = check_rate_limit(f"rider:{client_ip(request)}", 60, 300)
+    if wait is not None:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many tries", headers={"Retry-After": str(wait)})
+    try:
+        rider = await delivery.rider_by_token(db, token)
+        return await delivery.rider_step(db, rider, order_id, step.replace("-", "_"), data.code)
+    except delivery.DeliveryError as exc:
+        raise _delivery_error(exc)

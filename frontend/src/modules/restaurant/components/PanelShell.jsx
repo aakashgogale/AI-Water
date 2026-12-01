@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   BarChart3,
   BellRing,
+  Bike,
   Boxes,
   Globe2,
   RefreshCw,
@@ -132,6 +133,7 @@ const NAV = [
     section: 'Online orders',
     items: [
       { href: '/restaurant/online/inbox', label: 'Inbox · इनबॉक्स', icon: Inbox, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
+      { href: '/restaurant/online/phone', label: 'Phone & delivery', icon: Bike, perm: ['orders', 'new_order'] },
       { href: '/restaurant/online/menu', label: 'Menu sync', icon: RefreshCw, ownerOnly: true, feature: 'aggregator_hub' },
       { href: '/restaurant/online/channels', label: 'Channels', icon: Globe2, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
     ],

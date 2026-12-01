@@ -291,6 +291,10 @@ INDEX_SPECS: List[IndexSpec] = [
     ("hub_outbound_log", [("cafe_id", 1), ("at", -1)], {}),
     ("hub_menu_published", [("cafe_id", 1), ("channel", 1)], {"unique": True}),
     ("hub_stock_state", [("cafe_id", 1), ("channel", 1)], {"unique": True}),
+    ("customer_addresses", [("cafe_id", 1), ("phone", 1)], {}),
+    ("riders", [("token_hash", 1)], {"unique": True}),
+    ("riders", [("cafe_id", 1), ("active", 1)], {}),
+    ("orders", [("cafe_id", 1), ("delivery.rider_id", 1), ("order_status", 1)], {}),
     ("orders", [("cafe_id", 1), ("channel.key", 1), ("channel.external_id", 1)],
      {"unique": True, "partialFilterExpression": {"channel.key": _STRING}, "name": "orders_one_per_channel_order"}),
     # Job queue (app/core/jobs.py): due jobs oldest first, expired leases, one job per dedupe key, succeeded jobs kept
