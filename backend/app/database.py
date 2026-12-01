@@ -292,6 +292,7 @@ INDEX_SPECS: List[IndexSpec] = [
     ("hub_menu_published", [("cafe_id", 1), ("channel", 1)], {"unique": True}),
     ("hub_stock_state", [("cafe_id", 1), ("channel", 1)], {"unique": True}),
     ("customer_addresses", [("cafe_id", 1), ("phone", 1)], {}),
+    ("hub_payouts", [("cafe_id", 1), ("imported_at", -1)], {}),
     ("riders", [("token_hash", 1)], {"unique": True}),
     ("riders", [("cafe_id", 1), ("active", 1)], {}),
     ("orders", [("cafe_id", 1), ("delivery.rider_id", 1), ("order_status", 1)], {}),

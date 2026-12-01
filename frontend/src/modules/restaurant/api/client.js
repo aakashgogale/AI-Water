@@ -173,6 +173,8 @@ export async function panelFetch(path, opts = {}) {
 
   const headers = { 'ngrok-skip-browser-warning': 'true' };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  // `rawBody`: a file's text sent as it is (e.g. a payout CSV), with its own content type.
+  if (opts.rawBody !== undefined) headers['Content-Type'] = opts.contentType || 'text/plain';
   const auth = opts.admin ? useAdminAuth : usePanelAuth;
   const token = auth.getState().session?.access_token;
   if (token && !opts.anonymous) headers.Authorization = `Bearer ${token}`;
@@ -186,7 +188,7 @@ export async function panelFetch(path, opts = {}) {
         method,
         headers,
         // `formData` is for file uploads; the browser sets the multipart Content-Type itself.
-        body: opts.formData ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+        body: opts.formData ?? opts.rawBody ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
       });
       break;
     } catch {

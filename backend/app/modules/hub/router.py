@@ -437,3 +437,106 @@ async def rider_step(token: str, order_id: str, step: str, data: StepIn, request
         return await delivery.rider_step(db, rider, order_id, step.replace("-", "_"), data.code)
     except delivery.DeliveryError as exc:
         raise _delivery_error(exc)
+
+
+# --------------------------------------------------------------------------- payout reconciliation (owner)
+
+class TermsIn(BaseModel):
+    commission_percent: Optional[float] = Field(default=None, ge=0, le=60)
+    commission_gst_percent: Optional[float] = Field(default=None, ge=0, le=28)
+    fees_paise: Optional[int] = Field(default=None, ge=0, le=100_000)
+    tolerance_paise: Optional[int] = Field(default=None, ge=0, le=10_000)
+
+
+@router.put("/reconcile/{channel}/terms")
+async def set_terms(channel: str, data: TermsIn, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """The commission and fees agreed with the platform (from your contract): what every payout line is checked against."""
+    from app.modules.hub import recon
+
+    await _on(db, user)
+    if channel not in registry.EXTERNAL:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown channel")
+    sets = {}
+    if data.commission_percent is not None:
+        sets["terms.commission_bp"] = round(data.commission_percent * 100)
+    if data.commission_gst_percent is not None:
+        sets["terms.commission_gst_bp"] = round(data.commission_gst_percent * 100)
+    if data.fees_paise is not None:
+        sets["terms.fees_paise"] = data.fees_paise
+    if data.tolerance_paise is not None:
+        sets["terms.tolerance_paise"] = data.tolerance_paise
+    if sets:
+        await db.hub_channels.update_one({"cafe_id": user.cafe_id, "channel": channel}, {"$set": sets}, upsert=True)
+        await audit(db, user, "hub.terms", "channel", channel, sets)
+    return recon.terms_of(await db.hub_channels.find_one({"cafe_id": user.cafe_id, "channel": channel}))
+
+
+@router.post("/reconcile/{channel}/import")
+async def import_payout(channel: str, request: Request, date_from: str, date_to: str, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """Upload the platform's payout CSV (as the request body) for a period; every line is checked and the result kept."""
+    import datetime as dt
+
+    from app.modules.hub import recon
+
+    await _on(db, user)
+    if channel not in registry.EXTERNAL:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown channel")
+    try:
+        d_from, d_to = dt.date.fromisoformat(date_from), dt.date.fromisoformat(date_to)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Dates look like 2026-12-01")
+    if d_to < d_from or (d_to - d_from).days > 62:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Pick a period of up to 2 months")
+    body = await request.body()
+    if not body or len(body) > 10_000_000:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Send the payout CSV (up to 10 MB)")
+    try:
+        out = await recon.reconcile(db, user.cafe_id, channel, recon.read_csv(body), d_from, d_to)
+    except AdapterError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    doc = {"cafe_id": user.cafe_id, "channel": channel, "period": {"from": date_from, "to": date_to}, "results": out["results"],
+           "summary": out["summary"], "terms": out["terms"], "imported_at": recon.utcnow(), "imported_by": getattr(user, "name", None) or user.email}
+    res = await db.hub_payouts.insert_one(doc)
+    await audit(db, user, "hub.payout_import", "channel", channel, {"period": doc["period"], **{k: out["summary"][k] for k in ("lines", "flagged")}})
+    return {"id": str(res.inserted_id), "summary": out["summary"]}
+
+
+@router.get("/reconcile/batches")
+async def payout_batches(user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    await _on(db, user)
+    rows = await db.hub_payouts.find({"cafe_id": user.cafe_id}, {"results": 0}).sort("imported_at", -1).limit(50).to_list(50)
+    return [{"id": str(r["_id"]), "channel": r["channel"], "period": r["period"], "summary": r["summary"], "imported_at": r["imported_at"]} for r in rows]
+
+
+async def _batch(db, user, batch_id: str):
+    batch = await db.hub_payouts.find_one({"_id": _id(batch_id), "cafe_id": user.cafe_id})
+    if not batch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Payout not found")
+    return batch
+
+
+@router.get("/reconcile/batches/{batch_id}")
+async def payout_batch(batch_id: str, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """The flagged lines, and profit after commission per order and per dish."""
+    from app.modules.hub import recon
+
+    await _on(db, user)
+    batch = await _batch(db, user, batch_id)
+    return {"id": batch_id, "channel": batch["channel"], "period": batch["period"], "summary": batch["summary"], "terms": batch["terms"],
+            "flagged": [r for r in batch["results"] if r["flags"]], "profit": await recon.profit(db, user.cafe_id, batch["results"])}
+
+
+@router.get("/reconcile/batches/{batch_id}/dispute.csv")
+async def dispute_pack(batch_id: str, user: StaffUserResponse = Depends(OWNER), db=Depends(get_database)):
+    """Every flagged line with our evidence (placed time, items, our total, status), ready to send to the platform."""
+    from fastapi.responses import Response
+
+    from app.modules.hub import recon
+
+    await _on(db, user)
+    batch = await _batch(db, user, batch_id)
+    ids = [_id(r["order_id"]) for r in batch["results"] if r.get("order_id") and r["flags"]]
+    orders = {str(o["_id"]): o for o in await db.orders.find({"_id": {"$in": ids}, "cafe_id": user.cafe_id}).to_list(len(ids) or 1)}
+    await audit(db, user, "hub.dispute_export", "payout", batch_id, {})
+    return Response(content=recon.dispute_csv(batch, orders).encode("utf-8"), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{batch["channel"]}-dispute-{batch["period"]["from"]}.csv"'})

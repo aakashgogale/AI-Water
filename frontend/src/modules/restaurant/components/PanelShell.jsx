@@ -8,6 +8,7 @@ import {
   BellRing,
   Bike,
   Boxes,
+  Scale,
   Globe2,
   RefreshCw,
   Inbox,
@@ -134,6 +135,7 @@ const NAV = [
     items: [
       { href: '/restaurant/online/inbox', label: 'Inbox · इनबॉक्स', icon: Inbox, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
       { href: '/restaurant/online/phone', label: 'Phone & delivery', icon: Bike, perm: ['orders', 'new_order'] },
+      { href: '/restaurant/online/payouts', label: 'Payouts', icon: Scale, ownerOnly: true, feature: 'aggregator_hub' },
       { href: '/restaurant/online/menu', label: 'Menu sync', icon: RefreshCw, ownerOnly: true, feature: 'aggregator_hub' },
       { href: '/restaurant/online/channels', label: 'Channels', icon: Globe2, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
     ],
