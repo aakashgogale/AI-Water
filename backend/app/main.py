@@ -67,6 +67,7 @@ from app.modules.screens.router import device_router as screens_device_router, p
 from app.modules.orders.sweeper import run_sweeper
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.event_bus import EventBus
+from app.modules.realtime import outbox as order_outbox
 from app.modules.realtime.router import get_ws_hub, router as realtime_router
 from app.modules.staff_calls.router import public_router as public_staff_calls_router
 from app.modules.staff_calls.router import router as staff_calls_router
@@ -104,6 +105,8 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(reservations_service.run_sweeper(db), name="reservations-sweeper"),
         # Expenses: each recurring expense (rent, salaries ...) is created once when its month or week arrives.
         asyncio.create_task(expenses_service.run_sweeper(db), name="recurring-expenses"),
+        # Publishes kitchen events left on orders by a request that stopped before publishing them.
+        asyncio.create_task(order_outbox.run_relay(db), name="order-outbox-relay"),
     ]
     # KOTs print when an order reaches the kitchen (in-process: exactly once per published event).
     EventBus(db).subscribe(printing_service.on_domain_event)

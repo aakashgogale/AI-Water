@@ -125,6 +125,13 @@ async def evaluate(db, platform: Dict[str, Any], db_ok: bool, db_ms: Optional[in
         if t["state"] == "stopped":
             fired.append(_alert(f"task.{t['name']}", "critical", f"Background job stopped: {t['name']}",
                                 t["detail"] or "It is no longer running. Restart the backend.", "/admin/health", "system"))
+    from app.modules.realtime import outbox
+
+    stuck = await outbox.stuck_count(db)
+    if stuck:
+        fired.append(_alert("outbox.stuck", "critical", f"{stuck} order event(s) not delivered to the kitchen",
+                            "Orders were saved but their KOT / new-order alert has not gone out for over 2 minutes. "
+                            "Check the outbox relay and server errors.", "/admin/health", "system"))
     since15 = now - timedelta(minutes=15)
     server_errors = await db.error_events.count_documents({"source": "server", "created_at": {"$gte": since15}})
     if server_errors >= 5:

@@ -10,6 +10,7 @@ from app.modules.cafes.repository import CafeRepository
 from app.modules.orders.models import OrderResponse
 from app.modules.platform.service import audit
 from app.modules.pos.service import StaffOrderCreate, StaffOrderQuote, create_staff_order, event_data, price_ticket
+from app.modules.realtime import outbox
 from app.modules.realtime.event_bus import EventBus
 
 router = APIRouter(prefix="/v1/pos", tags=["POS"])
@@ -52,8 +53,10 @@ async def place_order(data: StaffOrderCreate, current_user: StaffUserResponse = 
         {"cafe_id": current_user.cafe_id, "idempotency_key": data.idempotency_key, "source": "staff"}, {"_id": 1}
     )
     doc = await create_staff_order(db, cafe, data, {"id": current_user.id, "name": current_user.name or current_user.email})
+    entry = outbox.entry_of(doc, "order.created")
+    if not already and outbox.should_publish(entry):
+        await outbox.dispatch(db, current_user.cafe_id, doc["_id"], entry, event_type="order.created", data=event_data(doc))
     if not already:
-        await EventBus(db).publish(cafe_id=current_user.cafe_id, event_type="order.created", data=event_data(doc))
         await audit(db, current_user, "order.staff_created", "order", str(doc["_id"]), {
             "order_type": doc.get("order_type"), "total_paise": doc.get("total_paise"), "paid": doc.get("payment_status") == "paid",
         })

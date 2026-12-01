@@ -12,6 +12,7 @@ from app.modules.cafes.repository import CafeRepository
 from app.modules.floor import service
 from app.modules.platform.service import audit
 from app.modules.realtime.event_bus import EventBus
+from app.modules.realtime import outbox
 from app.ratelimit import public_write_rate_limit
 
 router = APIRouter(prefix="/v1/floor", tags=["Floor"])
@@ -86,9 +87,9 @@ async def settle(number: str, data: SettleRequest, current_user: StaffUserRespon
 
     await check_captain_table(db, current_user, number)
     result = await service.settle_table(db, current_user.cafe_id, number, [p.model_dump() for p in data.payments], _actor(current_user))
-    bus = EventBus(db)
     for order in result["settled"]:
-        await bus.publish(cafe_id=current_user.cafe_id, event_type="payment.approved", data={
+        await outbox.dispatch(db, current_user.cafe_id, order["_id"], result["outbox"].get(str(order["_id"])),
+                              event_type="payment.approved", data={
             "order_id": str(order["_id"]), "session_id": order.get("session_id"),
             "order_status": order.get("order_status"), "payment_status": order.get("payment_status"),
         })

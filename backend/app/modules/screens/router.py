@@ -198,7 +198,7 @@ async def kiosk_order(data: KioskOrder, screen=Depends(current_screen), db=Depen
     """A parcel order from the kiosk: same pricing, stock and kitchen path as the counter, with a token. Unpaid until
     staff take the money (counter) or verify the UPI payment."""
     from app.modules.pos.service import StaffOrderCreate, create_staff_order, event_data
-    from app.modules.realtime.event_bus import EventBus
+    from app.modules.realtime import outbox
 
     _kind(screen, "kiosk")
     cfg = engine.config_of("kiosk", screen.get("config"))
@@ -213,8 +213,10 @@ async def kiosk_order(data: KioskOrder, screen=Depends(current_screen), db=Depen
                              customer_name=(data.customer_name or "").strip() or "Kiosk", customer_phone=data.customer_phone,
                              idempotency_key=key, special_instructions="Pay by UPI at the kiosk" if data.pay == "upi" else "Pay at the counter")
     doc = await create_staff_order(db, cafe, order, {"id": f"screen:{screen['_id']}", "name": screen["name"]}, source="kiosk")
-    if not already:
-        await EventBus(db).publish(cafe_id=screen["cafe_id"], event_type="order.created", data=event_data(doc))
+    # The kitchen hears of it through the order's own outbox entry (written with the order), exactly once.
+    entry = outbox.entry_of(doc, "order.created")
+    if not already and outbox.should_publish(entry):
+        await outbox.dispatch(db, screen["cafe_id"], doc["_id"], entry, event_type="order.created", data=event_data(doc))
     return {"order_id": str(doc["_id"]), "order_no": doc["order_no"], "token_no": doc.get("token_no"), "total_paise": doc["total_paise"],
             "pay": data.pay, "upi": service.kiosk_upi(cafe, doc["total_paise"], doc.get("token_no")) if data.pay == "upi" else None}
 

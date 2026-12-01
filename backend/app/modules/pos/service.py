@@ -25,6 +25,7 @@ from app.modules.orders.place import place_label
 from app.modules.orders.repository import OrderRepository
 from app.modules.orders.service import OrderService, make_order_no, normalize_utr, note_preview
 from app.modules.orders.totals import compute_totals
+from app.modules.realtime import outbox
 from app.timeutil import IST
 
 PAY_METHODS = ("cash", "manual_upi", "card")
@@ -249,6 +250,10 @@ async def create_staff_order(db, cafe: Dict[str, Any], data: StaffOrderCreate, a
         if not await loyalty.hold(db, cafe_id, phone, priced["loyalty_points"], str(order_id)):
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The guest no longer has enough points")
         doc["loyalty"] = {"points": priced["loyalty_points"], "discount_paise": priced["loyalty_discount_paise"]}
+    # The kitchen hears about the order from this entry, saved in the same write as the order (see outbox.py).
+    entry = outbox.new_entry("order.created", event_data(doc))
+    if entry:
+        doc["outbox"] = [entry]
     try:
         doc["stock_lines"] = await reserve_stock(db, cafe_id, priced["lines"])
     except StockError as exc:

@@ -107,6 +107,10 @@ INDEX_SPECS: List[IndexSpec] = [
     # Realtime events & counters
     ("events", [("cafe_id", 1), ("seq", 1)], {"unique": True}),
     ("events", [("created_at", 1)], {"expireAfterSeconds": 172800}),
+    # Order outbox: an entry published twice (request and relay racing) is stored, and sent, once.
+    ("events", [("event_id", 1)], {"unique": True, "partialFilterExpression": {"event_id": _STRING}}),
+    # Order outbox relay: orders still holding an unpublished kitchen event.
+    ("orders", [("outbox.at", 1)], {"partialFilterExpression": {"outbox.at": {"$exists": True}}}),
     ("counters", [("cafe_id", 1), ("key", 1)], {"unique": True}),
     # KOT printing
     ("print_jobs", [("cafe_id", 1), ("idempotency_key", 1)], {"unique": True}),

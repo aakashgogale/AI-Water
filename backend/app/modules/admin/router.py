@@ -41,6 +41,7 @@ from app.modules.orders.repository import OrderRepository
 from app.modules.orders.service import OrderService, normalize_utr, make_order_no
 from app.modules.platform.service import audit, get_plan_by_key, oid, resolve_commission_rate
 from app.modules.realtime.event_bus import EventBus
+from app.modules.realtime import outbox
 from app.timeutil import parse_range
 
 router = APIRouter(prefix="/v1/admin", tags=["Admin Platform"])
@@ -557,6 +558,7 @@ async def set_admin_order_status(
         target = OrderStatus(data.status.lower().strip())
     except ValueError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown order status '{data.status}'")
+    entry = outbox.new_entry("order.status_changed", {"order_id": order_id, "to_status": target.value})
     try:
         updated = await _order_service(db).transition_order(
             cafe_id=order["cafe_id"],
@@ -566,12 +568,16 @@ async def set_admin_order_status(
             actor_id=current_user.id,
             actor_name=current_user.name,
             notes=data.notes,
+            outbox_entry=entry,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
-    await EventBus(db).publish(
-        cafe_id=order["cafe_id"],
+    await outbox.dispatch(
+        db,
+        order["cafe_id"],
+        order_id,
+        entry,
         event_type="order.status_changed",
         data={
             "order_id": order_id,
@@ -624,7 +630,9 @@ async def mark_order_paid(
         "payment_method": method,
         "updated_at": now,
     }
-    pushes: Dict[str, Any] = {"payments": payment_entry, "status_history": history}
+    # The payment can release the order to the kitchen: its event is saved with the payment.
+    entry = outbox.new_entry("payment.approved", {"order_id": order_id})
+    pushes: Dict[str, Any] = {"payments": payment_entry, "status_history": history, **outbox.push_entry(entry)}
     released = order.get("order_status") == OrderStatus.AWAITING_PAYMENT.value
     if released:
         set_fields["order_status"] = OrderStatus.NEW.value
@@ -646,8 +654,11 @@ async def mark_order_paid(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Order is already paid, cancelled or expired")
 
     await audit(db, current_user, "order.mark_paid", "order", order_id, {"method": method, "amount_paise": order.get("total_paise", 0)})
-    await EventBus(db).publish(
-        cafe_id=order["cafe_id"],
+    await outbox.dispatch(
+        db,
+        order["cafe_id"],
+        order["_id"],
+        entry,
         event_type="payment.approved",
         data={
             "order_id": order_id,

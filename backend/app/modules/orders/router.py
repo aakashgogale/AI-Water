@@ -37,6 +37,7 @@ from app.modules.orders.models import (
     PaymentVerificationRequest,
 )
 from app.modules.orders.repository import OrderRepository
+from app.modules.realtime import outbox
 from app.modules.orders.service import (
     OrderService,
     OrderingUnavailableError,
@@ -280,19 +281,24 @@ async def create_order(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    await EventBus(db).publish(
-        cafe_id=session.cafe_id,
-        event_type="order.created",
-        data={
-            "order_id": str(order["_id"]),
-            "table_number": session.table_number,
-            "total_paise": order["total_paise"],
-            "order_status": order["order_status"],
-            "payment_status": order["payment_status"],
-            "session_id": session.session_id,
-            "note": note_preview(order),
-        },
-    )
+    entry = outbox.entry_of(order, "order.created")
+    if outbox.should_publish(entry):
+        await outbox.dispatch(
+            db,
+            session.cafe_id,
+            order["_id"],
+            entry,
+            event_type="order.created",
+            data={
+                "order_id": str(order["_id"]),
+                "table_number": session.table_number,
+                "total_paise": order["total_paise"],
+                "order_status": order["order_status"],
+                "payment_status": order["payment_status"],
+                "session_id": session.session_id,
+                "note": note_preview(order),
+            },
+        )
 
     order["id"] = str(order["_id"])
     return OrderResponse(**order)
@@ -372,6 +378,8 @@ async def verify_payment(
     db=Depends(get_database),
 ):
     is_approved = data.action.lower().strip() == "approve"
+    # An approval releases the order to the kitchen: its event is saved with the approval.
+    entry = outbox.new_entry("payment.approved", {"order_id": order_id}) if is_approved else None
     try:
         updated = await order_service.verify_payment(
             cafe_id=current_user.cafe_id,
@@ -379,12 +387,16 @@ async def verify_payment(
             is_approved=is_approved,
             staff_user_id=current_user.id,
             rejection_reason=data.rejection_reason,
+            outbox_entry=entry,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    await EventBus(db).publish(
-        cafe_id=current_user.cafe_id,
+    await outbox.dispatch(
+        db,
+        current_user.cafe_id,
+        order_id,
+        entry,
         event_type="payment.approved" if is_approved else "payment.rejected",
         data={
             "order_id": order_id,
@@ -407,6 +419,7 @@ async def transition_order(
     order_service: OrderService = Depends(get_order_service),
     db=Depends(get_database),
 ):
+    entry = outbox.new_entry("order.status_changed", {"order_id": order_id, "to_status": data.to_status.value})
     try:
         updated = await order_service.transition_order(
             cafe_id=current_user.cafe_id,
@@ -416,12 +429,16 @@ async def transition_order(
             actor_id=current_user.id,
             actor_name=current_user.name,
             notes=data.notes,
+            outbox_entry=entry,
         )
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    await EventBus(db).publish(
-        cafe_id=current_user.cafe_id,
+    await outbox.dispatch(
+        db,
+        current_user.cafe_id,
+        order_id,
+        entry,
         event_type="order.status_changed",
         data={
             "order_id": order_id,
@@ -756,6 +773,20 @@ async def create_public_table_order(
         }
     # Fixed when ordered (from its dishes), so the guest's countdown never jumps around.
     order_doc["prep_estimate"] = await order_estimate(db, order_doc, await cafe_prep_estimate(db, cafe_id))
+    event_data = {
+        "order_id": str(order_id),
+        "table_number": order_doc["table_number"],
+        "total_paise": order_doc["total_paise"],
+        "order_status": initial_status,
+        "payment_status": payment_status,
+        "customer_name": guest,
+        "session_id": order_doc["session_id"],
+        "note": note_preview(order_doc),  # the guest's note rings with the order, so nobody misses it
+    }
+    # The kitchen hears about the order from this entry, saved in the same write as the order (see outbox.py).
+    entry = outbox.new_entry("order.created", event_data)
+    if entry:
+        order_doc["outbox"] = [entry]
     try:
         order_doc["stock_lines"] = await reserve_stock(db, cafe_id, snapshots)
     except StockError as e:
@@ -798,18 +829,8 @@ async def create_public_table_order(
                 "wording_version": "public-v1", "timestamp": now,
             })
 
-    event_data = {
-        "order_id": str(order_id),
-        "table_number": order_doc["table_number"],
-        "total_paise": order_doc["total_paise"],
-        "order_status": initial_status,
-        "payment_status": payment_status,
-        "customer_name": guest,
-        "session_id": order_doc["session_id"],
-        "note": note_preview(order_doc),  # the guest's note rings with the order, so nobody misses it
-    }
+    await outbox.dispatch(db, cafe_id, order_id, entry, event_type="order.created", data=event_data)
     bus = EventBus(db)
-    await bus.publish(cafe_id=cafe_id, event_type="order.created", data=event_data)
     if payment_status == "submitted":
         await bus.publish(
             cafe_id=cafe_id,

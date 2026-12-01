@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     WHATSAPP_BOOKING_TEMPLATE: str = "table_booking_confirmed"
     WHATSAPP_BOOKING_REMINDER_TEMPLATE: str = "table_booking_reminder"
     WHATSAPP_WAITLIST_TEMPLATE: str = "waitlist_table_ready"
+    # Kitchen events (order placed, status changed, payment approved) are saved inside the order write and published
+    # from there, so a crash between saving and publishing can no longer lose a KOT. False = publish directly (old way).
+    ORDER_OUTBOX_ENABLED: bool = True
 
     # Redis (Optional in local dev / fallback)
     REDIS_URL: Optional[str] = "redis://localhost:6379/0"
