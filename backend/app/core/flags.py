@@ -44,6 +44,10 @@ FLAGS: Dict[str, Dict[str, Any]] = {
         "default": True,
         "label": "Expenses with receipts, recurring expenses and the monthly profit & loss",
     },
+    "hub.channels": {
+        "default": True,
+        "label": "Online orders hub: Swiggy, Zomato, ONDC and other channels in one inbox (mock adapters until partner access)",
+    },
     "inventory.advanced": {
         "default": True,
         "label": "Advanced inventory: raw materials, multi-stage recipes, stock ledger with automatic deduction, food cost",

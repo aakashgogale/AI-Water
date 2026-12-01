@@ -55,6 +55,7 @@ from app.modules.staff_activity.router import router as staff_activity_router
 from app.modules.bills.format_router import router as bill_format_router
 from app.modules.screens.router import device_router as screens_device_router, public_router as screens_public_router, router as screens_router
 from app.modules.ops.router import router as ops_router
+from app.modules.hub.router import public_router as hub_public_router, router as hub_router
 from app.modules.platform.router import router as platform_router
 from app.modules.realtime.router import router as realtime_router
 from app.modules.staff_calls.router import public_router as public_staff_calls_router
@@ -181,6 +182,8 @@ app.include_router(expenses_router)
 app.include_router(staff_activity_router)
 app.include_router(bill_format_router)
 app.include_router(ops_router)
+app.include_router(hub_router)
+app.include_router(hub_public_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

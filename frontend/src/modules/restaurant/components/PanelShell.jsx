@@ -7,6 +7,7 @@ import {
   BarChart3,
   BellRing,
   Boxes,
+  Globe2,
   ShoppingCart,
   ClipboardCheck,
   TrendingUp,
@@ -122,6 +123,13 @@ const NAV = [
           { href: '/restaurant/day-close', label: 'Day close', title: 'Day close', icon: Wallet, perm: 'payments' },
         ],
       },
+    ],
+  },
+  {
+    // Online orders (Aggregator Hub): Swiggy, Zomato, ONDC and your own channels in one place.
+    section: 'Online orders',
+    items: [
+      { href: '/restaurant/online/channels', label: 'Channels', icon: Globe2, perm: ['orders', 'new_order'], feature: 'aggregator_hub' },
     ],
   },
   {

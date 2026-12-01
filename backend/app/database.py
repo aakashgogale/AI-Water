@@ -282,6 +282,15 @@ INDEX_SPECS: List[IndexSpec] = [
     ("goods_receipts", [("cafe_id", 1), ("received_at", -1)], {}),
     ("vendor_ledger", [("cafe_id", 1), ("key", 1)], {"unique": True}),
     ("vendor_ledger", [("cafe_id", 1), ("vendor_id", 1), ("at", -1)], {}),
+    # Aggregator hub: one webhook address per restaurant and channel; each platform message saved once; and one order per
+    # platform order id (the guard against a doubled order even when two workers race).
+    ("hub_channels", [("cafe_id", 1), ("channel", 1)], {"unique": True}),
+    ("hub_channels", [("channel", 1), ("webhook_key", 1)], {"unique": True, "partialFilterExpression": {"webhook_key": _STRING}}),
+    ("hub_inbound", [("cafe_id", 1), ("channel", 1), ("external_id", 1), ("kind", 1)], {"unique": True}),
+    ("hub_inbound", [("cafe_id", 1), ("received_at", -1)], {}),
+    ("hub_outbound_log", [("cafe_id", 1), ("at", -1)], {}),
+    ("orders", [("cafe_id", 1), ("channel.key", 1), ("channel.external_id", 1)],
+     {"unique": True, "partialFilterExpression": {"channel.key": _STRING}, "name": "orders_one_per_channel_order"}),
     # Job queue (app/core/jobs.py): due jobs oldest first, expired leases, one job per dedupe key, succeeded jobs kept
     # 7 days; dead jobs kept until replayed or discarded.
     ("jobs", [("status", 1), ("run_at", 1)], {}),

@@ -76,6 +76,8 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         (_ANY, r"^/v1/admin/orders", {"orders"}),
         ("POST", r"^/v1/pos/orders/[^/]+/discount$", {"discounts"}),
         (_ANY, r"^/v1/pos", {"new_order", "captain"}),
+        # Online orders hub: the inbox is for whoever handles orders; channel settings are owner-only in the routes.
+        (_ANY, r"^/v1/hub", {"orders", "new_order"}),
         (_ANY, r"^/v1/admin/bills", {"orders", "payments", "tables", "captain"}),
         ("GET", r"^/v1/floor/orders/[^/]+/bill", {"orders", "payments", "tables", "captain"}),
         (_ANY, r"^/v1/printing/(orders|tables|jobs)", {"orders", "payments", "tables", "printers", "captain"}),
