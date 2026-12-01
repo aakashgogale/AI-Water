@@ -707,6 +707,138 @@ function BillingBanner() {
   return null;
 }
 
+// Which sections are closed and which entries are opened, remembered on this device.
+function useStoredSet(key) {
+  const [set, setSet] = React.useState(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+    } catch {
+      return new Set();
+    }
+  });
+  const toggle = React.useCallback((name) => {
+    setSet((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      try {
+        localStorage.setItem(key, JSON.stringify([...next]));
+      } catch {
+        // storage unavailable: it just isn't remembered
+      }
+      return next;
+    });
+  }, [key]);
+  return [set, toggle];
+}
+
+/**
+ * The sidebar as a tree: each section opens and closes (its header), and an entry with several pages opens to show
+ * them as sub-items. The section and entry holding the current page always stay open. Icons-only mode is flat.
+ */
+function NavTree({ nav, counts, pathname, collapsed, plan }) {
+  const [closed, toggleSection] = useStoredSet('ht_nav_closed_sections');
+  const [opened, toggleItem] = useStoredSet('ht_nav_open_items');
+  return nav.map((group) => {
+    const here = group.items.some((item) => itemActive(item, pathname));
+    const open = collapsed || here || !closed.has(group.section);
+    const groupCount = group.items.reduce((n, item) => n + itemCount(item, counts).total, 0);
+    return (
+      <div key={group.section} className="mt-4 first:mt-3">
+        {collapsed ? (
+          <div className="mx-2 mb-2 border-t border-border" />
+        ) : (
+          <button
+            type="button"
+            onClick={() => toggleSection(group.section)}
+            aria-expanded={open}
+            className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left text-[11px] font-semibold tracking-[0.01em] text-text-subtle hover:bg-text/[0.04] hover:text-text-muted"
+          >
+            <ChevronRight className={cn('size-3 shrink-0 transition-transform duration-150', open && 'rotate-90')} aria-hidden="true" />
+            <span className="flex-1 uppercase">{group.section}</span>
+            {!open && groupCount > 0 && <span className="size-1.5 rounded-full bg-tone-red" aria-label="Something needs attention" />}
+          </button>
+        )}
+        {open && (
+          <ul className="space-y-0.5">
+            {group.items.map((item) => (
+              <NavEntry key={item.href} item={item} counts={counts} pathname={pathname} collapsed={collapsed} plan={plan}
+                expanded={!collapsed && item.tabs.length > 1 && (itemActive(item, pathname) || opened.has(item.label))}
+                onToggle={() => toggleItem(item.label)} />
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  });
+}
+
+function NavEntry({ item, counts, pathname, collapsed, plan, expanded, onToggle }) {
+  const active = itemActive(item, pathname);
+  const { total: count, tone } = itemCount(item, counts);
+  const Icon = item.icon;
+  const locked = item.tabs.every((t) => t.feature && !plan.has(t.feature));
+  const hasSubs = !collapsed && item.tabs.length > 1;
+  return (
+    <li>
+      <div className="relative flex items-center">
+        <Link
+          to={item.href}
+          title={collapsed ? item.label : undefined}
+          aria-current={active && !hasSubs ? 'page' : undefined}
+          onClick={() => hasSubs && !expanded && onToggle()}
+          className={cn(
+            'group relative flex h-[34px] flex-1 items-center rounded-[9px] text-[13.5px] transition-all duration-150 active:scale-[0.98]',
+            collapsed ? 'justify-center' : 'gap-2.5 px-2.5',
+            hasSubs && 'pr-8',
+            active && !hasSubs
+              ? 'bg-surface font-semibold text-text shadow-apple dark:bg-surface-alt'
+              : active
+                ? 'font-semibold text-text'
+                : 'font-medium text-text-muted hover:bg-text/[0.05] hover:text-text'
+          )}
+        >
+          <Icon strokeWidth={active ? 2 : 1.75} className={cn('size-[17px] shrink-0 transition-colors', active ? 'text-accent' : 'text-text-subtle group-hover:text-text-muted')} />
+          {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
+          {!collapsed && locked && <Lock className="size-3.5 shrink-0 text-text-subtle" aria-label="Not in your plan" />}
+          {count > 0 && !(hasSubs && expanded) &&
+            (collapsed ? (
+              <span className={cn('absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-sidebar', COUNT_DOT[tone])} />
+            ) : (
+              <span className={cn('min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums', COUNT_PILL[tone])}>{count}</span>
+            ))}
+        </Link>
+        {hasSubs && (
+          <button type="button" onClick={onToggle} aria-expanded={expanded} aria-label={`${expanded ? 'Close' : 'Open'} ${item.label}`}
+            className="absolute right-1 flex size-7 items-center justify-center rounded-md text-text-subtle hover:bg-text/[0.06] hover:text-text">
+            <ChevronRight className={cn('size-3.5 transition-transform duration-150', expanded && 'rotate-90')} />
+          </button>
+        )}
+      </div>
+      {hasSubs && expanded && (
+        <ul className="relative ml-[21px] mt-0.5 space-y-0.5 border-l border-border pl-2.5">
+          {item.tabs.map((t) => {
+            const on = isActive(t.href, pathname);
+            const n = t.count ? counts[t.count] || 0 : 0;
+            const subLocked = t.feature && !plan.has(t.feature);
+            return (
+              <li key={t.href}>
+                <Link to={t.href} aria-current={on ? 'page' : undefined}
+                  className={cn('flex h-[30px] items-center gap-2 rounded-[8px] px-2 text-[13px] transition-colors',
+                    on ? 'bg-surface font-semibold text-text shadow-apple dark:bg-surface-alt' : 'text-text-muted hover:bg-text/[0.05] hover:text-text')}>
+                  <span className="flex-1 truncate">{t.label}</span>
+                  {subLocked && <Lock className="size-3 shrink-0 text-text-subtle" aria-label="Not in your plan" />}
+                  {n > 0 && <span className={cn('min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums', COUNT_PILL[t.tone])}>{n}</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
   const plan = usePlan();
   return (
@@ -723,65 +855,7 @@ function Sidebar({ nav, counts, pathname, collapsed, onToggleCollapse }) {
       {!collapsed && <OrderingSwitch />}
 
       <nav className={cn('flex-1 overflow-y-auto overscroll-contain pb-4', collapsed ? 'px-2.5' : 'px-3')} aria-label="Panel">
-        {nav.map((group) => (
-          <div key={group.section} className="mt-5 first:mt-4">
-            {collapsed ? (
-              <div className="mx-2 mb-2 border-t border-border" />
-            ) : (
-              <p className="mb-1 px-2.5 text-[11px] font-semibold tracking-[0.01em] text-text-subtle">{group.section}</p>
-            )}
-            <ul className="space-y-0.5">
-              {group.items.map((item) => {
-                const active = itemActive(item, pathname);
-                const { total: count, tone } = itemCount(item, counts);
-                const Icon = item.icon;
-                // Locked only when nothing under the entry is in the plan (a single page, or every tab).
-                const locked = item.tabs.every((t) => t.feature && !plan.has(t.feature));
-                return (
-                  <li key={item.href}>
-                    <Link
-                      to={item.href}
-                      title={collapsed ? item.label : undefined}
-                      aria-current={active ? 'page' : undefined}
-                      className={cn(
-                        'group relative flex h-[34px] items-center rounded-[9px] text-[13.5px] transition-all duration-150 active:scale-[0.98]',
-                        collapsed ? 'justify-center' : 'gap-2.5 px-2.5',
-                        active
-                          ? 'bg-surface font-semibold text-text shadow-apple dark:bg-surface-alt'
-                          : 'font-medium text-text-muted hover:bg-text/[0.05] hover:text-text'
-                      )}
-                    >
-                      <Icon
-                        strokeWidth={active ? 2 : 1.75}
-                        className={cn(
-                          'size-[17px] shrink-0 transition-colors',
-                          active ? 'text-accent' : 'text-text-subtle group-hover:text-text-muted'
-                        )}
-                      />
-                      {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-                      {!collapsed && locked && (
-                        <Lock className="size-3.5 shrink-0 text-text-subtle" aria-label="Not in your plan" />
-                      )}
-                      {count > 0 &&
-                        (collapsed ? (
-                          <span
-                            className={cn(
-                              'absolute right-1.5 top-1.5 size-2 rounded-full ring-2 ring-sidebar',
-                              COUNT_DOT[tone]
-                            )}
-                          />
-                        ) : (
-                          <span className={cn('min-w-5 rounded-full px-1.5 text-center text-[11px] font-semibold leading-5 tabular-nums', COUNT_PILL[tone])}>
-                            {count}
-                          </span>
-                        ))}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+        <NavTree nav={nav} counts={counts} pathname={pathname} collapsed={collapsed} plan={plan} />
       </nav>
 
       {!collapsed && (
