@@ -4,7 +4,7 @@
   "description": "A throwaway in-memory MongoDB replica set for the backend integration tests (no Docker needed).",
   "type": "module",
   "scripts": {
-    "start": "node start.mjs"
+    "start": "node init && node start.mjs"
   },
   "devDependencies": {
     "mongodb-memory-server": "11.4.0"
