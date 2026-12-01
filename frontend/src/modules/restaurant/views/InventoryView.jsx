@@ -45,7 +45,8 @@ import { RecipeDrafts } from './RecipeDrafts';
 
 const UNITS = { g: ['g', 'kg'], ml: ['ml', 'l'], pcs: ['pcs', 'dozen'] };
 const BASE_LABEL = { g: 'weight (g / kg)', ml: 'volume (ml / L)', pcs: 'count (pieces)' };
-const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bought', wastage: 'Wasted', count: 'Count fix', adjustment: 'Adjusted' };
+const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bought', wastage: 'Wasted', count: 'Count fix', adjustment: 'Adjusted',
+  batch_in: 'Made (batch)', batch_out: 'Used in a batch' };
 const TABS = [
   { value: 'ingredients', label: 'Ingredients' },
   { value: 'recipes', label: 'Recipes' },
@@ -157,6 +158,7 @@ function Ingredients() {
                 <TD className="tabular-nums text-text-muted">{unitCost(ing)}</TD>
                 <TD className="whitespace-nowrap text-right">
                   {ing.kind === 'raw' && <Button size="sm" onClick={() => setActing({ ingredient: ing, action: 'purchase' })}><ArrowDownToLine /> Stock in</Button>}
+                  {ing.kind === 'prep' && <Button size="sm" variant="primary" onClick={() => setActing({ ingredient: ing, action: 'batch' })}>Made</Button>}
                   <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'wastage' })}><Trash2 /> Waste</Button>
                   <Button size="sm" className="ml-1" onClick={() => setActing({ ingredient: ing, action: 'count' })}><ClipboardCheck /> Count</Button>
                 </TD>
@@ -206,6 +208,7 @@ const ACTION_COPY = {
   purchase: { title: 'Stock in', button: 'Add to stock', hint: 'What you bought and what it cost: the average cost updates on its own.' },
   wastage: { title: 'Record wastage', button: 'Record', hint: 'Spoiled, spilt, expired: taken out of stock with the reason.' },
   count: { title: 'Count stock', button: 'Save count', hint: 'What is physically there now. The difference is recorded as a count fix.' },
+  batch: { title: 'Made a batch · बैच बनाया', button: 'Save batch', hint: 'How much you just made. What it used comes out of stock; this goes in at what it cost.' },
 };
 
 function StockAction({ acting, onClose }) {
@@ -227,7 +230,7 @@ function StockAction({ acting, onClose }) {
   if (acting.action === 'purchase') body.total_paise = Math.round(Number(form.rupees || 0) * 100);
   if (acting.action === 'wastage') body.reason = form.reason;
   const save = () => write.mutate({ path: `/ingredients/${ing.id}/${acting.action}`, body }, {
-    onSuccess: (res) => (acting.action === 'count' ? setResult(res) : onClose()),
+    onSuccess: (res) => (acting.action === 'count' || acting.action === 'batch' ? setResult(res) : onClose()),
   });
   return (
     <Drawer open={Boolean(ing)} onOpenChange={(o) => !o && onClose()} title={`${copy.title}: ${ing.name}`} description={copy.hint}
@@ -243,7 +246,13 @@ function StockAction({ acting, onClose }) {
         </div>
         {acting.action === 'purchase' && <TextField label="Total paid (₹)" value={form.rupees} onChange={(e) => setForm({ ...form, rupees: e.target.value })} inputMode="decimal" placeholder="e.g. 600" />}
         {acting.action === 'wastage' && <TextField label="Reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Spoiled, spilt, expired…" />}
-        {result && (
+        {result && acting.action === 'batch' && (
+          <Callout tone={result.short?.length ? 'amber' : 'green'} title={`Made: ${result.prep.on_hand_text} in stock now`}>
+            Used {result.used.map((u) => `${u.text} ${u.name}`).join(', ')} · cost {formatCurrency(result.cost_paise)}.
+            {result.short?.length > 0 && ` Stock went below zero for ${result.short.join(', ')}: count them or add the purchase.`}
+          </Callout>
+        )}
+        {result && acting.action === 'count' && (
           <Callout tone={result.variance_milli === 0 ? 'green' : 'amber'} title="Count saved">
             Difference: {result.variance_text} ({formatCurrency(result.variance_paise)}). Stock is now {result.ingredient.on_hand_text}.
           </Callout>
@@ -311,11 +320,13 @@ function RecipeEditor({ target, recipe, ingredients, onClose }) {
   const [lines, setLines] = React.useState([]);
   const [wastage, setWastage] = React.useState('');
   const [yieldQty, setYieldQty] = React.useState('');
+  const [batch, setBatch] = React.useState(true);
   React.useEffect(() => {
     if (!target) return;
     setLines((recipe?.lines ?? []).map((l) => ({ ingredient_id: l.ingredient_id, quantity: String(l.qty_milli / 1000), unit: byId.get(l.ingredient_id)?.base || 'g' })));
     setWastage(recipe?.wastage_bp ? String(recipe.wastage_bp / 100) : '');
     setYieldQty(recipe?.yield_milli ? String(recipe.yield_milli / 1000) : '');
+    setBatch(recipe ? Boolean(recipe.batch) : true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target, recipe]);
   if (!target) return null;
@@ -324,7 +335,7 @@ function RecipeEditor({ target, recipe, ingredients, onClose }) {
   const save = () => write.mutate({
     path: `/recipes/${encodeURIComponent(target.target)}`, method: 'PUT',
     body: { lines: lines.filter((l) => l.ingredient_id && l.quantity), wastage_percent: wastage || undefined,
-            ...(target.prep ? { yield_quantity: yieldQty, yield_unit: target.prep.base } : {}) },
+            ...(target.prep ? { yield_quantity: yieldQty, yield_unit: target.prep.base, batch } : {}) },
   }, { onSuccess: onClose });
   return (
     <Drawer open onOpenChange={(o) => !o && onClose()} wide title={`Recipe: ${target.title}`} description={target.prep ? 'One batch of this prep: what goes in and how much it makes.' : 'One portion.'}
@@ -350,6 +361,12 @@ function RecipeEditor({ target, recipe, ingredients, onClose }) {
         <div className="grid grid-cols-2 gap-2">
           <TextField label="Wastage %" optional value={wastage} onChange={(e) => setWastage(e.target.value)} hint="Extra taken for trimming, spills (e.g. 5)." inputMode="decimal" />
           {target.prep && <TextField label={`One batch makes (${target.prep.base})`} value={yieldQty} onChange={(e) => setYieldQty(e.target.value)} inputMode="decimal" />}
+          {target.prep && (
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" checked={batch} onChange={(e) => setBatch(e.target.checked)} className="mt-0.5 size-4 accent-tone-blue" />
+              <span>Made in batches<span className="block text-xs text-text-muted">On: you tap “Made” when you cook it, and orders take it from its own stock. Off: orders take its raw materials directly.</span></span>
+            </label>
+          )}
         </div>
       </div>
     </Drawer>

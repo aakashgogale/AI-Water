@@ -190,6 +190,24 @@ async def update_ingredient(ingredient_id: str, data: IngredientPatch, user: Sta
 
 # --------------------------------------------------------------------------- stock in / out
 
+class BatchIn(BaseModel):
+    quantity: str = Field(min_length=1, max_length=20)
+    unit: Optional[str] = Field(default=None, max_length=10)
+    client_ref: str = Field(min_length=6, max_length=64)
+
+
+@router.post("/ingredients/{ingredient_id}/batch")
+async def made_batch(ingredient_id: str, data: BatchIn, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """One tap: "Made 5 L of gravy". Its inputs come out of stock, the gravy goes in."""
+    await _on(db, user)
+    prep = await service.get_ingredient(db, user.cafe_id, ingredient_id)
+    if prep.get("kind") != "prep":
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only preps (gravy, dough …) are made in batches")
+    out = await service.make_batch(db, user.cafe_id, prep, _qty(data.quantity, data.unit, prep), data.client_ref, _who(user))
+    await audit(db, user, "inventory.batch", "ingredient", ingredient_id, {"made": data.quantity, "unit": data.unit, "cost_paise": out["cost_paise"]})
+    return out
+
+
 class Movement(BaseModel):
     quantity: str = Field(min_length=1, max_length=20)
     unit: Optional[str] = Field(default=None, max_length=10)
@@ -278,6 +296,7 @@ class RecipeIn(BaseModel):
     yield_quantity: Optional[str] = Field(default=None, max_length=20)  # preps: how much one batch makes
     yield_unit: Optional[str] = Field(default=None, max_length=10)
     wastage_percent: Optional[str] = Field(default=None, max_length=8)
+    batch: Optional[bool] = None  # preps: made ahead in batches and taken from their own stock
 
 
 async def _check_target(db, cafe_id: str, target: str) -> Optional[dict]:
@@ -302,7 +321,7 @@ async def _check_target(db, cafe_id: str, target: str) -> Optional[dict]:
 async def list_recipes(user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     await _on(db, user)
     return [{"target": r["target"], "lines": r.get("lines") or [], "yield_milli": r.get("yield_milli"),
-             "wastage_bp": r.get("wastage_bp") or 0, "version": r.get("version", 1)}
+             "wastage_bp": r.get("wastage_bp") or 0, "version": r.get("version", 1), "batch": bool(r.get("batch"))}
             async for r in db.recipes.find({"cafe_id": user.cafe_id})]
 
 
@@ -336,6 +355,9 @@ async def _save_recipe(db, user: StaffUserResponse, target: str, data: RecipeIn)
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Say how much one batch makes")
         doc["yield_milli"] = _qty(data.yield_quantity, data.yield_unit, prep)
     recipes = await service._recipes(db, user.cafe_id)
+    if prep is not None:
+        # New prep recipes are made in batches by default; an existing one keeps what it had until changed (D1).
+        doc["batch"] = data.batch if data.batch is not None else bool((recipes.get(target) or {"batch": True}).get("batch"))
     try:
         rcp.check_cycles({**recipes, target: {**doc}}, target)
     except rcp.RecipeError as exc:
@@ -343,7 +365,8 @@ async def _save_recipe(db, user: StaffUserResponse, target: str, data: RecipeIn)
     version = int((recipes.get(target) or {}).get("version") or 0) + 1
     await db.recipes.update_one({"cafe_id": user.cafe_id, "target": target}, {"$set": {**doc, "version": version}}, upsert=True)
     await db.recipe_versions.insert_one({"cafe_id": user.cafe_id, "target": target, "version": version, **doc})
-    return {"target": target, "version": version, "lines": lines, "yield_milli": doc.get("yield_milli"), "wastage_bp": doc["wastage_bp"]}
+    return {"target": target, "version": version, "lines": lines, "yield_milli": doc.get("yield_milli"), "wastage_bp": doc["wastage_bp"],
+            "batch": bool(doc.get("batch"))}
 
 
 class DraftRequest(BaseModel):

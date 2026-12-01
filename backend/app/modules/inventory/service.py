@@ -206,6 +206,41 @@ async def purchase(db, cafe_id: str, ingredient: Dict[str, Any], qty_milli: int,
     return await get_ingredient(db, cafe_id, _id(ingredient))
 
 
+async def make_batch(db, cafe_id: str, prep: Dict[str, Any], made_milli: int, ref: str, by: str) -> Dict[str, Any]:
+    """
+    "Made 5 L": the inputs come out of stock (batch_out) and the prep goes in (batch_in) at what the inputs cost. Each
+    line is keyed by `ref`, so sending it again posts nothing more.
+    """
+    if made_milli <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Say how much was made")
+    recipes = await _recipes(db, cafe_id)
+    if not (recipes.get(f"prep:{_id(prep)}") or {}).get("batch"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Switch on 'Made in batches' in this prep's recipe first")
+    try:
+        inputs = rcp.batch_inputs(recipes, _id(prep), made_milli)
+    except rcp.RecipeError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    cost_mp, used, short = 0, [], []
+    for ingredient_id, qty in inputs.items():
+        ing = await db.ingredients.find_one({"_id": _oid(ingredient_id), "cafe_id": cafe_id})
+        if not ing:
+            continue
+        cost_mp += qty * int(ing.get("avg_cost_mp") or 0)
+        await post(db, cafe_id, ing, "batch_out", -qty, f"batch:{ref}:{ingredient_id}", ref={"batch": ref, "prep_id": _id(prep)}, by=by)
+        after = await db.ingredients.find_one({"_id": ing["_id"]}, {"on_hand_milli": 1})
+        used.append({"ingredient_id": ingredient_id, "name": ing.get("name"), "qty_milli": qty, "text": show(qty, ing.get("base") or "g")})
+        if int((after or {}).get("on_hand_milli") or 0) < 0:
+            short.append(ing.get("name"))
+    unit_cost = cost_mp // made_milli
+    on_hand = max(0, int(prep.get("on_hand_milli") or 0))
+    old = int(prep.get("avg_cost_mp") or 0)
+    new_avg = unit_cost if on_hand == 0 or old == 0 else (on_hand * old + made_milli * unit_cost) // (on_hand + made_milli)
+    if await post(db, cafe_id, prep, "batch_in", made_milli, f"batch:{ref}:in", ref={"batch": ref}, by=by, cost_mp=unit_cost):
+        await db.ingredients.update_one({"_id": prep["_id"]}, {"$set": {"avg_cost_mp": int(new_avg)}})
+    return {"prep": ingredient_view(await get_ingredient(db, cafe_id, _id(prep))), "used": used, "cost_paise": cost_mp // 1_000_000,
+            "short": short}
+
+
 async def count(db, cafe_id: str, ingredient: Dict[str, Any], counted_milli: int, key: str, by: str) -> Dict[str, Any]:
     """A physical count: the ledger gets the difference (the variance) so stock equals what was counted."""
     if counted_milli < 0:

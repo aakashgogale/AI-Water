@@ -91,7 +91,8 @@ def fresh():
     invalidate_entitlements()
 
 
-async def _setup(client, world):
+async def _setup(client, world, batch=False):
+    """batch=None: leave the prep's batch setting to the default (new preps are made in batches)."""
     db, owner = world["db"], world["owner_a"]
     for spec in INDEX_SPECS:
         if spec[0] in ("ingredients", "recipes", "stock_movements"):
@@ -106,7 +107,8 @@ async def _setup(client, world):
     base = (await make(name="Coffee base", base="ml", kind="prep")).json()
     put = lambda target, body: client.put(f"/v1/inventory/recipes/{target}", json=body, headers=bearer(owner))
     assert (await put(f"prep:{base['id']}", {"lines": [{"ingredient_id": coffee["id"], "quantity": "50", "unit": "g"}],
-                                             "yield_quantity": "500", "yield_unit": "ml", "wastage_percent": "10"})).status_code == 200
+                                             "yield_quantity": "500", "yield_unit": "ml", "wastage_percent": "10",
+                                             **({} if batch is None else {"batch": batch})})).status_code == 200
     dish = str((await db.menu_items.find_one({"cafe_id": world["cafe_a"], "name": "Classic Cold Coffee"}))["_id"])
     res = await put(f"item:{dish}", {"lines": [{"ingredient_id": base["id"], "quantity": "100", "unit": "ml"},
                                                {"ingredient_id": milk["id"], "quantity": "200", "unit": "ml"},

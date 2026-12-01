@@ -9,8 +9,9 @@ Recipes are keyed by what they make:
 
     {lines: [{ingredient_id, qty_milli}], yield_milli (preps), wastage_bp (basis points: 500 = 5% extra)}
 
-A line may use a prep; preps are exploded into what they are made of (multi-stage), so stock is always taken from raw
-materials. Exact fractions are used all the way and rounded once per order (half up, to the thousandth of a unit).
+A line may use a prep; preps are exploded into what they are made of (multi-stage), so stock is taken from raw
+materials, except a prep tracked as a batch (`batch: true`): it is made ahead ("Made 5 L") and orders take it from its
+own stock. Dish costs always explode everything, so a dish's cost is right before the first batch is made. Exact fractions are used all the way and rounded once per order (half up, to the thousandth of a unit).
 """
 from fractions import Fraction
 from typing import Any, Dict, Iterable, Optional
@@ -28,16 +29,17 @@ def _scaled(recipe: Dict[str, Any], amount: Fraction) -> Dict[str, Fraction]:
     return {str(l["ingredient_id"]): Fraction(int(l["qty_milli"])) * amount * extra for l in recipe.get("lines") or []}
 
 
-def explode(needs: Dict[str, Fraction], recipes: Dict[str, Dict[str, Any]], depth: int = 0) -> Dict[str, Fraction]:
-    """Replaces every prep in `needs` (ingredient id -> milli) with what it is made of, recursively."""
+def explode(needs: Dict[str, Fraction], recipes: Dict[str, Dict[str, Any]], depth: int = 0, stock: bool = True) -> Dict[str, Fraction]:
+    """Replaces every prep in `needs` (ingredient id -> milli) with what it is made of, recursively. With `stock`, a
+    batch-tracked prep stays as itself (it is taken from its own stock)."""
     if depth > MAX_DEPTH:
         raise RecipeError("A recipe uses itself (or is nested more than 6 levels deep)")
     out: Dict[str, Fraction] = {}
     for ingredient_id, qty in needs.items():
         prep = recipes.get(f"prep:{ingredient_id}")
-        if prep and int(prep.get("yield_milli") or 0) > 0:
+        if prep and int(prep.get("yield_milli") or 0) > 0 and not (stock and prep.get("batch")):
             batches = qty / int(prep["yield_milli"])
-            for raw, amount in explode(_scaled(prep, batches), recipes, depth + 1).items():
+            for raw, amount in explode(_scaled(prep, batches), recipes, depth + 1, stock).items():
                 out[raw] = out.get(raw, 0) + amount
         else:
             out[ingredient_id] = out.get(ingredient_id, 0) + qty
@@ -76,18 +78,27 @@ def line_needs(line: Dict[str, Any], recipes: Dict[str, Dict[str, Any]]) -> Dict
     return needs
 
 
-def order_consumption(lines: Iterable[Dict[str, Any]], recipes: Dict[str, Dict[str, Any]]) -> Dict[str, int]:
-    """Ingredient id -> milli of raw material the order uses (rounded half up once, per ingredient)."""
+def order_consumption(lines: Iterable[Dict[str, Any]], recipes: Dict[str, Dict[str, Any]], stock: bool = True) -> Dict[str, int]:
+    """Ingredient id -> milli the order takes from stock (rounded half up once, per ingredient)."""
     total: Dict[str, Fraction] = {}
     for line in lines:
-        for k, v in explode(line_needs(line, recipes), recipes).items():
+        for k, v in explode(line_needs(line, recipes), recipes, stock=stock).items():
             total[k] = total.get(k, 0) + v
     return {k: _round(v) for k, v in total.items() if _round(v) != 0}
 
 
 def dish_needs(recipes, item_id: str, variant_id: Optional[str] = None) -> Dict[str, int]:
-    """Raw materials for one portion of a dish (for its cost)."""
-    return order_consumption([{"item_id": item_id, "variant_id": variant_id, "quantity": 1}], recipes)
+    """Raw materials for one portion of a dish (for its cost: batches exploded too)."""
+    return order_consumption([{"item_id": item_id, "variant_id": variant_id, "quantity": 1}], recipes, stock=False)
+
+
+def batch_inputs(recipes: Dict[str, Dict[str, Any]], prep_id: str, made_milli: int) -> Dict[str, int]:
+    """What making `made_milli` of a prep takes from stock (other batch preps from their own stock)."""
+    recipe = recipes.get(f"prep:{prep_id}")
+    if not recipe or int(recipe.get("yield_milli") or 0) <= 0:
+        raise RecipeError("This prep has no recipe yet: say what one batch uses and makes")
+    needs = explode(_scaled(recipe, Fraction(int(made_milli), int(recipe["yield_milli"]))), recipes, depth=1)
+    return {k: _round(v) for k, v in needs.items() if _round(v) != 0}
 
 
 def _round(value: Fraction) -> int:
