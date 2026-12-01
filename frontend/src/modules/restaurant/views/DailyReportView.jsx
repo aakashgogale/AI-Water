@@ -17,7 +17,7 @@ import { cn } from "@/shared/lib/cn";
 import { formatCurrency } from "@/shared/lib/formatCurrency";
 import { formatDateTimeIST, todayIST } from "@/shared/lib/formatTime";
 import { usePanelAuth } from "../api/client";
-import { useBriefHistory, useCafe, useDailyBrief, useSendBrief, useUpdateCafe } from "../api/hooks";
+import { useAccess, useBriefHistory, useCafe, useDailyBrief, useSendBrief, useUpdateCafe } from "../api/hooks";
 import {
   Badge,
   Button,
@@ -74,7 +74,10 @@ export function DailyReportView() {
   const shown = date ?? today;
   const { data, isLoading, error } = useDailyBrief(date ?? undefined);
   const send = useSendBrief();
-  if (role === "staff") return <OwnerOnly />;
+  const { can } = useAccess();
+  // Staff with the Reports right see the figures; the WhatsApp settings and history stay the owner's.
+  const owner = role !== "staff";
+  if (!owner && !can("reports")) return <OwnerOnly />;
 
   const go = (iso) => setDate(!iso || iso >= today ? null : iso);
   const wa = data?.whatsapp;
@@ -103,7 +106,7 @@ export function DailyReportView() {
               </Button>
               {date && <Button size="sm" variant="ghost" onClick={() => setDate(null)}>Today</Button>}
             </div>
-            {data && (
+            {data?.share_url && (
               <a
                 href={data.share_url}
                 target="_blank"
@@ -134,10 +137,12 @@ export function DailyReportView() {
         <Report data={data} />
       )}
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
-        <HistoryCard selected={shown} onPick={go} />
-        <WhatsAppCard data={data} />
-      </div>
+      {owner && (
+        <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
+          <HistoryCard selected={shown} onPick={go} />
+          <WhatsAppCard data={data} />
+        </div>
+      )}
     </div>
   );
 }

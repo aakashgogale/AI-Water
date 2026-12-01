@@ -5,7 +5,7 @@ import { cn } from "@/shared/lib/cn";
 import { formatCurrency } from "@/shared/lib/formatCurrency";
 import { todayIST } from "@/shared/lib/formatTime";
 import { usePanelAuth } from "../api/client";
-import { useReport } from "../api/hooks";
+import { useAccess, useReport } from "../api/hooks";
 import { PAYMENT_METHOD_LABEL } from "../lib/order-flow";
 import { BarChart } from "../components/BarChart";
 import { ReportInsights, insightRows } from "../components/ReportInsights";
@@ -54,7 +54,8 @@ export function ReportsView() {
   const [preset, setPreset] = React.useState("today");
   const [range, setRange] = React.useState(() => [todayIST(), todayIST()]);
   const { data: r, isLoading } = useReport(range[0], range[1]);
-  if (role === "staff") return <OwnerOnly />;
+  const { can } = useAccess();
+  if (role === "staff" && !can("reports")) return <OwnerOnly />;
 
   const multiDay = range[0] !== range[1];
   const choosePreset = (value) => {

@@ -68,7 +68,9 @@ export function BillPage() {
                 />
               )}
               <h1 className="text-lg font-black tracking-tight text-zinc-950">{bill.cafe_name}</h1>
+              {bill.header_text && <p className="whitespace-pre-line text-[11px] text-zinc-500">{bill.header_text}</p>}
               {bill.gstin && <p className="text-[11px] text-zinc-400">GSTIN {bill.gstin}</p>}
+              {bill.customer_name && <p className="text-xs text-zinc-500">{bill.customer_name}</p>}
               <p className="mt-1 text-xs text-zinc-500">
                 Bill {bill.bill_number}
                 {bill.table_number ? ` · Table ${bill.table_number}` : ''} · {formatDate(bill.created_at)}
@@ -100,6 +102,14 @@ export function BillPage() {
               </div>
             </div>
 
+            {!paid && bill.upi_link && (
+              <div className="px-4 sm:px-6 pb-3">
+                <a href={bill.upi_link} className="flex w-full items-center justify-center rounded-full bg-emerald-600 py-3 text-sm font-bold text-white">
+                  Pay {money(bill.total)} by UPI
+                </a>
+              </div>
+            )}
+            {bill.footer_text && <p className="whitespace-pre-line px-4 sm:px-6 pb-3 text-center text-xs text-zinc-500">{bill.footer_text}</p>}
             <div className="space-y-2 px-4 sm:px-6 pb-6">
               <Button
                 variant="primary"

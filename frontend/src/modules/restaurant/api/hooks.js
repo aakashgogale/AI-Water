@@ -802,6 +802,25 @@ const ORDER_GROUPS = [
   panelKeys.dayCloseAll,
 ];
 
+/** A manual discount on an unpaid order: { orderId, kind: 'percent'|'amount', value (bp or paise), reason }; value 0 removes it. */
+export function useManualDiscount() {
+  return usePanelMutation(
+    (v) => panelFetch(`/v1/pos/orders/${v.orderId}/discount`, { method: 'POST', body: { kind: v.kind, value: v.value, reason: v.reason } }),
+    { invalidate: ORDER_GROUPS, success: (o) => (o.manual_discount ? 'Discount applied' : 'Discount removed') }
+  );
+}
+
+/** Bill format (owner): header / footer lines, logo, guest name, UPI QR. */
+export function useBillFormat() {
+  return useQuery({ queryKey: ['panel', 'bill-format'], queryFn: () => panelFetch('/v1/bill-format', { noMock: true }), enabled: enabled(), retry: false });
+}
+export function useSaveBillFormat() {
+  return usePanelMutation((body) => panelFetch('/v1/bill-format', { method: 'PUT', body }), { invalidate: [['panel', 'bill-format']], success: 'Bill format saved' });
+}
+export function useStaffActivity(from, to) {
+  return useQuery({ queryKey: ['panel', 'staff-activity', from, to], queryFn: () => panelFetch('/v1/staff-activity', { noMock: true, query: { date_from: from, date_to: to } }), enabled: enabled(), retry: false });
+}
+
 export function useTransitionOrder() {
   return usePanelMutation(
     (v) =>

@@ -30,6 +30,7 @@ const ORDER_EVENTS = new Set([
   'order.created',
   'order.status_changed',
   'order.items_unavailable',
+  'order.updated',
   'payment.submitted',
   'payment.approved',
   'payment.rejected',

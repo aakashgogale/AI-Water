@@ -970,14 +970,22 @@ async def get_public_bill(
         bill = await service.get_or_generate_bill(order["cafe_id"], order_id)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
+    cafe_doc = await CafeRepository(db).get_by_id(order["cafe_id"])
     if format == "html":
-        return Response(content=render_bill_html(bill), media_type="text/html")
+        return Response(content=render_bill_html(bill, cafe_doc), media_type="text/html")
+    from app.modules.bills import format as bill_format
     from app.modules.cafes.public import cafe_logo
 
+    fmt = bill_format.format_of(cafe_doc)
+    unpaid = order.get("payment_status") not in ("paid", "verified", "submitted")
     return {
         "bill_number": bill["bill_number"],
         "cafe_name": bill["cafe_name"],
-        "logo_url": cafe_logo(await CafeRepository(db).get_by_id(order["cafe_id"])),
+        "logo_url": cafe_logo(cafe_doc) if fmt["show_logo"] else None,
+        "header_text": fmt["header_text"],
+        "footer_text": fmt["footer_text"],
+        "customer_name": order.get("customer_name") if fmt["show_customer"] else None,
+        "upi_link": bill_format.upi_link(cafe_doc or {}, int(bill["total_paise"]), f"Bill {bill['bill_number']}") if unpaid else None,
         "gstin": bill.get("gstin"),
         "table_number": bill.get("table_number"),
         "created_at": bill["created_at"],

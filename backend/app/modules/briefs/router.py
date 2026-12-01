@@ -57,7 +57,7 @@ def _delivery(doc):
 async def get_daily_brief(
     day: Optional[str] = Query(None, alias="date", description="IST day, YYYY-MM-DD; today when left out"),
     cafe_id: Optional[str] = Query(None),
-    current_user: StaffUserResponse = Depends(OWNER),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF, UserRole.PLATFORM_ADMIN)),
     db=Depends(get_database),
 ):
     scope = require_cafe_scope(current_user, cafe_id)
@@ -66,6 +66,8 @@ async def get_daily_brief(
     brief = await build_brief(db, cafe, the_day)
     text = whatsapp_text(brief)
     cfg = brief_settings(cafe)
+    if current_user.role == UserRole.STAFF:  # the Reports right: the figures, not the owner's WhatsApp settings
+        return {"brief": brief, "whatsapp_text": text}
     delivery = await db.brief_deliveries.find_one({"cafe_id": scope, "date": the_day.isoformat()})
     return {
         "brief": brief,

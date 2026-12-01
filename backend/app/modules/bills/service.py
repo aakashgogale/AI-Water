@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from html import escape
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from motor.motor_asyncio import AsyncIOMotorDatabase
 from pymongo import ReturnDocument
 from app.modules.auth_tenancy.repository import TenantRepository
@@ -121,8 +121,17 @@ class BillService(TenantRepository):
         return bill_doc
 
 
-def render_bill_html(bill: Dict[str, Any]) -> str:
+def render_bill_html(bill: Dict[str, Any], cafe: Optional[Dict[str, Any]] = None) -> str:
     """Print-friendly receipt. Every stored string is escaped: item and cafe names are user-controlled."""
+    from app.modules.bills import format as bill_format
+
+    fmt = bill_format.format_of(cafe)
+    header = "".join(f"<br>{escape(line)}" for line in bill_format.lines(fmt["header_text"]))
+    footer = "".join(f"<p style='text-align:center'>{escape(line)}</p>" for line in bill_format.lines(fmt["footer_text"]))
+    logo_url = (cafe or {}).get("logo_url") if fmt["show_logo"] else None
+    logo = f"<p style='text-align:center'><img src='{escape(str(logo_url))}' alt='' style='max-width:160px;max-height:80px'></p>" if logo_url else ""
+    disc = int(bill.get("discount_paise") or 0)
+    discount = f"<tr><td>Discount</td><td style='text-align:right'>-&#8377;{disc / 100:.2f}</td></tr>" if disc else ""
     rows = "".join(
         f"<tr><td>{escape(str(i.get('name', '')))} x{int(i.get('quantity', 1))}</td>"
         f"<td style='text-align:right'>&#8377;{i.get('line_total_paise', 0) / 100:.2f}</td></tr>"
@@ -147,7 +156,8 @@ def render_bill_html(bill: Dict[str, Any]) -> str:
     </style>
 </head>
 <body onload="window.print()">
-    <h2>{escape(str(bill.get('cafe_name', '')))}</h2>
+    {logo}<h2>{escape(str(bill.get('cafe_name', '')))}</h2>
+    <p style="text-align:center;margin:0">{header}</p>
     <h3>{escape(str(bill.get('place_label') or ('Table #' + str(bill.get('table_number', '')))))}</h3>
     <p>Bill: {escape(str(bill.get('bill_number', '')))}<br>Date: {when}{gstin}</p>
     <div class="divider"></div>
@@ -155,10 +165,20 @@ def render_bill_html(bill: Dict[str, Any]) -> str:
     <div class="divider"></div>
     <table>
         <tr><td>Subtotal</td><td style="text-align:right">&#8377;{bill.get('subtotal_paise', 0) / 100:.2f}</td></tr>
+        {discount}
         <tr><td>Taxes &amp; Charges</td><td style="text-align:right">&#8377;{tax.get('total_tax_paise', 0) / 100:.2f}</td></tr>
         <tr class="total"><td>Total</td><td style="text-align:right">&#8377;{bill.get('total_paise', 0) / 100:.2f}</td></tr>
     </table>
     <div class="divider"></div>
-    <p style="text-align:center">Thank you for dining with us!</p>
+    {footer}
 </body>
 </html>"""
+
+
+async def bill_html(db, bill: Dict[str, Any]) -> str:
+    """The printable bill with the restaurant's bill format (header, footer, logo)."""
+    from bson import ObjectId
+
+    cafe_id = bill.get("cafe_id")
+    cafe = await db.cafes.find_one({"_id": ObjectId(cafe_id) if isinstance(cafe_id, str) and ObjectId.is_valid(cafe_id) else cafe_id})
+    return render_bill_html(bill, cafe)

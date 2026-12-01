@@ -1,15 +1,17 @@
 'use client';
 
 import * as React from 'react';
-import { Banknote, Check, ChefHat, Copy, CreditCard, ExternalLink, Minus, PackageX, Plus, Printer, Smartphone, Undo2 } from 'lucide-react';
+import { Banknote, BadgePercent, Check, ChefHat, Copy, CreditCard, ExternalLink, Minus, PackageX, Plus, Printer, Smartphone, Undo2 } from 'lucide-react';
 import { cn } from '@/shared/lib/cn';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { formatDateTimeIST, formatTimeIST } from '@/shared/lib/formatTime';
 import {
+  useAccess,
   useCompleteRefund,
   useKeepLatePayment,
   useKotPrinting,
   useMarkPaid,
+  useManualDiscount,
   useMarkUnavailable,
   useOrder,
   usePrintJobs,
@@ -351,6 +353,8 @@ function OrderActions({ order, onDone }) {
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [cancelReason, setCancelReason] = React.useState('');
   const [pickUnavailable, setPickUnavailable] = React.useState(false);
+  const [discounting, setDiscounting] = React.useState(false);
+  const { can } = useAccess();
 
   const next = NEXT_STEP[order.order_status];
   // A UPI payment waiting for the staff's check has to be settled before the order's total can change.
@@ -358,6 +362,9 @@ function OrderActions({ order, onDone }) {
 
   if (pickUnavailable) {
     return <UnavailableForm order={order} onClose={() => setPickUnavailable(false)} />;
+  }
+  if (discounting) {
+    return <DiscountForm order={order} onClose={() => setDiscounting(false)} />;
   }
   const canCollect = !isPaid(order) && !['cancelled', 'expired'].includes(order.order_status);
   const canPrint = !['awaiting_payment', 'cancelled', 'expired'].includes(order.order_status);
@@ -423,6 +430,11 @@ function OrderActions({ order, onDone }) {
         {canTakeOff && (
           <Button variant="ghost" onClick={() => setPickUnavailable(true)}>
             <PackageX /> Item not available
+          </Button>
+        )}
+        {canTakeOff && !isPaid(order) && can('discounts') && (
+          <Button variant="ghost" onClick={() => setDiscounting(true)}>
+            <BadgePercent /> {order.manual_discount ? 'Change discount' : 'Discount'}
           </Button>
         )}
         <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:ml-auto sm:w-auto">
@@ -711,6 +723,30 @@ function KotButton({ order, inKitchen, onBrowserPrint }) {
       <Button loading={reprint.isPending} disabled={Boolean(inFlight)} onClick={() => reprint.mutate(order.id)}>
         <Printer /> {kot ? 'Reprint KOT' : 'Print KOT'}
       </Button>
+    </div>
+  );
+}
+
+/** A discount on this unpaid bill, with a reason (staff up to 20%; the server checks). Recorded with who gave it. */
+function DiscountForm({ order, onClose }) {
+  const current = order.manual_discount;
+  const [kind, setKind] = React.useState(current?.kind || 'percent');
+  const [value, setValue] = React.useState(current ? String(current.kind === 'percent' ? current.value / 100 : current.value / 100) : '');
+  const [reason, setReason] = React.useState('');
+  const apply = useManualDiscount();
+  const n = Number(String(value).replace(/[^\d.]/g, '')) || 0;
+  const send = (v) => apply.mutate({ orderId: order.id, kind, value: v, reason: reason.trim() }, { onSuccess: onClose });
+  return (
+    <div className="w-full space-y-3">
+      <Segmented size="sm" value={kind} onChange={setKind} options={[{ value: 'percent', label: '%' }, { value: 'amount', label: '₹' }]} label="Discount type" />
+      <TextField label={kind === 'percent' ? 'Discount %' : 'Discount ₹'} value={value} inputMode="decimal" onChange={(e) => setValue(e.target.value)} autoFocus />
+      <TextField label="Reason" hint="Saved on the order and in staff activity." value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Regular guest, late food" />
+      <div className="flex justify-end gap-2">
+        {current && <Button variant="danger-ghost" disabled={reason.trim().length < 3} loading={apply.isPending} onClick={() => send(0)}>Remove discount</Button>}
+        <Button variant="ghost" onClick={onClose}>Back</Button>
+        <Button variant="primary" disabled={!n || reason.trim().length < 3} loading={apply.isPending}
+          onClick={() => send(Math.round(n * 100))}>Apply</Button>
+      </div>
     </div>
   );
 }

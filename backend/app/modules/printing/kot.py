@@ -209,7 +209,12 @@ def bill_doc(
     gst_rate_percent: Optional[float] = None,
 ) -> Dict[str, Any]:
     """A customer bill for receipt paper. Amounts come from the stored bill or orders; nothing is re-priced here."""
+    from app.modules.bills import format as bill_format
+
     tax = cafe.get("tax_config") or {}
+    fmt = bill_format.format_of(cafe)
+    due = max(0, total_paise - paid_paise)
+    qr = bill_format.upi_link(cafe, due, f"Bill {bill_no}" if bill_no else place)
     city = " ".join(x for x in (cafe.get("city"), cafe.get("pincode")) if x)
     cafe_lines = [x for x in (cafe.get("address"), city, f"Ph: {cafe['phone']}" if cafe.get("phone") else None) if x]
     if gst_rate_percent is None:  # a bill stores the rate it was charged at; otherwise today's setting
@@ -227,7 +232,10 @@ def bill_doc(
         "date": when.strftime("%d %b %Y %I:%M %p"),
         "place": place,
         "order_nos": order_nos or [],
-        "customer": customer,
+        "customer": customer if fmt["show_customer"] else None,
+        "header_lines": bill_format.lines(fmt["header_text"]),
+        "footer_lines": bill_format.lines(fmt["footer_text"]),
+        "upi_qr": qr,
         "items": bill_items(items),
         "subtotal_paise": subtotal_paise,
         "discount_paise": discount_paise,
@@ -247,6 +255,7 @@ def bill_doc(
 def bill_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
     rows: List[Tuple[str, str]] = [("big_c", doc["cafe_name"])]
     rows += [("normal_c", line) for line in doc.get("cafe_lines") or []]
+    rows += [("normal_c", line) for line in doc.get("header_lines") or []]
     if doc.get("gstin"):
         rows.append(("normal_c", f"GSTIN: {doc['gstin']}"))
     rows.append(("bold_c", doc.get("title") or "BILL"))
@@ -282,8 +291,13 @@ def bill_lines(doc: Dict[str, Any]) -> List[Tuple[str, str]]:
         rows.append(("pair_bold", f"Balance due\x1fRs {money(doc['due_paise'])}"))
     if doc.get("payment_label"):
         rows.append(("bold_c", doc["payment_label"]))
-    rows.append(("normal_c", "Thank you! Please visit again."))
+    footer = doc["footer_lines"] if "footer_lines" in doc else ["Thank you! Please visit again."]
+    rows += [("normal_c", line) for line in footer]
     rows.append(("small_c", f"Printed {doc['printed_at']}"))
+    if doc.get("upi_qr") and doc.get("due_paise"):
+        # Last, so a bitmap bill can print the code after its picture with the printer's own QR command.
+        rows.append(("bold_c", f"Scan to pay Rs {money(doc['due_paise'])} by UPI"))
+        rows.append(("qr", doc["upi_qr"]))
     return rows
 
 
@@ -321,6 +335,9 @@ def render_escpos_text(doc: Dict[str, Any], profile: Dict[str, Any]) -> bytes:
     cpl = profile["cpl"]
     p = EscPos(profile["codepage"])
     for style, text in doc_lines(doc):
+        if style == "qr":
+            p.align("center").qr(text).feed(1).align("left")
+            continue
         text = _printable(text)
         if style == "rule":
             p.align("left").size(1, 1).bold(False).line("-" * cpl)
@@ -439,6 +456,8 @@ def render_image(doc: Dict[str, Any], profile: Dict[str, Any]) -> Image.Image:
     pad = 4
     rows: List[Tuple[str, str, int, bool, bool]] = []  # (base style, text, size, centred, pair)
     for style, text in doc_lines(doc):
+        if style == "qr":  # printed after the picture with the printer's QR command (see render_escpos_image)
+            continue
         if style == "rule":
             rows.append(("rule", "", base, False, False))
             continue
@@ -493,6 +512,9 @@ def render_image(doc: Dict[str, Any], profile: Dict[str, Any]) -> Image.Image:
 def render_escpos_image(doc: Dict[str, Any], profile: Dict[str, Any]) -> bytes:
     p = EscPos(profile["codepage"])
     p.image(render_image(doc, profile))
+    for style, text in doc_lines(doc):
+        if style == "qr":
+            p.align("center").qr(text).feed(1).align("left")
     return p.build(cut=profile["cutter"], beep=profile["beeper"] and _beeps(doc))
 
 

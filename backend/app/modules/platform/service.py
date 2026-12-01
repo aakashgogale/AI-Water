@@ -233,6 +233,8 @@ async def audit(db, actor, action: str, target_type: str, target_id: str, meta: 
             "actor_id": getattr(actor, "id", None),
             "actor_email": getattr(actor, "email", None),
             "actor_role": getattr(getattr(actor, "role", None), "value", None),
+            # The restaurant the actor works for (None for platform admins), so a restaurant can see its own trail.
+            "cafe_id": getattr(actor, "cafe_id", None),
             "action": action,
             "target_type": target_type,
             "target_id": str(target_id),

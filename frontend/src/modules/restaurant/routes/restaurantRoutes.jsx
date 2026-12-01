@@ -29,6 +29,7 @@ import { LoyaltyView } from '../views/LoyaltyView';
 import { ReservationsView } from '../views/ReservationsView';
 import { ScreensView } from '../views/ScreensView';
 import { ExpensesView } from '../views/ExpensesView';
+import { StaffActivityView } from '../views/StaffActivityView';
 import { SettingsView } from '../views/SettingsView';
 import { PrintersView } from '../views/PrintersView';
 import { BillingView } from '../views/BillingView';
@@ -85,6 +86,7 @@ export const restaurantRoutes = (
       <Route path="reservations" element={<ReservationsView />} />
       <Route path="screens" element={<ScreensView />} />
       <Route path="expenses" element={<ExpensesView />} />
+      <Route path="staff-activity" element={<StaffActivityView />} />
       <Route path="menu/import" element={<PlanGate feature="ai_menu_tools"><MenuImportUploadView /></PlanGate>} />
       <Route path="menu/import/:id" element={<MenuImportReviewView />} />
       <Route path="web-design" element={<PlanGate feature="storefront_design"><StorefrontDesignerView /></PlanGate>} />

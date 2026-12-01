@@ -22,8 +22,10 @@ STAFF_PERMISSIONS: List[Tuple[str, str, str]] = [
     ("menu_availability", "Mark dishes sold out", "Switch dishes in or out of stock and update stock counts."),
     ("menu_edit", "Edit the menu", "Add and change dishes, prices, sections and photos; menu import and menu health."),
     ("deals", "Deals", "Create and change discount codes."),
+    ("discounts", "Discounts on bills", "Give a discount (with a reason) on an unpaid bill: staff up to 20%, recorded with their name."),
     ("reviews", "Guest reviews", "Read guest feedback and handle complaints."),
     ("printers", "Printers", "Set up and test KOT and bill printers."),
+    ("reports", "Reports", "See the sales report and the daily report (money figures: give it only to managers)."),
     ("pause_ordering", "Pause ordering", "Turn 'Accepting orders' off and on."),
     ("inventory", "Inventory & recipes", "Raw materials, recipes, stock in, wastage and counts, food cost."),
     ("reservations", "Reservations & waitlist", "Table bookings, the waitlist at the door, seating guests and no-shows."),
@@ -31,6 +33,10 @@ STAFF_PERMISSIONS: List[Tuple[str, str, str]] = [
     ("captain", "Captain (table-side orders)", "Take orders at the tables they are given, hold and fire courses, print and settle those tables' bills."),
 ]
 ALL_PERMISSIONS: List[str] = [key for key, _, _ in STAFF_PERMISSIONS]
+# Money and figures: never given by default. Staff saved without a list ("everything"), old and new, don't get these
+# until the owner ticks them, so adding one of these rights never widens an existing login's access.
+OPT_IN = {"discounts", "expenses", "reports"}
+DEFAULT_GRANT: List[str] = [key for key in ALL_PERMISSIONS if key not in OPT_IN]
 LABELS = {key: label for key, label, _ in STAFF_PERMISSIONS}
 
 _ANY = "*"
@@ -48,6 +54,7 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         (_ANY, r"^/v1/orders/[^/]+/(transition|unavailable)$", {"orders"}),
         ("GET", r"^/v1/admin/orders", {"orders", "payments", "tables", "captain"}),  # the payments and table screens list orders too
         (_ANY, r"^/v1/admin/orders", {"orders"}),
+        ("POST", r"^/v1/pos/orders/[^/]+/discount$", {"discounts"}),
         (_ANY, r"^/v1/pos", {"new_order", "captain"}),
         (_ANY, r"^/v1/admin/bills", {"orders", "payments", "tables", "captain"}),
         ("GET", r"^/v1/floor/orders/[^/]+/bill", {"orders", "payments", "tables", "captain"}),
@@ -84,6 +91,10 @@ _RULES: List[Tuple[str, "re.Pattern[str]", Set[str]]] = [
         # Guests and printers
         (_ANY, r"^/v1/feedback", {"reviews"}),
         (_ANY, r"^/v1/printing", {"printers"}),
+        # Reports (opt-in): the sales summary and the daily report, read-only.
+        ("GET", r"^/v1/admin/reports/summary$", {"reports"}),
+        ("GET", r"^/v1/briefs/daily$", {"reports"}),
+        ("GET", r"^/v1/staff-activity", {"reports"}),
     ]
 ]
 
@@ -96,7 +107,7 @@ def clean(perms: Optional[Iterable[str]]) -> List[str]:
 
 def effective(stored: Optional[Iterable[str]]) -> List[str]:
     """A staff account's permissions: what was saved, or everything for accounts saved before permissions existed."""
-    return ALL_PERMISSIONS[:] if stored is None else clean(stored)
+    return DEFAULT_GRANT[:] if stored is None else clean(stored)
 
 
 def to_save(requested: Optional[Iterable[str]]) -> List[str]:
@@ -104,7 +115,7 @@ def to_save(requested: Optional[Iterable[str]]) -> List[str]:
     from fastapi import HTTPException, status
 
     if requested is None:
-        return ALL_PERMISSIONS[:]
+        return DEFAULT_GRANT[:]
     unknown = sorted(set(requested) - set(ALL_PERMISSIONS))
     if unknown:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown permission: {', '.join(unknown)}")

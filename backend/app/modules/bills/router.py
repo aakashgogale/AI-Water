@@ -3,7 +3,7 @@ from app.database import get_database
 from app.modules.auth_tenancy.dependencies import get_customer_session
 from app.modules.auth_tenancy.models import CustomerSessionInfo
 from app.modules.bills.models import BillResponse
-from app.modules.bills.service import BillService, render_bill_html
+from app.modules.bills.service import BillService, bill_html
 from app.modules.cafes.repository import CafeRepository
 from app.modules.orders.repository import OrderRepository
 
@@ -52,4 +52,4 @@ async def get_printable_bill(
         bill = await bill_service.get_or_generate_bill(session.cafe_id, order_id)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e))
-    return Response(content=render_bill_html(bill), media_type="text/html")
+    return Response(content=await bill_html(bill_service.db, bill), media_type="text/html")

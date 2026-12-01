@@ -1,4 +1,7 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field
 
 from app.database import get_database
 from app.modules.auth_tenancy.dependencies import require_roles
@@ -56,3 +59,35 @@ async def place_order(data: StaffOrderCreate, current_user: StaffUserResponse = 
         })
     doc["id"] = str(doc["_id"])
     return OrderResponse(**doc)
+
+
+class ManualDiscountIn(BaseModel):
+    kind: Literal["percent", "amount"]
+    value: int = Field(ge=0, le=100_000_000)  # basis points (1000 = 10%) or paise
+    reason: str = Field(min_length=3, max_length=120)
+
+
+@router.post("/orders/{order_id}/discount", response_model=OrderResponse)
+async def manual_discount(order_id: str, data: ManualDiscountIn, current_user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """A discount on an unpaid order with a reason (Discounts right; staff up to 20%). Value 0 removes it."""
+    from app.modules.bills.service import BillService
+    from app.modules.cafes.repository import CafeRepository
+    from app.modules.orders import discount
+    from app.modules.orders.repository import OrderRepository
+
+    actor = {"id": current_user.id, "name": current_user.name or current_user.email}
+    try:
+        updated = await discount.apply(db, current_user.cafe_id, order_id, kind=data.kind, value=data.value, reason=data.reason.strip(),
+                                       actor=actor, is_owner=current_user.role == UserRole.OWNER)
+    except discount.DiscountError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    try:
+        await BillService(db=db, order_repo=OrderRepository(db), cafe_repo=CafeRepository(db)).refresh_bill(current_user.cafe_id, order_id)
+    except Exception:  # a printed bill is re-made the next time it opens
+        pass
+    await EventBus(db).publish(cafe_id=current_user.cafe_id, event_type="order.updated", data=event_data(updated))
+    await audit(db, current_user, "order.manual_discount", "order", order_id,
+                {"kind": data.kind, "value": data.value, "paise": (updated.get("manual_discount") or {}).get("paise", 0),
+                 "reason": data.reason, "total_paise": updated.get("total_paise")})
+    updated["id"] = str(updated["_id"])
+    return OrderResponse(**updated)

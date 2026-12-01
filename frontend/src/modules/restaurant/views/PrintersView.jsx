@@ -7,6 +7,7 @@ import { buttonVariants } from "@/shared/ui/button";
 import { formatDateTimeIST, formatTimeIST } from "@/shared/lib/formatTime";
 import { env } from "@/shared/config/env";
 import { usePanelAuth } from "../api/client";
+import { BillFormatCard } from "../components/BillFormatCard";
 import {
   createPairingCode,
   printPreviewBlob,
@@ -122,6 +123,7 @@ export function PrintersView() {
       />
 
       <div className="max-w-5xl space-y-6">
+        {isOwner && <BillFormatCard />}
         {failedToday > 0 && (
           <Callout tone="red" icon={<AlertTriangle />} title={`${failedToday} KOT${failedToday > 1 ? "s" : ""} didn't print today`}>
             Check the printer has paper and is switched on, then press Retry under Recent prints.

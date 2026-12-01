@@ -38,7 +38,8 @@ def test_the_rules_name_the_right_area():
     assert perms.needed_for("POST", "/v1/floor/move") == {"tables"}  # captains see the floor but don't move tables
     assert perms.needed_for("GET", "/v1/board") is None and perms.needed_for("GET", "/v1/admin/menu") is None
     assert perms.refusal("POST", "/v1/day-close", ["orders"]).startswith("You don't have access to Payments & refunds")
-    assert perms.effective(None) == perms.ALL_PERMISSIONS  # accounts saved before permissions keep everything
+    assert perms.effective(None) == perms.DEFAULT_GRANT  # accounts saved before permissions keep everything they had
+    assert not perms.OPT_IN & set(perms.effective(None))  # but never the money rights added later (discounts, expenses, reports)
     assert perms.clean(["printers", "orders", "made-up", "orders"]) == ["orders", "printers"]
 
 
@@ -103,12 +104,12 @@ async def test_mark_sold_out_is_not_edit_the_menu(client, world):
 async def test_existing_staff_keep_everything_and_owners_are_never_restricted(client, world):
     # world["staff_a"] was saved before permissions existed.
     me = (await client.get("/v1/auth/me", headers=bearer(world["staff_a"]))).json()
-    assert me["permissions"] == perms.ALL_PERMISSIONS
+    assert me["permissions"] == perms.DEFAULT_GRANT
     assert (await client.get("/v1/day-close", headers=bearer(world["staff_a"]))).status_code == 200
     assert (await client.get("/v1/auth/me", headers=bearer(world["owner_a"]))).json()["permissions"] is None
 
     # Leaving permissions out gives a new staff login everything, as before.
-    assert (await add_staff(client, world, "all@cafea.com"))["permissions"] == perms.ALL_PERMISSIONS
+    assert (await add_staff(client, world, "all@cafea.com"))["permissions"] == perms.DEFAULT_GRANT
 
 
 @pytest.mark.asyncio

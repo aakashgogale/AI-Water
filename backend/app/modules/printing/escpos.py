@@ -47,6 +47,17 @@ class EscPos:
         # ESC B n t: the buzzer most kitchen printers have (ignored by those without one).
         return self.raw(ESC + b"B" + bytes([max(1, min(times, 9)), 3]))
 
+    def qr(self, data: str, size: int = 6) -> "EscPos":
+        """A QR code with the printer's own command (GS ( k, model 2, error correction M). Printers without it skip it."""
+        payload = data.encode("ascii", "ignore")[:700]
+        n = len(payload) + 3
+        fn = GS + b"(k"
+        self.raw(fn + bytes([4, 0, 49, 65, 50, 0]))  # model 2
+        self.raw(fn + bytes([3, 0, 49, 67, max(1, min(size, 16))]))  # module size
+        self.raw(fn + bytes([3, 0, 49, 69, 49]))  # error correction M
+        self.raw(fn + bytes([n % 256, n // 256, 49, 80, 48]) + payload)  # store the data
+        return self.raw(fn + bytes([3, 0, 49, 81, 48]))  # print it
+
     def image(self, img: Image.Image) -> "EscPos":
         """Prints a picture as a raster bitmap (GS v 0), in bands so slow printers' buffers keep up."""
         mono = img.convert("1")

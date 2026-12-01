@@ -113,6 +113,8 @@ class OrderResponse(OrderBase):
     status_history: List[StatusHistoryEntry] = Field(default_factory=list)
     # Portions taken off because the kitchen couldn't make them, and the money returned for them.
     unavailable_items: List[Dict[str, Any]] = Field(default_factory=list)
+    # A discount staff gave on the bill (7.4): {kind, value, paise, reason, by, at}; it is part of discount_paise.
+    manual_discount: Optional[Dict[str, Any]] = None
     refunds: List[Dict[str, Any]] = Field(default_factory=list)
     # Paid online after the order had expired or been cancelled; the money is refunded automatically.
     paid_after_close: bool = False

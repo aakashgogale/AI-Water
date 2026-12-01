@@ -60,6 +60,8 @@ from app.modules.loyalty import service as loyalty_service
 from app.modules.reservations.router import public_router as reservations_public_router, router as reservations_router
 from app.modules.reservations import service as reservations_service
 from app.modules.expenses.router import router as expenses_router
+from app.modules.staff_activity.router import router as staff_activity_router
+from app.modules.bills.format_router import router as bill_format_router
 from app.modules.expenses import service as expenses_service
 from app.modules.screens.router import device_router as screens_device_router, public_router as screens_public_router, router as screens_router
 from app.modules.orders.sweeper import run_sweeper
@@ -213,6 +215,8 @@ app.include_router(screens_router)
 app.include_router(screens_public_router)
 app.include_router(screens_device_router)
 app.include_router(expenses_router)
+app.include_router(staff_activity_router)
+app.include_router(bill_format_router)
 app.include_router(restaurant_health_router)
 app.include_router(support_router)
 app.include_router(announcements_router)

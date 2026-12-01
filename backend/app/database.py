@@ -264,6 +264,8 @@ INDEX_SPECS: List[IndexSpec] = [
     ("expenses", [("cafe_id", 1), ("created_by.id", 1), ("month", 1)], {}),
     ("recurring_expenses", [("cafe_id", 1), ("active", 1)], {}),
     ("stock_movements", [("cafe_id", 1), ("at", 1), ("kind", 1)], {}),
+    # Staff activity (8.3): a restaurant's audit trail by time.
+    ("audit_logs", [("cafe_id", 1), ("created_at", -1)], {}),
     # Purchasing (M5b): vendor names, receipts and payments once per client reference, the vendor ledger.
     ("vendors", [("cafe_id", 1), ("name_lower", 1)], {"unique": True}),
     ("purchase_orders", [("cafe_id", 1), ("status", 1), ("_id", -1)], {}),

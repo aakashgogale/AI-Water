@@ -28,7 +28,7 @@ from app.modules.admin.scope import ensure_same_tenant, resolve_scope
 from app.modules.auth_tenancy.dependencies import invalidate_account_cache, require_admin, require_roles
 from app.modules.auth_tenancy.models import StaffUserResponse, UserRole
 from app.modules.auth_tenancy.security import hash_password
-from app.modules.bills.service import BillService, render_bill_html
+from app.modules.bills.service import BillService, bill_html
 from app.modules.cafes.provisioning import provision_cafe, rollback_cafe, unique_slug
 from app.modules.cafes.public import cafe_logo, table_qr_url
 from app.modules.cafes.repository import CafeRepository
@@ -673,7 +673,7 @@ async def get_admin_printable_bill(
         bill = await bill_service.get_or_generate_bill(order["cafe_id"], order_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
-    return Response(content=render_bill_html(bill), media_type="text/html")
+    return Response(content=await bill_html(db, bill), media_type="text/html")
 
 
 # ----------------------------------------------------------------------------- reports
@@ -683,9 +683,10 @@ async def get_reports_summary(
     date_from: Optional[str] = Query(None, description="YYYY-MM-DD (IST day) or ISO timestamp"),
     date_to: Optional[str] = Query(None, description="YYYY-MM-DD (inclusive IST day) or ISO timestamp"),
     cafe_id: Optional[str] = Query(None, description="Platform admins: narrow to one cafe"),
-    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.PLATFORM_ADMIN, admin_permission="finance.view")),
+    current_user: StaffUserResponse = Depends(require_roles(UserRole.OWNER, UserRole.STAFF, UserRole.PLATFORM_ADMIN, admin_permission="finance.view")),
     db=Depends(get_database),
 ):
+    """Owners; staff with the Reports right (checked by the permission rules); platform admins with finance.view."""
     try:
         start, end = parse_range(date_from, end=False), parse_range(date_to, end=True)
     except ValueError as exc:

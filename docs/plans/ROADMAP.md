@@ -76,9 +76,9 @@
 |---|---|---|
 | 7.1 | 3-click billing: pick dish → KOT → settle | ✅ M2 (F1–F4 settle, P print) |
 | 7.2 | Table split, merge and move | ✅ existed |
-| 7.3 | Edit an order before the bill (add, remove, change quantity) with reason, permission and audit | ⬜ |
-| 7.4 | Manual discount on an existing bill (% or ₹, reason, permission, audit) | ⬜ |
-| 7.5 | Bill format settings: logo, header / footer text, customer details, payment UPI QR printed on the bill | ⬜ |
+| 7.3 | Edit an order before the bill (add, remove, change quantity) with reason, permission and audit | ✅ existed (new round on the table; take off with reason) |
+| 7.4 | Manual discount on an existing bill (% or ₹, reason, permission, audit) | ✅ `feature/s7-pos-parity` |
+| 7.5 | Bill format settings: logo, header / footer text, customer details, payment UPI QR printed on the bill | ✅ same |
 | 7.6 | Multi-terminal: KOT from one terminal, bill from another, all in sync | ✅ existed (live sync, station printers, bill printer) |
 | 7.7 | Station-wise KOT printers | ✅ existed + M10 screens |
 | 7.8 | Combos, sizes and add-ons | ✅ existed |
@@ -90,8 +90,8 @@
 | # | Sub-section | Status |
 |---|---|---|
 | 8.1 | Real-time table view (occupied, order status) | ✅ existed |
-| 8.2 | User rights: billing, KOT, stock, and a new **Reports** right for staff | 🟡 billing / KOT / stock exist; Reports right ⬜ |
-| 8.3 | Staff action tracking: every cancel, discount, refund, edit and settle recorded, with a per-staff activity report | ⬜ |
+| 8.2 | User rights: billing, KOT, stock, and a new **Reports** right for staff | ✅ (money rights opt-in) |
+| 8.3 | Staff action tracking: every cancel, discount, refund, edit and settle recorded, with a per-staff activity report | ✅ |
 | 8.4 | Attendance, shifts and leave (M13) | ⬜ |
 
 ## Later sections (in your order)
