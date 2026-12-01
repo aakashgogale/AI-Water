@@ -215,6 +215,56 @@ async def update_ingredient(ingredient_id: str, data: IngredientPatch, user: Sta
 
 # --------------------------------------------------------------------------- stock in / out
 
+# The daily routine: today's quick count, wastage reasons, suggested purchases.
+
+@router.get("/today")
+async def today(user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """The items to count today (key items) and whether each was counted, plus the wastage reasons."""
+    from app.modules.inventory import daily
+
+    await _on(db, user)
+    level = await service.mode(db, user.cafe_id)
+    rows = await daily.tracked(db, user.cafe_id, level)
+    start = datetime.combine(daily.today_ist(), time.min, tzinfo=IST).astimezone(timezone.utc)
+    counted = set(await db.stock_movements.distinct("ingredient_id", {"cafe_id": user.cafe_id, "kind": "count", "at": {"$gte": start}}))
+    return {"items": [{**service.ingredient_view(r), "counted_today": str(r["_id"]) in counted} for r in rows],
+            "wastage_reasons": daily.WASTAGE_REASONS}
+
+
+class CountLine(BaseModel):
+    ingredient_id: str = Field(min_length=1, max_length=40)
+    quantity: str = Field(min_length=1, max_length=20)
+    unit: Optional[str] = Field(default=None, max_length=10)
+
+
+class CountSheet(BaseModel):
+    client_ref: str = Field(min_length=6, max_length=64)
+    lines: List[CountLine] = Field(min_length=1, max_length=200)
+
+
+@router.post("/counts")
+async def count_sheet(data: CountSheet, user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """Today's count in one go: each line's difference goes to the ledger once (safe to send again)."""
+    await _on(db, user)
+    out, total = [], 0
+    for line in data.lines:
+        ing = await service.get_ingredient(db, user.cafe_id, line.ingredient_id)
+        result = await service.count(db, user.cafe_id, ing, _qty(line.quantity, line.unit, ing), f"count:{data.client_ref}:{line.ingredient_id}", _who(user))
+        total += result["variance_paise"]
+        out.append({"ingredient_id": line.ingredient_id, "name": ing.get("name"), **result})
+    await audit(db, user, "inventory.count_sheet", "cafe", user.cafe_id, {"lines": len(out), "variance_paise": total})
+    return {"lines": out, "variance_paise": total}
+
+
+@router.get("/suggested-purchases")
+async def suggested_purchases(days: int = Query(default=1, ge=1, le=7), user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
+    """What to buy for the next N days, each line with its reason; and how accurate past forecasts were."""
+    from app.modules.inventory import daily
+
+    await _on(db, user)
+    return await daily.suggestions(db, user.cafe_id, await service.mode(db, user.cafe_id), days)
+
+
 class BatchIn(BaseModel):
     quantity: str = Field(min_length=1, max_length=20)
     unit: Optional[str] = Field(default=None, max_length=10)

@@ -38,6 +38,7 @@ import {
 import { PurchasingReports, Purchases, Vendors } from './PurchasingPanels';
 import { KeyIngredientsDrawer, LevelPicker, SetupProgress } from './InventorySetup';
 import { RecipeDrafts } from './RecipeDrafts';
+import { InventoryToday } from './InventoryToday';
 
 /**
  * Advanced inventory (M5): raw materials and semi-finished preps, recipes per dish / size / add-on, stock in,
@@ -49,6 +50,7 @@ const BASE_LABEL = { g: 'weight (g / kg)', ml: 'volume (ml / L)', pcs: 'count (p
 const KIND_LABEL = { sale: 'Sold', sale_reversal: 'Given back', purchase: 'Bought', wastage: 'Wasted', count: 'Count fix', adjustment: 'Adjusted',
   batch_in: 'Made (batch)', batch_out: 'Used in a batch' };
 const TABS = [
+  { value: 'today', label: 'Today · आज' },
   { value: 'ingredients', label: 'Ingredients' },
   { value: 'recipes', label: 'Recipes' },
   { value: 'purchases', label: 'Purchases' },
@@ -68,7 +70,7 @@ export function InventoryView() {
   const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
   const settings = useInventorySettings();
   const write = useInventoryWrite();
-  const [tab, setTab] = React.useState('ingredients');
+  const [tab, setTab] = React.useState('today');
   const mode = settings.data?.mode;
   const advanced = mode === 'smart' || mode === 'advanced'; // ingredients are tracked
   const blocked = settings.isError;
@@ -112,6 +114,7 @@ export function InventoryView() {
         <>
           {isOwner && <SetupProgress onPickKey={() => setPicking(true)} onGo={setTab} />}
           <Segmented className="mb-4" value={tab} onChange={setTab} options={mode === 'smart' ? TABS.filter((t) => t.value !== 'vendors') : TABS} label="Inventory section" />
+          {tab === 'today' && <InventoryToday />}
           {tab === 'ingredients' && <Ingredients />}
           {tab === 'recipes' && <Recipes />}
           {tab === 'purchases' && <Purchases />}
@@ -228,6 +231,8 @@ function AddIngredient({ open, onClose }) {
   );
 }
 
+const WASTE_REASONS = [['Burnt', 'जला'], ['Expired', 'एक्सपायर'], ['Spilled', 'गिरा'], ['Staff meal', 'स्टाफ खाना'], ['Guest returned', 'वापस आया']];
+
 const ACTION_COPY = {
   purchase: { title: 'Stock in', button: 'Add to stock', hint: 'What you bought and what it cost: the average cost updates on its own.' },
   wastage: { title: 'Record wastage', button: 'Record', hint: 'Spoiled, spilt, expired: taken out of stock with the reason.' },
@@ -269,7 +274,19 @@ function StockAction({ acting, onClose }) {
           </Select>
         </div>
         {acting.action === 'purchase' && <TextField label="Total paid (₹)" value={form.rupees} onChange={(e) => setForm({ ...form, rupees: e.target.value })} inputMode="decimal" placeholder="e.g. 600" />}
-        {acting.action === 'wastage' && <TextField label="Reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Spoiled, spilt, expired…" />}
+        {acting.action === 'wastage' && (
+          <div>
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {WASTE_REASONS.map(([label, hindi]) => (
+                <button key={label} type="button" onClick={() => setForm({ ...form, reason: label })}
+                  className={`rounded-full border px-3 py-1 text-xs ${form.reason === label ? 'border-accent bg-accent text-accent-fg' : 'border-border'}`}>
+                  {label} · {hindi}
+                </button>
+              ))}
+            </div>
+            <TextField label="Reason" value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="Or type your own" />
+          </div>
+        )}
         {result && acting.action === 'batch' && (
           <Callout tone={result.short?.length ? 'amber' : 'green'} title={`Made: ${result.prep.on_hand_text} in stock now`}>
             Used {result.used.map((u) => `${u.text} ${u.name}`).join(', ')} · cost {formatCurrency(result.cost_paise)}.

@@ -226,6 +226,8 @@ INDEX_SPECS: List[IndexSpec] = [
     ("recipe_versions", [("cafe_id", 1), ("target", 1), ("version", -1)], {}),
     ("stock_movements", [("cafe_id", 1), ("key", 1)], {"unique": True}),
     ("stock_movements", [("cafe_id", 1), ("ingredient_id", 1), ("at", -1)], {}),
+    # Daily routine (M5c): one saved purchase forecast per restaurant per day (for accuracy).
+    ("purchase_forecasts", [("cafe_id", 1), ("day", 1)], {"unique": True}),
     ("stock_movements", [("cafe_id", 1), ("ref.order_id", 1)], {}),
     ("stock_movements", [("cafe_id", 1), ("kind", 1), ("at", -1)], {}),
     ("orders", [("cafe_id", 1), ("updated_at", -1)], {}),
