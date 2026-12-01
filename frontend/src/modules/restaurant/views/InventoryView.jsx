@@ -33,6 +33,7 @@ import {
   THead,
   TR,
   TextField,
+  Toggle,
 } from '../components/ui';
 import { PurchasingReports, Purchases, Vendors } from './PurchasingPanels';
 import { KeyIngredientsDrawer, LevelPicker, SetupProgress } from './InventorySetup';
@@ -128,6 +129,10 @@ export function InventoryView() {
 
 function Ingredients() {
   const { data, isLoading } = useIngredients();
+  const settings = useInventorySettings();
+  const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
+  const write = useInventoryWrite();
+  const autoOn = Boolean(settings.data?.auto_sold_out);
   const [adding, setAdding] = React.useState(false);
   const [acting, setActing] = React.useState(null); // {ingredient, action: purchase|wastage|count}
   const rows = data ?? [];
@@ -138,6 +143,18 @@ function Ingredients() {
         description="Raw materials and preps (gravy, dough…). Stock goes down by itself as orders come in."
         actions={<Button variant="primary" onClick={() => setAdding(true)}><Plus /> Add ingredient</Button>}
       />
+      {isOwner && (
+        <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-3">
+          <span className="text-[13px]">
+            <span className="font-medium">Auto sold-out · अपने-आप सोल्ड आउट</span>
+            <span className="block text-xs text-text-muted">
+              When a watched ingredient can't cover one more portion, its dishes go sold out on the QR menu, counter and AI waiter, and come back when
+              you add stock. Two guests ordering the last portion: one gets it, the other is told it just sold out.
+            </span>
+          </span>
+          <Toggle checked={autoOn} onChange={(v) => write.mutate({ path: '/auto-sold-out', method: 'PUT', body: { enabled: v } })} label="Auto sold-out" />
+        </div>
+      )}
       {isLoading ? <Skeleton className="m-5 h-40" /> : rows.length === 0 ? (
         <EmptyState icon={<Boxes />} title="No ingredients yet" description="Add milk, flour, paneer… then give your dishes recipes." />
       ) : (
@@ -150,6 +167,13 @@ function Ingredients() {
                   <span className="font-semibold text-text">{ing.name}</span>{ing.key && <Badge tone="green" className="ml-1.5">Key</Badge>}
                   {ing.kind === 'prep' && <Badge className="ml-2">Prep</Badge>}
                   {ing.category && <span className="block text-xs text-text-muted">{ing.category}</span>}
+                  {isOwner && autoOn && (
+                    <label className="mt-1 flex items-center gap-1.5 text-xs text-text-muted">
+                      <input type="checkbox" checked={ing.guard} className="size-3.5 accent-tone-blue"
+                        onChange={(e) => write.mutate({ path: `/ingredients/${ing.id}`, method: 'PATCH', body: { guard: e.target.checked } })} />
+                      Watch for sold-out{ing.held_milli > 0 ? ` · ${ing.held_milli / 1000} ${ing.base} held by open orders` : ''}
+                    </label>
+                  )}
                 </TD>
                 <TD className="tabular-nums">
                   {ing.on_hand_text}

@@ -61,6 +61,7 @@ def ingredient_view(doc: Dict[str, Any]) -> Dict[str, Any]:
         "min_milli": doc.get("min_milli"), "par_milli": doc.get("par_milli"), "on_hand_milli": on_hand,
         "on_hand_text": show(on_hand, doc.get("base") or "g"), "avg_cost_mp": int(doc.get("avg_cost_mp") or 0),
         "low": bool(low), "archived": bool(doc.get("archived")), "key": bool(doc.get("key")),
+        "guard": bool(doc.get("guard")), "held_milli": int(doc.get("held_milli") or 0),
     }
 
 
@@ -103,6 +104,10 @@ async def post(db, cafe_id: str, ingredient: Dict[str, Any], kind: str, qty_mill
             await EventBus(db).publish(cafe_id=cafe_id, event_type="inventory.low", data={
                 "ingredient_id": _id(after), "name": after.get("name"),
                 "on_hand": show(int(after.get("on_hand_milli") or 0), after.get("base") or "g")})
+    if after and after.get("guard"):
+        from app.modules.inventory import guard
+
+        await guard.refresh(db, cafe_id)  # dishes switch off / back on with this ingredient
     return True
 
 
@@ -112,8 +117,13 @@ async def _recipes(db, cafe_id: str) -> Dict[str, Dict[str, Any]]:
 
 async def reconcile_order(db, order_id: str) -> int:
     """Brings the ledger in line with what this order consumes now. Returns the movements posted."""
+    from app.modules.inventory import guard
+
     order = await db.orders.find_one({"_id": _oid(order_id)})
-    if not order or await mode(db, order["cafe_id"]) not in ("smart", "advanced"):
+    if not order:
+        return 0
+    if await mode(db, order["cafe_id"]) not in ("smart", "advanced"):
+        await guard.release_for_order(db, order)
         return 0
     cafe_id = order["cafe_id"]
     stamp = order.get("updated_at") or order.get("created_at")
@@ -143,6 +153,7 @@ async def reconcile_order(db, order_id: str) -> int:
             count += 1
     await db.orders.update_one({"_id": order["_id"], "updated_at": order.get("updated_at")},
                                {"$set": {"inventory_synced_at": order.get("updated_at")}})
+    await guard.release_for_order(db, order)  # after the sale is posted, so the stock never looks free in between
     return count
 
 

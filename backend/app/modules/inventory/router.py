@@ -51,7 +51,25 @@ class ModeRequest(BaseModel):
 @router.get("/settings")
 async def get_settings(user: StaffUserResponse = Depends(STAFF), db=Depends(get_database)):
     await _on(db, user, need_advanced=False)
-    return {"mode": await service.mode(db, user.cafe_id)}
+    cafe = await db.cafes.find_one({"_id": ObjectId(user.cafe_id) if ObjectId.is_valid(user.cafe_id) else user.cafe_id}, {"inventory_auto_soldout": 1})
+    return {"mode": await service.mode(db, user.cafe_id), "auto_sold_out": bool((cafe or {}).get("inventory_auto_soldout"))}
+
+
+class AutoSoldOut(BaseModel):
+    enabled: bool
+
+
+@router.put("/auto-sold-out")
+async def set_auto_sold_out(data: AutoSoldOut, user: StaffUserResponse = Depends(require_roles(UserRole.OWNER)), db=Depends(get_database)):
+    """Dishes go sold out by themselves when a guarded ingredient can't cover one more portion (off by default)."""
+    from app.modules.inventory import guard
+
+    await _on(db, user)
+    await db.cafes.update_one({"_id": ObjectId(user.cafe_id) if ObjectId.is_valid(user.cafe_id) else user.cafe_id},
+                              {"$set": {"inventory_auto_soldout": data.enabled}})
+    await audit(db, user, "inventory.auto_sold_out", "cafe", user.cafe_id, {"enabled": data.enabled})
+    changed = await guard.refresh(db, user.cafe_id)  # switching off puts every auto-switched dish back
+    return {"auto_sold_out": data.enabled, "dishes_changed": len(changed)}
 
 
 @router.put("/settings")
@@ -132,6 +150,7 @@ class IngredientPatch(BaseModel):
     level_unit: Optional[str] = Field(default=None, max_length=10)
     archived: Optional[bool] = None
     key: Optional[bool] = None
+    guard: Optional[bool] = None  # auto sold-out watches this ingredient
 
 
 def _levels(data, base: str) -> dict:
@@ -181,10 +200,16 @@ async def update_ingredient(ingredient_id: str, data: IngredientPatch, user: Sta
         changes["archived"] = data.archived  # archived, never deleted: the ledger keeps referring to it
     if data.key is not None:
         changes["key"] = data.key
+    if data.guard is not None:
+        changes["guard"] = data.guard
     try:
         await db.ingredients.update_one({"_id": ing["_id"]}, {"$set": changes})
     except DuplicateKeyError:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another ingredient has that name")
+    if data.guard is not None:
+        from app.modules.inventory import guard
+
+        await guard.refresh(db, user.cafe_id)
     return service.ingredient_view(await service.get_ingredient(db, user.cafe_id, ingredient_id))
 
 

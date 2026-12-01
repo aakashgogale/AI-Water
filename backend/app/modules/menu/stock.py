@@ -152,12 +152,26 @@ async def reserve_stock(db, cafe_id: str, lines: Iterable[Dict[str, Any]]) -> Li
             raise StockError(shortage_message(item, qty))
         # Not tracked: unlimited, nothing to take.
     await _announce(db, cafe_id, changed)
+    # Ingredients with "auto sold-out" (when the owner has it on): held here too, all or nothing with the portions.
+    from app.modules.inventory import guard
+
+    try:
+        taken += await guard.hold_ingredients(db, cafe_id, lines)
+    except StockError:
+        await give_back(db, cafe_id, taken)
+        raise
     return taken
 
 
 async def give_back(db, cafe_id: str, taken: Iterable[Dict[str, Any]]) -> None:
+    taken = list(taken)
+    held = [line for line in taken if line.get("ingredient_id")]
+    if held:
+        from app.modules.inventory import guard
+
+        await guard.release(db, cafe_id, held)
     changed = []
-    for line in taken:
+    for line in (line for line in taken if line.get("item_id")):
         after = await db.menu_items.find_one_and_update(
             {"_id": _oid(line["item_id"]), "cafe_id": cafe_id, "track_stock": True},
             {"$inc": {"stock": int(line["quantity"])}},
@@ -178,7 +192,10 @@ async def release_order_stock(db, order: Dict[str, Any]) -> bool:
     )
     if not claimed:
         return False
-    await give_back(db, order["cafe_id"], order["stock_lines"])
+    from app.modules.inventory import guard
+
+    await give_back(db, order["cafe_id"], [line for line in order["stock_lines"] if line.get("item_id")])
+    await guard.release_for_order(db, {**order, "order_status": "cancelled"})  # ingredient holds, once
     return True
 
 
