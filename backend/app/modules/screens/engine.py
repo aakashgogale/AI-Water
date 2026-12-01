@@ -15,7 +15,8 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     "token_board": {"order_types": ["takeaway", "phone"], "ready_minutes": 20, "title": "", "chime": True},
     "menu_board": {"categories": [], "rotate_seconds": 12, "show_images": True, "show_descriptions": False, "theme": "dark", "title": "",
                    "offers": True, "combos": True, "slots": []},  # slots: [{from "07:00", to "11:00", categories: [...]}]
-    "kiosk": {"idle_seconds": 90, "pay_counter": True, "pay_upi": True, "ask_phone": True, "welcome": ""},
+    "kiosk": {"idle_seconds": 90, "pay_counter": True, "pay_upi": True, "ask_phone": True, "welcome": "",
+              "mode": "simple", "exit_pin": ""},  # mode: simple (big-button kiosk) | diner_app (the full diner app, locked)
     "button_hub": {"adapter": "mock", "buttons": {}},
 }
 
@@ -48,6 +49,15 @@ def clean_config(kind: str, changes: Optional[Dict[str, Any]]) -> Dict[str, Any]
             out[key] = clean_buttons(value)
         elif key == "slots":
             out[key] = clean_slots(value)
+        elif key == "mode":
+            if value not in ("simple", "diner_app"):
+                raise ScreenError("mode is simple or diner_app")
+            out[key] = value
+        elif key == "exit_pin":
+            pin = str(value or "")
+            if pin and (not pin.isdigit() or not 4 <= len(pin) <= 6):
+                raise ScreenError("The exit PIN is 4 to 6 digits")
+            out[key] = pin
         elif key == "theme":
             if value not in ("dark", "light"):
                 raise ScreenError("theme is dark or light")

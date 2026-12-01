@@ -224,6 +224,11 @@ function KioskSettings({ cfg, set }) {
   return (
     <FormSection title="Kiosk">
       <div className="grid gap-2">
+        <Row label="Full diner app (menu, AI waiter, voice)" hint="Off: the big-button kiosk. On: the same app guests use, locked to this tablet; paying online needs online payments on.">
+          <Toggle checked={cfg.mode === 'diner_app'} onChange={(v) => set('mode', v ? 'diner_app' : 'simple')} label="Full diner app" />
+        </Row>
+        <TextField label="Staff PIN to leave kiosk mode (4-6 digits)" value={cfg.exit_pin || ''} inputMode="numeric" maxLength={6}
+          onChange={(e) => set('exit_pin', e.target.value.replace(/\D/g, '').slice(0, 6))} hint="Tap the top-left corner three times on the tablet, then the PIN." />
         <Row label="Pay at the counter"><Toggle checked={cfg.pay_counter} onChange={(v) => set('pay_counter', v)} label="Pay at the counter" /></Row>
         <Row label="Pay by UPI" hint="Shows your UPI QR for the amount; staff verify the payment as usual."><Toggle checked={cfg.pay_upi} onChange={(v) => set('pay_upi', v)} label="Pay by UPI" /></Row>
         <Row label="Ask for a mobile number" hint="Optional for the guest; for loyalty and the bill."><Toggle checked={cfg.ask_phone} onChange={(v) => set('ask_phone', v)} label="Ask for mobile" /></Row>

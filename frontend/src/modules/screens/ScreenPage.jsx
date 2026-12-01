@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { env } from '@/shared/config/env';
-import { fetchPublicMenu } from '@/modules/user/services/userApiService';
+import { fetchPublicMenu, setActiveCafe, startPickupSession } from '@/modules/user/services/userApiService';
+import { storage } from '@/shared/utils/storage';
+import { SHARED_STORAGE_KEYS } from '@/shared/constants';
+import { setKioskConfig } from '@/modules/user/components/KioskGuard';
 import { RELOAD_AFTER_MS, activeSlot, minutesIST, retryDelay } from './screenLogic';
 
 /**
@@ -98,7 +101,8 @@ export default function ScreenPage() {
     <>
       {screen.kind === 'token_board' && <TokenBoard {...props} />}
       {screen.kind === 'menu_board' && <MenuBoard {...props} />}
-      {screen.kind === 'kiosk' && <Kiosk {...props} />}
+      {screen.kind === 'kiosk' && screen.config.mode === 'diner_app' && <KioskLauncher {...props} />}
+      {screen.kind === 'kiosk' && screen.config.mode !== 'diner_app' && <Kiosk {...props} />}
       {screen.kind === 'button_hub' && <ButtonHub {...props} />}
       {problem && <div className="fixed bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-4 py-1.5 text-sm text-white">{problem}</div>}
     </>
@@ -657,4 +661,33 @@ function ButtonHub({ screen, cfg }) {
       <ul className="mt-5 space-y-1 text-sm text-zinc-600">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>
     </div>
   );
+}
+
+// ------------------------------------------------------------------ kiosk running the diner app
+
+/** Opens a fresh pickup session and hands the tablet to the diner app, locked (see KioskGuard). */
+function KioskLauncher({ cfg }) {
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    const go = async () => {
+      try {
+        const s = await call('/v1/device/kiosk/session', { method: 'POST' });
+        if (!alive) return;
+        setActiveCafe(s.cafe_slug);
+        startPickupSession(s.cafe_slug, s, 'kiosk');
+        const prev = storage.get(SHARED_STORAGE_KEYS.USER_SESSION, {}) || {};
+        storage.set(SHARED_STORAGE_KEYS.USER_SESSION, { ...prev, cafeId: s.cafe_slug, cafeName: s.cafe_name, tableNumber: '', isTableVerified: true, guestName: '', phone: '' });
+        setKioskConfig({ idle_seconds: cfg.idle_seconds, exit_pin: cfg.exit_pin || '' });
+        window.location.assign('/user/home');
+      } catch (e) {
+        if (alive) setError(e.message);
+        setTimeout(() => alive && go(), retryDelay(2)); // no network: keep trying
+      }
+    };
+    go();
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <Centered><p className="text-2xl font-semibold">{cfg.welcome || 'Welcome! Getting the menu ready…'}</p>{error && <p className="mt-3 text-zinc-500">{error}</p>}</Centered>;
 }
