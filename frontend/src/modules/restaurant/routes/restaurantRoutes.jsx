@@ -81,7 +81,8 @@ export const restaurantRoutes = (
       <Route path="menu/categories" element={<MenuCategoriesView />} />
       <Route path="menu-health" element={<PlanGate feature="ai_menu_tools" mode="banner"><MenuHealthView /></PlanGate>} />
       <Route path="stock" element={<StockView />} />
-      <Route path="inventory" element={<InventoryView />} />
+      <Route path="inventory" element={<Navigate to="/restaurant/inventory/today" replace />} />
+      <Route path="inventory/:tab" element={<InventoryView />} />
       <Route path="loyalty" element={<LoyaltyView />} />
       <Route path="reservations" element={<ReservationsView />} />
       <Route path="screens" element={<ScreensView />} />

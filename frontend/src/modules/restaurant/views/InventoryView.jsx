@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowDownToLine, Boxes, ClipboardCheck, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { formatCurrency } from '@/shared/lib/formatCurrency';
 import { usePanelAuth } from '../api/client';
@@ -70,7 +71,11 @@ export function InventoryView() {
   const isOwner = usePanelAuth((s) => s.session?.role) !== 'staff';
   const settings = useInventorySettings();
   const write = useInventoryWrite();
-  const [tab, setTab] = React.useState('today');
+  // The tab is in the address (/restaurant/inventory/<tab>), so the sidebar can open each part directly.
+  const { tab: urlTab } = useParams();
+  const navigate = useNavigate();
+  const tab = TABS.some((t) => t.value === urlTab) ? urlTab : 'today';
+  const setTab = React.useCallback((t) => navigate(`/restaurant/inventory/${t}`), [navigate]);
   const mode = settings.data?.mode;
   const advanced = mode === 'smart' || mode === 'advanced'; // ingredients are tracked
   const blocked = settings.isError;

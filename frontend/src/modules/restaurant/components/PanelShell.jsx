@@ -7,6 +7,8 @@ import {
   BarChart3,
   BellRing,
   Boxes,
+  ShoppingCart,
+  ClipboardCheck,
   TrendingUp,
   ChefHat,
   ChevronRight,
@@ -130,13 +132,43 @@ const NAV = [
         icon: UtensilsCrossed,
         tabs: [
           { href: '/restaurant/menu', label: 'Dishes', title: 'Menu', perm: MENU_ANY },
-          { href: '/restaurant/stock', label: 'Stock', title: 'Stock', icon: Boxes, perm: MENU_ANY },
-          { href: '/restaurant/inventory', label: 'Inventory', title: 'Inventory & recipes', icon: Warehouse, perm: 'inventory' },
           { href: '/restaurant/menu-health', label: 'Menu health', title: 'Menu health', icon: HeartPulse, perm: 'menu_edit' },
         ],
       },
       { href: '/restaurant/deals', label: 'Deals', icon: Tag, feature: 'deals', perm: 'deals' },
       { href: '/restaurant/web-design', label: 'Storefront', icon: Palette, feature: 'storefront_design' },
+    ],
+  },
+  {
+    // Inventory & stock: the daily routine first, then the setup pieces. Each shows only to whoever has the right.
+    section: 'Inventory',
+    items: [
+      { href: '/restaurant/inventory/today', label: 'Today · आज', icon: ClipboardCheck, perm: 'inventory', feature: 'inventory_advanced' },
+      {
+        label: 'Ingredients & recipes',
+        icon: Warehouse,
+        tabs: [
+          { href: '/restaurant/inventory/ingredients', label: 'Ingredients', title: 'Ingredients', perm: 'inventory', feature: 'inventory_advanced' },
+          { href: '/restaurant/inventory/recipes', label: 'Recipes', title: 'Recipes', perm: 'inventory', feature: 'inventory_advanced' },
+        ],
+      },
+      {
+        label: 'Purchases',
+        icon: ShoppingCart,
+        tabs: [
+          { href: '/restaurant/inventory/purchases', label: 'Purchases', title: 'Purchases', perm: 'inventory', feature: 'inventory_advanced' },
+          { href: '/restaurant/inventory/vendors', label: 'Vendors', title: 'Vendors', perm: 'inventory', feature: 'inventory_advanced' },
+        ],
+      },
+      {
+        label: 'Stock reports',
+        icon: BarChart3,
+        tabs: [
+          { href: '/restaurant/inventory/reports', label: 'Reports', title: 'Inventory reports', perm: 'inventory', feature: 'inventory_advanced' },
+          { href: '/restaurant/inventory/ledger', label: 'Stock ledger', title: 'Stock ledger', perm: 'inventory', feature: 'inventory_advanced' },
+        ],
+      },
+      { href: '/restaurant/stock', label: 'Portions', icon: Boxes, perm: MENU_ANY },
     ],
   },
   {
